@@ -49,7 +49,10 @@ describe('Windows npm selection', () => {
     return {
       root,
       shim,
-      env: { ...process.env, PATH: [shim, dirname(process.execPath)].join(delimiter) },
+      env: {
+        PATH: [shim, dirname(process.execPath)].join(delimiter),
+        SystemRoot: process.env.SystemRoot,
+      },
     };
   }
 
