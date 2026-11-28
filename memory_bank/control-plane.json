@@ -6,18 +6,12 @@
     {
       "fact": "contract.task-claim-v2-c0.schema",
       "canonical": "docs/reference/schemas/task-claim/task-claim-v2-c0.schema.json",
-      "indexes": [
-        "docs/reference/README.md",
-        "docs/architecture/contracts/README.md"
-      ]
+      "indexes": ["docs/reference/README.md", "docs/architecture/contracts/README.md"]
     },
     {
       "fact": "contract.task-claim-v2-c0.vectors",
       "canonical": "docs/reference/vectors/task-claim/task-claim-v2-c0-vectors.json",
-      "indexes": [
-        "docs/reference/README.md",
-        "docs/architecture/contracts/README.md"
-      ]
+      "indexes": ["docs/reference/README.md", "docs/architecture/contracts/README.md"]
     },
     {
       "fact": "project.portfolio-state",
@@ -1215,10 +1209,7 @@
       {
         "id": "model_endpoint",
         "status": "blocked",
-        "evidence": [
-          "issue:244",
-          "assignment:issue-244"
-        ],
+        "evidence": ["issue:244", "assignment:issue-244"],
         "notes": "The prior missing-configuration observation is historical. Current Issue and evidence scope are recorded by assignment issue-244. This source maintenance did not execute target-platform runtime/provider preflight, doctor or live smoke; it does not diagnose current configuration."
       },
       {
@@ -1385,18 +1376,16 @@
           "Exact decision acceptance separate from document delivery"
         ],
         "dependencies": [],
-        "blockers": [
-          "exact_byte_adr_decision_acceptance_pending"
-        ],
+        "blockers": ["exact_byte_adr_decision_acceptance_pending"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/428",
           "github:issue-428:open:observed:2026-11-07T08:12:34.674Z",
           "https://github.com/Negentropy-Laby/OpenSlack/pull/436",
           "human-delegated-source-maintenance:R6-review17-repair;no-registered-agent-claim",
           "historical-R5-recommendations:exact-bytes-at-5683d1a7-only",
-        "R6-source-review:0412996ddaf8d8c73c63c11a18d8d548cd070c8e:ADEQUATE;unchanged-four-file-inputs;not-ADR-acceptance",
-        "R6-local-schema-codec-verification:passed;C1-semantic-execution-NOT_RUN",
-        "R6-BOM-framing-followup:597240339ac2759a439040e51d8e8a2c998260d0:independent-source-review-ADEQUATE;four-C0-inputs-unchanged",
+          "R6-source-review:0412996ddaf8d8c73c63c11a18d8d548cd070c8e:ADEQUATE;unchanged-four-file-inputs;not-ADR-acceptance",
+          "R6-local-schema-codec-verification:passed;C1-semantic-execution-NOT_RUN",
+          "R6-BOM-framing-followup:597240339ac2759a439040e51d8e8a2c998260d0:independent-source-review-ADEQUATE;four-C0-inputs-unchanged",
           "production/qa/qa-ledger-dual-qualification-2026-11-03.md",
           "github:issue-428:open:observed:2026-11-09T14:34:19Z",
           "github:pr-436:merged:befa93921ec0fb83cfe1709f9ee3dd4de67d06df:source-head:7041cb15a3a86c963279b54c08f7d8bb26c86c2b:merged-at:2026-11-07T11:52:02Z",
@@ -1523,9 +1512,7 @@
           "Formal counts/docs and independent review complete"
         ],
         "dependencies": [],
-        "blockers": [
-          "source_delivery_merged_github_task_lifecycle_reconciliation_pending"
-        ],
+        "blockers": ["source_delivery_merged_github_task_lifecycle_reconciliation_pending"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/432",
           "github:issue-432:open:observed:2026-11-07T08:12:34.674Z",
@@ -1569,9 +1556,7 @@
           "Separate reviewed repair and needed source-lock maintenance before external qualification"
         ],
         "dependencies": [],
-        "blockers": [
-          "source_delivery_merged_github_task_lifecycle_reconciliation_pending"
-        ],
+        "blockers": ["source_delivery_merged_github_task_lifecycle_reconciliation_pending"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/433",
           "github:issue-433:open:observed:2026-11-07T08:12:34.674Z",
@@ -1615,9 +1600,7 @@
           "Separate maintenance identity, regressions and current Linux/Windows evidence before merge"
         ],
         "dependencies": [],
-        "blockers": [
-          "source_delivery_merged_github_task_lifecycle_reconciliation_pending"
-        ],
+        "blockers": ["source_delivery_merged_github_task_lifecycle_reconciliation_pending"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/438",
           "github:issue-438:open:observed:2026-11-07T08:12:34.674Z",
@@ -1777,9 +1760,7 @@
           "Redacted doctor evidence is ready and a governed read-only live smoke is recorded."
         ],
         "dependencies": [],
-        "blockers": [
-          "current_release_runtime_preflight_and_live_smoke_unverified"
-        ],
+        "blockers": ["current_release_runtime_preflight_and_live_smoke_unverified"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/244",
           "github:issue-244:open:observed:2026-11-07T08:12:34.674Z",
