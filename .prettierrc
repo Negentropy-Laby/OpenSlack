@@ -6,6 +6,10 @@
   "tabWidth": 2,
   "overrides": [
     {
+      "files": ["packages/pr/src/internal/cleanup-administration-contract.ts"],
+      "options": { "quoteProps": "preserve", "singleQuote": false, "trailingComma": "none" }
+    },
+    {
       "files": ["services/notification-delivery/**/docker-compose*.yml"],
       "options": { "singleQuote": false }
     },
