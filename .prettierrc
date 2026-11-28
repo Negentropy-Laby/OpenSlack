@@ -3,5 +3,22 @@
   "singleQuote": true,
   "trailingComma": "all",
   "printWidth": 100,
-  "tabWidth": 2
+  "tabWidth": 2,
+  "overrides": [
+    {
+      "files": [
+        ".openslack/agents/registry/cleanup_qualification_pr418.yaml",
+        "services/cleanup-broker/internal/permit/testdata/batch2-single-pr-20261018/registry.yaml",
+        ".openslack/audit/cleanup-qualification/batch2-single-pr-20261018/instance-observation.json"
+      ],
+      "options": { "parser": "json-stringify" }
+    },
+    {
+      "files": [
+        "packages/operator/contracts/governed-plan-{authority,shadow}/v1/**/*.json",
+        "services/governance-control/internal/contractmirror/generated/{authority,shadow}/v1/**/*.json"
+      ],
+      "options": { "printWidth": 80 }
+    }
+  ]
 }
