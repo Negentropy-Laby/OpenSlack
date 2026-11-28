@@ -59,7 +59,7 @@
     },
     "thirdPartyNotices": {
       "path": "services/governance-control/THIRD_PARTY_NOTICES.md",
-      "sha256": "b40ade6eaff51447a2a078b11244518bc0abbca8e2f3e73d8a1feef0a6ad9583",
+      "sha256": "513662004358b60b81b1023b96338e158a93fd7062bbff52317b0a138e267b96",
       "productionModuleCount": 12
     },
     "repositorySbomInput": {

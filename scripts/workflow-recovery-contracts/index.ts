@@ -359,7 +359,8 @@ outputs.set(
   }),
 );
 const openapiPath = 'services/workflow-control/docs/api/runner-openapi.yaml';
-const current = await readFile(resolve(root, openapiPath), 'utf8');
+const filepath = resolve(root, openapiPath);
+const current = await readFile(filepath, 'utf8');
 const begin = '    # BEGIN GENERATED RECOVERY SCHEMAS';
 const end = '    # END GENERATED RECOVERY SCHEMAS';
 if (!current.includes(begin) || !current.includes(end))
@@ -374,12 +375,11 @@ const block = [
   ]),
   end,
 ].join('\n');
-outputs.set(
-  openapiPath,
+const projected =
   current.slice(0, current.indexOf(begin)) +
-    block +
-    current.slice(current.indexOf(end) + end.length),
-);
+  block +
+  current.slice(current.indexOf(end) + end.length);
+outputs.set(openapiPath, await format(projected, { ...(await resolveConfig(filepath)), filepath }));
 if (process.argv.length > 3 || (process.argv[2] !== undefined && process.argv[2] !== '--check'))
   throw new Error('Usage: workflow-recovery-contracts/index.ts [--check]');
 for (const [path, bytes] of outputs) {

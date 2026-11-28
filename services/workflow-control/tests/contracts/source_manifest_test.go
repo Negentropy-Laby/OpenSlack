@@ -580,7 +580,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		"bindingGoldenTSTypes":            {Path: "packages/workflows/src/__tests__/helpers/binding-golden-types.ts", SHA256: "6eb5ca3405041752aba4adab2b6d22840a400d2d29b0983660b7e730341f960e"},
 		"canonicalUTCCorpus":              {Path: "packages/workflows/contracts/workflow-runner-authority-binding/canonical-utc-corpus.json", SHA256: "4ebc05294671029dfd161536848960d952e8d356c3728a203bd8e3aafc35493e"},
 		"canonicalUTCGoTests":             {Path: "services/workflow-control/runnerbindingcontract/canonical_utc_test.go", SHA256: "59abe19e7640268fc0f9ee99cbfde73c0ddd2546480fc1ba5d3d117f70ec2563"},
-		"corpusMutationResults":           {Path: "packages/workflows/contracts/workflow-runner-authority-binding/corpus-operations.json", SHA256: "253dcf283b9a324ace93e199685a1734cbaf020e5c7d7331ecf1ca8fea77f943"},
+		"corpusMutationResults":           {Path: "packages/workflows/contracts/workflow-runner-authority-binding/corpus-operations.json", SHA256: "86f32540c04cf1413a2602cb201d7bdc0b2c1eb5c398d6839de4e5bd0589d66c"},
 		"bindingFieldRules":               {Path: "packages/workflows/src/internal/workflow-binding-field-rules.ts", SHA256: "63b2720f6f9733b2595227250b76164f6d25705e0d691132fcef0d845313bfbd"},
 		"resumeCorrelation":               {Path: "packages/workflows/src/internal/workflow-resume-correlation.ts", SHA256: "f49d7f1528da8e92556121cffd46a3a04a8c40296d36b7e3662d07d34bd8cd4c"},
 		"bindingCorpusApplication":        {Path: "packages/workflows/src/__tests__/helpers/binding-corpus.ts", SHA256: "e4e04ceab2ef4a07733bfc948fcf5be61c18a99115b44583df964bf39c86764e"},
@@ -592,7 +592,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"budgetCompatibilityGenerator": {
 			Path:   "scripts/workflow-budget-authority-contracts/compatibility.ts",
-			SHA256: "12145a862c75d7db438d628ba16cefec8dd91c5e3344a5e2eff9b26782bb78f8",
+			SHA256: "16b94370a37c51185df7517a9157437b9f88b06ac0df8b13a862074b0f3ffd42",
 		},
 		"budgetCompatibilityTS": {
 			Path:   "packages/workflows/src/internal/workflow-budget-compatibility.generated.ts",
@@ -636,7 +636,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"bindingControlGeneratorBody": {
 			Path:   "scripts/workflow-runner-authority-binding-contracts/generator.mts",
-			SHA256: "9d26f6ccdd7336152f6abe9f58ff6ab404cbda91d4f0baee101aab656c00af1c",
+			SHA256: "ed042805bc6b5819d9786838815d17bf9a705e478ee1d81e87b50ebe205749e3",
 		},
 		"bindingControlGeneratorBootstrap": {
 			Path:   "scripts/workflow-runner-authority-binding-contracts/bootstrap.mjs",
@@ -659,7 +659,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"bindingSchemaBoundaryFixtures": {
 			Path:   "packages/workflows/contracts/workflow-runner-authority-binding/schema-boundaries.json",
-			SHA256: "ca96fc166a7368ba6cf1f5e1b71e62d9eb06f4eaae4733bd87379eb87ec2d313",
+			SHA256: "a583e5818ffe3bbc84268d4b4aa7539e9d43606919900b2ad935c30d4b908159",
 		},
 		"bindingSchemaBoundaryTSRegression": {
 			Path:   "packages/workflows/src/__tests__/workflow-binding-schema-boundaries.test.ts",
@@ -831,7 +831,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRecoveryContractGenerator": {
 			Path:   "scripts/workflow-recovery-contracts/index.ts",
-			SHA256: "f64232136c81a6c1a3bf752004b921355dcccbb15c1e962572a259051cbfbbd8",
+			SHA256: "fb858c07beb124bd6cf6b34b42c43305f5216cb6cf4a0d94c4eb37155291c79c",
 		},
 		"workflowRecoveryContractGeneratorConfig": {
 			Path:   "scripts/workflow-recovery-contracts/tsconfig.json",
@@ -1028,7 +1028,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"runnerOpenapi": {
 			Path:   "services/workflow-control/docs/api/runner-openapi.yaml",
-			SHA256: "ba0847aa79466837735282c977991118593a1c152a8f54fe560e71698cef2813",
+			SHA256: "775ff3d9d06cefb69e38e5aabb5bcfd1ecf944cea6ac45d8c77a4ffd66d95872",
 		},
 		"authorityOpenapi": {
 			Path:   "services/workflow-control/docs/api/authority-openapi.yaml",
@@ -1044,7 +1044,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"budgetAuthorityOpenapi": {
 			Path:   "services/workflow-control/docs/api/budget-authority-openapi.yaml",
-			SHA256: "1df702511a85632bce472a2e02b63360bd74db16f3e70afa56612848060847c6",
+			SHA256: "8798c475aea9426e902966903c150866b975a349a1e4a7c70810828ec8a31056",
 		},
 		"workflowRecoveryContractManifest": {
 			Path:   "packages/workflows/contracts/workflow-recovery/v2/manifest.json",

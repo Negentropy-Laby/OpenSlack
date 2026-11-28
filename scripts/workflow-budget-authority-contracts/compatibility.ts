@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { format } from 'prettier';
+import { format, resolveConfig } from 'prettier';
 import { parseDocument, isMap, isScalar, visit } from 'yaml';
 
 export interface BudgetManifestCompatibility {
@@ -102,8 +102,12 @@ export async function synchronizeBudgetCompatibility(
     { parser: 'typescript', singleQuote: true, printWidth: 96 },
   );
   const go = `// Code generated from workflow-budget-authority/compatibility.json; DO NOT EDIT.\npackage budgetcontract\n\nconst CurrentManifestSHA256 = ${JSON.stringify(ledger.current)}\nconst OriginalManifestSHA256 = ${JSON.stringify(ledger.accepted[0])}\nconst PreviousManifestSHA256 = ${JSON.stringify(ledger.accepted.at(-2))}\n\nfunc AcceptedManifestSHA256() []string {\n\treturn []string{${ledger.accepted.map((hash) => JSON.stringify(hash)).join(', ')}}\n}\n\nfunc AcceptsManifestSHA256(value string) bool {\n\tswitch value {\n\tcase ${ledger.accepted.map((hash) => JSON.stringify(hash)).join(', ')}:\n\t\treturn true\n\tdefault:\n\t\treturn false\n\t}\n}\n`;
-  const openAPI = await readFile(resolve(root, apiRelative), 'utf8');
-  const projected = projectBudgetManifestEnums(openAPI, ledger.accepted);
+  const filepath = resolve(root, apiRelative);
+  const openAPI = await readFile(filepath, 'utf8');
+  const projected = await format(projectBudgetManifestEnums(openAPI, ledger.accepted), {
+    ...(await resolveConfig(filepath)),
+    filepath,
+  });
   for (const [path, expected] of [
     [tsPath, ts],
     [goPath, go],

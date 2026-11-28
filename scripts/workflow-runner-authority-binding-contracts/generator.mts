@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { format } from 'prettier';
+import { format, resolveConfig } from 'prettier';
 import {
   WORKFLOW_BINDING_HASH_PATTERN as HASH,
   WORKFLOW_BINDING_REFERENCE_PATTERN as SAFE_REF,
@@ -3665,17 +3665,19 @@ function openAPIBindingSchemaBlock(map: ReadonlyMap<string, Buffer>): string {
 }
 
 async function projectedRunnerOpenAPI(map: ReadonlyMap<string, Buffer>): Promise<string> {
-  const current = await readFile(
-    resolve(repositoryRoot, 'services/workflow-control/docs/api/runner-openapi.yaml'),
-    'utf8',
+  const filepath = resolve(
+    repositoryRoot,
+    'services/workflow-control/docs/api/runner-openapi.yaml',
   );
+  const current = await readFile(filepath, 'utf8');
   const start = current.indexOf(openAPIBindingSchemaStart);
   const end = current.indexOf(openAPIBindingSchemaEnd);
   if (start < 0 || end < start) {
     throw new Error('Runner OpenAPI authority-binding schema marker is missing or invalid.');
   }
   const after = end + openAPIBindingSchemaEnd.length;
-  return `${current.slice(0, start)}${openAPIBindingSchemaBlock(map)}${current.slice(after)}`;
+  const projected = `${current.slice(0, start)}${openAPIBindingSchemaBlock(map)}${current.slice(after)}`;
+  return format(projected, { ...(await resolveConfig(filepath)), filepath });
 }
 
 export async function generate(): Promise<void> {
