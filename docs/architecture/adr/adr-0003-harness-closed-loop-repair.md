@@ -53,15 +53,15 @@ The affected product is OpenSlack, not the CDD Source library. TypeScript remain
 the host/plugin implementation language. The only native addition is a private,
 stateless Windows x64 process supervisor inside the external plugin package.
 
-| Input | Fixed compatibility requirement |
-| --- | --- |
-| OpenSlack repair starting point | `e0633550ae3e38e26350b79eb347ede52a99a4a2`, PR #426 |
-| Harness | Unmodified `22ddee3792402c3e70ec5f86a63c3e3e895a2f60`; SDK/dsh `0.2.1-rc.3` |
-| Plugin process | Node `24.18.1`, Bun `1.4.0` build orchestration |
-| Supervisor | Go `1.26.5`; independent module, `GOWORK=off`; no service/HTTP/database |
-| Windows bindings | `golang.org/x/sys v0.25.0`, matching the existing repository pin |
-| Public process APIs | Node child-process diagnostics; Win32 suspended creation, Job Objects, handle allowlist and process wait |
-| Knowledge risk | Incomplete: no project stack VERSION original is available; exact installed inputs and official API references must be verified, not inferred from training knowledge |
+| Input                           | Fixed compatibility requirement                                                                                                                                       |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenSlack repair starting point | `e0633550ae3e38e26350b79eb347ede52a99a4a2`, PR #426                                                                                                                   |
+| Harness                         | Unmodified `22ddee3792402c3e70ec5f86a63c3e3e895a2f60`; SDK/dsh `0.2.1-rc.3`                                                                                           |
+| Plugin process                  | Node `24.18.1`, Bun `1.4.0` build orchestration                                                                                                                       |
+| Supervisor                      | Go `1.26.5`; independent module, `GOWORK=off`; no service/HTTP/database                                                                                               |
+| Windows bindings                | `golang.org/x/sys v0.25.0`, matching the existing repository pin                                                                                                      |
+| Public process APIs             | Node child-process diagnostics; Win32 suspended creation, Job Objects, handle allowlist and process wait                                                              |
+| Knowledge risk                  | Incomplete: no project stack VERSION original is available; exact installed inputs and official API references must be verified, not inferred from training knowledge |
 
 The stock MCP 2.2.0 transport's public stderr stream exists before connection;
 drain it before initialization. Do not use SDK private fields or patch Harness.

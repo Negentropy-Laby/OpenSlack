@@ -33,7 +33,5 @@
     "simplification_working_source": "Linux and native Windows focused strengthened case1 passed each on identical recorded working-test bytes; repair observations2241.57ms/Linux20000ms and21702.07ms/Windows120000ms; frozen-head3x and current CI pending",
     "simplification_receipts": "/var/tmp/openslack-pr426-simplification-20261102-9m5uqmni and D:/Temp/openslack-pr426-simplification-20261102-9m5uqmni; final post-commit results are external, not inferred from this prepublication record"
   },
-  "errors": [
-    "SIMPLIFICATION_FROZEN_HEAD_VALIDATION_PENDING"
-  ]
+  "errors": ["SIMPLIFICATION_FROZEN_HEAD_VALIDATION_PENDING"]
 }

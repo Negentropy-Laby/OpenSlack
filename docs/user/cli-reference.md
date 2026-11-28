@@ -675,7 +675,7 @@ payloads, endpoints, credentials, or vendor responses.
 | `openslack pr review <n>`                                            | Generate review report for a PR                                            |
 | `openslack pr review <n> --comment`                                  | Post review report as PR comment                                           |
 | `openslack pr recommend <n>`                                         | Recommend next action for a PR                                             |
-| `openslack pr doctor <n>`                                            | Run live governance diagnosis                                             |
+| `openslack pr doctor <n>`                                            | Run live governance diagnosis                                              |
 | `openslack pr doctor <n> --repo owner/name`                          | Diagnose a PR in an explicit repository                                    |
 | `openslack pr doctor <n> --auth auto\|app\|token\|dry-run`           | Select the GitHub evidence mode                                            |
 | `openslack pr doctor <n> --dry-run`                                  | Show the simulated diagnosis plan only; no governance decision is produced |
@@ -698,15 +698,15 @@ Status, review, recommendation, doctor, watch, and merge use live PR and claim
 evidence. Use a standalone `openslack-task-link` comment in the PR body.
 Fenced examples, quotations, and prose references carry no task association.
 
-| Reason code | Remediation |
-| --- | --- |
-| `CLAIM_LEASE_NOT_CURRENT` | The current owner renews the live ref using the suggested repository-scoped heartbeat command. |
-| `CLAIM_REF_NOT_FOUND` | Confirm task eligibility, reclaim the Issue, and record review for the same PR. |
-| `CLAIM_REVIEW_EVIDENCE_REQUIRED` or `CLAIM_REVIEW_TRANSITION_FAILED` | The current owner runs the suggested repository-scoped `claim review` command for the existing PR. |
-| `CLAIM_TASK_LINK_MISMATCH` or `CLAIM_TASK_LINK_INVALID` | Verify the canonical Issue task, owner, and ref, and correct the PR body's single structured marker. |
-| `CLAIM_REQUEUE_RECONCILIATION_REQUIRED` | A repository administrator verifies the intentional requeue and removes the stale done label. |
-| `CLAIM_RECONCILIATION_REQUIRED` | A repository administrator reconciles the old merge and current claim without altering the newer claim. |
-| `GITHUB_EVIDENCE_UNAVAILABLE` | Restore live GitHub access and rerun diagnosis. |
+| Reason code                                                          | Remediation                                                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `CLAIM_LEASE_NOT_CURRENT`                                            | The current owner renews the live ref using the suggested repository-scoped heartbeat command.          |
+| `CLAIM_REF_NOT_FOUND`                                                | Confirm task eligibility, reclaim the Issue, and record review for the same PR.                         |
+| `CLAIM_REVIEW_EVIDENCE_REQUIRED` or `CLAIM_REVIEW_TRANSITION_FAILED` | The current owner runs the suggested repository-scoped `claim review` command for the existing PR.      |
+| `CLAIM_TASK_LINK_MISMATCH` or `CLAIM_TASK_LINK_INVALID`              | Verify the canonical Issue task, owner, and ref, and correct the PR body's single structured marker.    |
+| `CLAIM_REQUEUE_RECONCILIATION_REQUIRED`                              | A repository administrator verifies the intentional requeue and removes the stale done label.           |
+| `CLAIM_RECONCILIATION_REQUIRED`                                      | A repository administrator reconciles the old merge and current claim without altering the newer claim. |
+| `GITHUB_EVIDENCE_UNAVAILABLE`                                        | Restore live GitHub access and rerun diagnosis.                                                         |
 
 A pending approval and a claim blocker appear independently. Once approval
 passes, an unresolved claim prerequisite produces `BLOCKED_CLAIM_REVIEW`.
@@ -1191,16 +1191,16 @@ Messages support 7 kinds: `user_message`, `agent_response`, `tool_event`, `plan`
 
 The Profile Sync Robot models synchronization of public profile content with upstream whitepapers. Its embedded `check`, `preview`, and `status` are available; embedded `run` is inspection-only and cannot submit executable source evidence.
 
-| Command                                                                   | Purpose                                                            |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `openslack collaboration workflow profile-sync check`                     | Check profile sync readiness without side effects                  |
-| `openslack collaboration workflow profile-sync preview`                   | Preview what a sync would change (no side effects)                 |
-| `openslack collaboration workflow profile-sync preview --format diff`     | Preview changes as a diff                                          |
-| `openslack collaboration workflow profile-sync preview --format markdown` | Preview changes as Markdown                                        |
-| `openslack collaboration workflow profile-sync run`                       | Refuse unsupported embedded execution before confirmation          |
-| `openslack collaboration workflow profile-sync run --yes`                 | Same refusal; confirmation cannot supply source evidence            |
-| `openslack collaboration workflow profile-sync run --agent-id <id>`       | Same source refusal; a principal does not supply source evidence     |
-| `openslack collaboration workflow profile-sync status`                    | Show current profile sync status, last sync date, and pending PR   |
+| Command                                                                   | Purpose                                                          |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `openslack collaboration workflow profile-sync check`                     | Check profile sync readiness without side effects                |
+| `openslack collaboration workflow profile-sync preview`                   | Preview what a sync would change (no side effects)               |
+| `openslack collaboration workflow profile-sync preview --format diff`     | Preview changes as a diff                                        |
+| `openslack collaboration workflow profile-sync preview --format markdown` | Preview changes as Markdown                                      |
+| `openslack collaboration workflow profile-sync run`                       | Refuse unsupported embedded execution before confirmation        |
+| `openslack collaboration workflow profile-sync run --yes`                 | Same refusal; confirmation cannot supply source evidence         |
+| `openslack collaboration workflow profile-sync run --agent-id <id>`       | Same source refusal; a principal does not supply source evidence |
+| `openslack collaboration workflow profile-sync status`                    | Show current profile sync status, last sync date, and pending PR |
 
 ### Options
 

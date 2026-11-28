@@ -369,11 +369,11 @@ This repair batch exercises only synthetic fixture data, not real old runs.
 
 Use separate paths for ordinary work, maintenance and development qualification:
 
-| Path | Required sequence | Boundary |
-| --- | --- | --- |
-| Ordinary task | Existing governed execution, durable recording, then result inspection | No preliminary history archive or whole-store scan. Existing task approvals still apply. |
+| Path                | Required sequence                                                                                           | Boundary                                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Ordinary task       | Existing governed execution, durable recording, then result inspection                                      | No preliminary history archive or whole-store scan. Existing task approvals still apply.                      |
 | One unavailable run | Read-only inspection, exact workspace/run/inspection authorization, then existing archive/recovery/readback | The recovery function owns its checks; `--write` alone grants no authority. Unknown results are not replayed. |
-| Repair delivery | Append to the existing PR, run affected regressions, then current-head CI and independent review | Reuse only unchanged, digest-bound baseline evidence and keep its actual producing candidate. |
+| Repair delivery     | Append to the existing PR, run affected regressions, then current-head CI and independent review            | Reuse only unchanged, digest-bound baseline evidence and keep its actual producing candidate.                 |
 
 The greater-than-4096-member regression checks recovery correctness separately
 from elapsed-time observations. It independently captures original fixture file
