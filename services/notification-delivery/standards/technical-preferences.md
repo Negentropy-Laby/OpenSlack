@@ -6,15 +6,15 @@
 
 ## Version Baseline
 
-| Layer | Decision | Pinning policy |
-|---|---|---|
-| Language | Go 1.26.5 | exact toolchain patch |
-| Database | PostgreSQL 18.4 | exact server minor; follow supported minor security updates |
-| HTTP router | `go-chi/chi` v5.2.0 | exact module patch in `go.mod`/`go.sum` |
-| PostgreSQL driver | `jackc/pgx` v5.7.1 | exact module patch in `go.mod`/`go.sum` |
-| Migration tool | `golang-migrate/migrate` v4.18.1 | exact module patch in `go.mod`/`go.sum` |
-| Metrics | Prometheus server v3.13.1 | Compose image pinned by tag and digest; service emits the text exposition directly |
-| API contract | OpenAPI 3.1 | `docs/api/openapi.yaml` is the implemented public-wire authority |
+| Layer             | Decision                         | Pinning policy                                                                     |
+| ----------------- | -------------------------------- | ---------------------------------------------------------------------------------- |
+| Language          | Go 1.26.5                        | exact toolchain patch                                                              |
+| Database          | PostgreSQL 18.4                  | exact server minor; follow supported minor security updates                        |
+| HTTP router       | `go-chi/chi` v5.2.0              | exact module patch in `go.mod`/`go.sum`                                            |
+| PostgreSQL driver | `jackc/pgx` v5.7.1               | exact module patch in `go.mod`/`go.sum`                                            |
+| Migration tool    | `golang-migrate/migrate` v4.18.1 | exact module patch in `go.mod`/`go.sum`                                            |
+| Metrics           | Prometheus server v3.13.1        | Compose image pinned by tag and digest; service emits the text exposition directly |
+| API contract      | OpenAPI 3.1                      | `docs/api/openapi.yaml` is the implemented public-wire authority                   |
 
 Official verification sources:
 
@@ -38,15 +38,15 @@ by tag and immutable digest in `docker-compose.yml`.
 
 ## Package Boundaries
 
-| Logical package | Allowed dependencies |
-|---|---|
-| `calleraccess` | shared value types, credential digest/limiter ports |
-| `vendorregistry` | shared value types, PostgreSQL repository port |
-| `notificationstore` | shared value types, PostgreSQL repository port |
-| `delivery` | Store/Registry interfaces, secret resolver, safe HTTP transport |
-| `operations` | Caller Access and Store interfaces |
-| `observability` | global Store projection and metrics sink |
-| `app` | composition only; may construct typed contexts and lifecycle components |
+| Logical package     | Allowed dependencies                                                    |
+| ------------------- | ----------------------------------------------------------------------- |
+| `calleraccess`      | shared value types, credential digest/limiter ports                     |
+| `vendorregistry`    | shared value types, PostgreSQL repository port                          |
+| `notificationstore` | shared value types, PostgreSQL repository port                          |
+| `delivery`          | Store/Registry interfaces, secret resolver, safe HTTP transport         |
+| `operations`        | Caller Access and Store interfaces                                      |
+| `observability`     | global Store projection and metrics sink                                |
+| `app`               | composition only; may construct typed contexts and lifecycle components |
 
 Domain packages must not import HTTP routing, PostgreSQL concrete types or each other except through the approved
 interfaces. `app` is the only composition root.

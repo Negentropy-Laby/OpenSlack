@@ -38,12 +38,12 @@ applied a request; refusing to retry would lose critical notifications.
 
 ## Alternatives
 
-| Alternative | Decision |
-|---|---|
-| exactly-once HTTP | Rejected as unprovable across external timeout/crash boundaries |
-| at-most-once | Rejected because lost payment/inventory notifications are unacceptable |
-| key-only dedup | Rejected because changed payload under reused key would be hidden |
-| service-side vendor payload templates | Rejected; violates delivery-pipe boundary |
+| Alternative                           | Decision                                                               |
+| ------------------------------------- | ---------------------------------------------------------------------- |
+| exactly-once HTTP                     | Rejected as unprovable across external timeout/crash boundaries        |
+| at-most-once                          | Rejected because lost payment/inventory notifications are unacceptable |
+| key-only dedup                        | Rejected because changed payload under reused key would be hidden      |
+| service-side vendor payload templates | Rejected; violates delivery-pipe boundary                              |
 
 ## Consequences
 

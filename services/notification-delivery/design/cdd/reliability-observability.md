@@ -26,11 +26,11 @@ Registry。
    `kind=system + read_all_notifications`。
 2. 输出恰好三项 MVP gauge：
 
-| Metric | Type / unit | Authoritative value |
-|---|---|---|
-| `rc_wsman_outbox_pending` | gauge / count | `pending_count` |
+| Metric                                | Type / unit     | Authoritative value                                |
+| ------------------------------------- | --------------- | -------------------------------------------------- |
+| `rc_wsman_outbox_pending`             | gauge / count   | `pending_count`                                    |
 | `rc_wsman_oldest_pending_age_seconds` | gauge / seconds | Store 计算的 oldest pending age；无 pending 为 `0` |
-| `rc_wsman_dead_notifications` | gauge / count | `dead_count` |
+| `rc_wsman_dead_notifications`         | gauge / count   | `dead_count`                                       |
 
 3. 指标不带 `vendor_id`、`notification_id`、`caller_id`、payload、错误文本或 credential 等标签/内容。
 4. Store 查询失败、超时或鉴权拒绝时，本次采集失败：不发布三个虚假零值，也不把旧样本重新标记为新样本。
@@ -43,11 +43,11 @@ Registry。
 
 本模块无业务状态机。一次采集只有：
 
-| Outcome | Metric publication | Alert implication |
-|---|---|---|
-| success | 发布同一 Store 快照的三值 | 按当前值推进 pending/firing/resolved |
-| failure before firing | 不发布业务值 | pending → unknown，连续计时清零 |
-| failure after firing | 不发布业务值 | firing 保持（可附 unknown）；绝不 resolved |
+| Outcome               | Metric publication        | Alert implication                          |
+| --------------------- | ------------------------- | ------------------------------------------ |
+| success               | 发布同一 Store 快照的三值 | 按当前值推进 pending/firing/resolved       |
+| failure before firing | 不发布业务值              | pending → unknown，连续计时清零            |
+| failure after firing  | 不发布业务值              | firing 保持（可附 unknown）；绝不 resolved |
 
 ### Interactions with Other Modules
 
@@ -81,10 +81,10 @@ Registry。
 
 ## Configuration
 
-| Key | Default | Rule |
-|---|---:|---|
-| `DEAD_ALERT_THRESHOLD` | `0` | MVP 固定常量，不允许运行时覆盖 |
-| `DEAD_ALERT_FOR` | `5m` | MVP 固定常量，不允许运行时覆盖 |
+| Key                    | Default | Rule                           |
+| ---------------------- | ------: | ------------------------------ |
+| `DEAD_ALERT_THRESHOLD` |     `0` | MVP 固定常量，不允许运行时覆盖 |
+| `DEAD_ALERT_FOR`       |    `5m` | MVP 固定常量，不允许运行时覆盖 |
 
 采集间隔、stale 展示、告警路由、通知通道、抑制和监控 HA 属于部署配置，但不得改变上述
 threshold/duration 或失败状态机。规则缺失或试图覆盖固定值时加载失败，不得静默关闭告警。
@@ -115,23 +115,23 @@ threshold/duration 或失败状态机。规则缺失或试图覆盖固定值时�
 
 ### C1–C15 Applicability
 
-| ID | Disposition | Locus |
-|---|---|---|
-| C1 | Applied | single scrape + alert state contract |
-| C2 | Applied | zero business writes / no stale republish |
-| C3 | Applied | MetricSnapshot projection |
-| C4 | N/A | no worked numerical example |
-| C5 | Applied | global capability and sample validation |
-| C6 | Applied | forbidden publishes no aggregate |
-| C7 | N/A | read-only module |
-| C8 | Applied | scrape failure vs successful sample |
-| C9 | Applied | system actor only |
-| C10 | Applied | Store age + successful observed time |
-| C11 | Applied | system × read_all_notifications |
-| C12 | N/A | fixed aggregate, no collection |
-| C13 | Applied | no mutable domain entity |
-| C14 | Applied | global only, no scoped fallback |
-| C15 | N/A | no collection |
+| ID  | Disposition | Locus                                     |
+| --- | ----------- | ----------------------------------------- |
+| C1  | Applied     | single scrape + alert state contract      |
+| C2  | Applied     | zero business writes / no stale republish |
+| C3  | Applied     | MetricSnapshot projection                 |
+| C4  | N/A         | no worked numerical example               |
+| C5  | Applied     | global capability and sample validation   |
+| C6  | Applied     | forbidden publishes no aggregate          |
+| C7  | N/A         | read-only module                          |
+| C8  | Applied     | scrape failure vs successful sample       |
+| C9  | Applied     | system actor only                         |
+| C10 | Applied     | Store age + successful observed time      |
+| C11 | Applied     | system × read_all_notifications           |
+| C12 | N/A         | fixed aggregate, no collection            |
+| C13 | Applied     | no mutable domain entity                  |
+| C14 | Applied     | global only, no scoped fallback           |
+| C15 | N/A         | no collection                             |
 
 ## Open Questions
 

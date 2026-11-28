@@ -4,20 +4,20 @@
 
 ## 环境与参数
 
-| 项 | 实测值 |
-|---|---|
-| CPU / memory | x86_64，16 vCPU，31 GiB RAM |
-| Go | 1.26.5 linux/amd64 |
-| PostgreSQL | 18.4，Debian 18.4-1.pgdg13+1 |
-| Docker client/server | 28.0.1 / 28.0.1 |
-| Worker 并发 | W=5 |
-| 样本 | 1,000 × 1 KiB；100 × 256 KiB |
-| vendor latency | 本轮只测进程内成功结果写回；未模拟公网延迟 |
+| 项                   | 实测值                                     |
+| -------------------- | ------------------------------------------ |
+| CPU / memory         | x86_64，16 vCPU，31 GiB RAM                |
+| Go                   | 1.26.5 linux/amd64                         |
+| PostgreSQL           | 18.4，Debian 18.4-1.pgdg13+1               |
+| Docker client/server | 28.0.1 / 28.0.1                            |
+| Worker 并发          | W=5                                        |
+| 样本                 | 1,000 × 1 KiB；100 × 256 KiB               |
+| vendor latency       | 本轮只测进程内成功结果写回；未模拟公网延迟 |
 
 ## 实测结果
 
-| 路径 | p50 | p95 | p99 | 总耗时 |
-|---|---:|---:|---:|---:|
+| 路径                  |      p50 |      p95 |      p99 |  总耗时 |
+| --------------------- | -------: | -------: | -------: | ------: |
 | 1 KiB intake（1,000） | 1.422 ms | 1.935 ms | 2.652 ms | 1.489 s |
 | 256 KiB intake（100） | 5.045 ms | 5.517 ms | 6.192 ms | 0.509 s |
 
@@ -25,10 +25,10 @@ W=5 对 1,100 条 notification 执行 claim + 成功结果事务写回，用时 
 712.4 条/秒。完成后 outbox 投影为 pending=0、in_flight=0、delivered=1,100、dead=0、oldest age=0。
 claim 查询计划使用 `notifications_eligible_idx` 的 Index Only Scan，再做 incremental sort。
 
-| relation | table before | table after | index before | index after |
-|---|---:|---:|---:|---:|
-| notifications | 0 B | 3,129,344 B | 49,152 B | 909,312 B |
-| delivery_attempts | 0 B | 466,944 B | 24,576 B | 581,632 B |
+| relation          | table before | table after | index before | index after |
+| ----------------- | -----------: | ----------: | -----------: | ----------: |
+| notifications     |          0 B | 3,129,344 B |     49,152 B |   909,312 B |
+| delivery_attempts |          0 B |   466,944 B |     24,576 B |   581,632 B |
 
 本轮 1,100 条样本对应索引增长分别为 notifications 860,160 B、delivery_attempts 557,056 B；
 这些是 disposable schema 的一次测量，不外推长期膨胀率。

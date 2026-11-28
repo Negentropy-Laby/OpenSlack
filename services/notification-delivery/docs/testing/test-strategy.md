@@ -5,16 +5,16 @@
 
 ## Test Layers
 
-| Layer | Purpose | Examples |
-|---|---|---|
-| Contract | closed inputs/results/errors | OpenAPI, transition unions, ActorContext |
-| Logic | deterministic policy | fingerprint, jitter, deadlines, Header mapping |
-| Integration | PostgreSQL atomicity and HTTP seams | intake, claim, result, replay, Registry admin |
-| Concurrency | races and OCC | double claim, stale result, replay race, receipt replay |
-| Migration | history/invariant preservation | upgrade, rollback/restore, enum expansion |
-| Fault injection | unknown outcomes and dependencies | commit loss, crash-after-send, DNS/TLS timeout |
-| Security negative | trust-boundary rejection | SSRF, redirect, scope, secret/log leakage |
-| Capacity baseline | measurement, not SLA | submission rate, backlog drain, table/query growth |
+| Layer             | Purpose                             | Examples                                                |
+| ----------------- | ----------------------------------- | ------------------------------------------------------- |
+| Contract          | closed inputs/results/errors        | OpenAPI, transition unions, ActorContext                |
+| Logic             | deterministic policy                | fingerprint, jitter, deadlines, Header mapping          |
+| Integration       | PostgreSQL atomicity and HTTP seams | intake, claim, result, replay, Registry admin           |
+| Concurrency       | races and OCC                       | double claim, stale result, replay race, receipt replay |
+| Migration         | history/invariant preservation      | upgrade, rollback/restore, enum expansion               |
+| Fault injection   | unknown outcomes and dependencies   | commit loss, crash-after-send, DNS/TLS timeout          |
+| Security negative | trust-boundary rejection            | SSRF, redirect, scope, secret/log leakage               |
+| Capacity baseline | measurement, not SLA                | submission rate, backlog drain, table/query growth      |
 
 ## Critical Scenarios
 

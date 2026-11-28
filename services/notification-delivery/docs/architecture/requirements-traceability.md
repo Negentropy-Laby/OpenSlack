@@ -10,15 +10,15 @@ explicitly non-AC Notification Store boundary coverage mappings (`NSBR-05a..d`).
 inherit at least one architecture component, one Accepted ADR and one planned test type from their requirement
 family.
 
-| CDD | Canonical AC | Primary architecture owner |
-|---|---:|---|
-| Notification Store | 79 | Notification Store + PostgreSQL |
-| Vendor Registry | 152 | Vendor Registry + PostgreSQL |
-| Caller Access | 15 | HTTP API + Caller Access |
-| Delivery | 20 | Delivery + safe HTTP transport |
-| Operations Control | 14 | Operator API + Operations Control |
-| Reliability Observability | 10 | metrics collector + Store projection |
-| **Total** | **290** | six logical modules in one service |
+| CDD                       | Canonical AC | Primary architecture owner           |
+| ------------------------- | -----------: | ------------------------------------ |
+| Notification Store        |           79 | Notification Store + PostgreSQL      |
+| Vendor Registry           |          152 | Vendor Registry + PostgreSQL         |
+| Caller Access             |           15 | HTTP API + Caller Access             |
+| Delivery                  |           20 | Delivery + safe HTTP transport       |
+| Operations Control        |           14 | Operator API + Operations Control    |
+| Reliability Observability |           10 | metrics collector + Store projection |
+| **Total**                 |      **290** | six logical modules in one service   |
 
 The four boundary mappings make the mechanical trace-identifier total 294 but are not counted as AC. The YAML
 registry is the mechanical source for coverage; this Markdown file explains the mapping and does not duplicate every
@@ -26,17 +26,17 @@ ID.
 
 ## Architecture-to-Requirement Matrix
 
-| Architecture component | CDD families | ADR | Planned test types |
-|---|---|---|---|
-| HTTP API / composition | NS-INTAKE, NS-SECURITY, CALLER-ACCESS | ADR-0002, ADR-0003 | contract, integration, security negative |
-| Caller Access | CALLER-ACCESS, VR-ACTOR-SCOPE, OPERATIONS-CONTROL | ADR-0003 | contract, concurrency, fault injection, security negative |
-| Vendor Registry | all VR families, DELIVERY | ADR-0001, ADR-0003, ADR-0004 | contract, integration, concurrency, migration, security negative |
-| Notification Store | all NS families, DELIVERY, OPERATIONS-CONTROL, RELIABILITY-OBSERVABILITY | ADR-0001, ADR-0002, ADR-0003 | logic, integration, concurrency, migration, fault injection |
-| Delivery worker | DELIVERY, NS-STATE, NS-LEASE, NS-BOUNDARY | ADR-0001, ADR-0002, ADR-0004 | logic, integration, concurrency, fault injection, security negative |
-| Safe HTTP transport / secret resolver | DELIVERY, VR-SECURITY | ADR-0004 | contract, integration, fault injection, security negative |
-| Operations Control | OPERATIONS-CONTROL, NS-QUERY | ADR-0001, ADR-0003 | contract, integration, concurrency, fault injection |
-| Reliability collector | RELIABILITY-OBSERVABILITY, NS-METRICS | ADR-0001, ADR-0003 | contract, logic, integration, fault injection |
-| PostgreSQL | stateful NS/VR/Caller families | ADR-0001, ADR-0002, ADR-0003 | integration, concurrency, migration, fault injection |
+| Architecture component                | CDD families                                                             | ADR                          | Planned test types                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------ | ---------------------------- | ------------------------------------------------------------------- |
+| HTTP API / composition                | NS-INTAKE, NS-SECURITY, CALLER-ACCESS                                    | ADR-0002, ADR-0003           | contract, integration, security negative                            |
+| Caller Access                         | CALLER-ACCESS, VR-ACTOR-SCOPE, OPERATIONS-CONTROL                        | ADR-0003                     | contract, concurrency, fault injection, security negative           |
+| Vendor Registry                       | all VR families, DELIVERY                                                | ADR-0001, ADR-0003, ADR-0004 | contract, integration, concurrency, migration, security negative    |
+| Notification Store                    | all NS families, DELIVERY, OPERATIONS-CONTROL, RELIABILITY-OBSERVABILITY | ADR-0001, ADR-0002, ADR-0003 | logic, integration, concurrency, migration, fault injection         |
+| Delivery worker                       | DELIVERY, NS-STATE, NS-LEASE, NS-BOUNDARY                                | ADR-0001, ADR-0002, ADR-0004 | logic, integration, concurrency, fault injection, security negative |
+| Safe HTTP transport / secret resolver | DELIVERY, VR-SECURITY                                                    | ADR-0004                     | contract, integration, fault injection, security negative           |
+| Operations Control                    | OPERATIONS-CONTROL, NS-QUERY                                             | ADR-0001, ADR-0003           | contract, integration, concurrency, fault injection                 |
+| Reliability collector                 | RELIABILITY-OBSERVABILITY, NS-METRICS                                    | ADR-0001, ADR-0003           | contract, logic, integration, fault injection                       |
+| PostgreSQL                            | stateful NS/VR/Caller families                                           | ADR-0001, ADR-0002, ADR-0003 | integration, concurrency, migration, fault injection                |
 
 ## Decisive B-01 Trace
 

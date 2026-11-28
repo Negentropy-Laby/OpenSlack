@@ -18,7 +18,7 @@ Advisory 2 (verbatim, 退役原件 `docs/architecture/architecture-review-2026-0
 
 This document closes advisory 2 **at Architecture scope**: it produces the structural model and the AC-mapped test
 design that Pre-Implementation later executes. It does NOT run the Architecture→Pre-Implementation gate; the review's
-closing line stands: *"These advisories do not authorize this project to enter Pre-Implementation."*
+closing line stands: _"These advisories do not authorize this project to enter Pre-Implementation."_
 
 **Non-goals (hard):** no code/migration/test/CI; no new ADR, mechanism, queue/ledger/retry-table/state/module; no
 numeric SLA; no schedule-not-established item (multi-worker, sweeper cadence/leader-election, LISTEN/NOTIFY, priority
@@ -178,11 +178,12 @@ does NOT build, assume, or schedule them. All mechanisms are in-process or Postg
   - 5e — Store ready=true but commit latency inflated by N-row contention exceeding M
 
 Classification: **fault_injection** (already in `DELIVERY.planned_test_types`) for the structural pass/fail assertions
-+ capacity-baseline MEASUREMENTS recorded in the project-wide Capacity Baseline section of `test-strategy.md`.
-`capacity_baseline` is NOT added to the DELIVERY family (verified `tr-registry.yaml:399` DELIVERY has only
-`[contract, logic, integration, concurrency, fault_injection, security_negative]`; `capacity_baseline` appears only on
-VR-QUERY at line 216). Adding `capacity_baseline` to DELIVERY is a possible Pre-Implementation SHA-pinned edit, flagged
-NOT done here.
+
+- capacity-baseline MEASUREMENTS recorded in the project-wide Capacity Baseline section of `test-strategy.md`.
+  `capacity_baseline` is NOT added to the DELIVERY family (verified `tr-registry.yaml:399` DELIVERY has only
+  `[contract, logic, integration, concurrency, fault_injection, security_negative]`; `capacity_baseline` appears only on
+  VR-QUERY at line 216). Adding `capacity_baseline` to DELIVERY is a possible Pre-Implementation SHA-pinned edit, flagged
+  NOT done here.
 
 ## Invariants preserved
 

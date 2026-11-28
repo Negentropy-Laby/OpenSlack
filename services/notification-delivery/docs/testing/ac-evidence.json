@@ -30,16 +30,8 @@
     {
       "family": "NS-ATOMICITY",
       "type": "integration+fault_injection",
-      "acceptance_criteria": [
-        "AC-ATOM-01",
-        "AC-ATOM-02",
-        "AC-ATOM-03"
-      ],
-      "tests": [
-        "TestStoreIntake_Idempotency",
-        "TestMigrationsUpDown",
-        "TestCommitFailureTaxonomy"
-      ]
+      "acceptance_criteria": ["AC-ATOM-01", "AC-ATOM-02", "AC-ATOM-03"],
+      "tests": ["TestStoreIntake_Idempotency", "TestMigrationsUpDown", "TestCommitFailureTaxonomy"]
     },
     {
       "family": "NS-STATE",
@@ -140,16 +132,8 @@
     {
       "family": "NS-IMMUTABILITY",
       "type": "migration+integration",
-      "acceptance_criteria": [
-        "AC-IMM-01",
-        "AC-IMM-02",
-        "AC-IMM-03",
-        "AC-IMM-04"
-      ],
-      "tests": [
-        "TestStoreAttempts_AppendOnly",
-        "TestMigrationConstraintsRejectContractDrift"
-      ]
+      "acceptance_criteria": ["AC-IMM-01", "AC-IMM-02", "AC-IMM-03", "AC-IMM-04"],
+      "tests": ["TestStoreAttempts_AppendOnly", "TestMigrationConstraintsRejectContractDrift"]
     },
     {
       "family": "NS-SECURITY",
@@ -191,10 +175,7 @@
     {
       "family": "NS-BOUNDARY",
       "type": "static+contract",
-      "acceptance_criteria": [
-        "AC-DL-01",
-        "AC-DL-02"
-      ],
+      "acceptance_criteria": ["AC-DL-01", "AC-DL-02"],
       "tests": [
         "TestB1B6StaticArchitectureBoundaries",
         "TestB3RoutesMatchOpenAPI",
@@ -667,9 +648,7 @@
       "id": "AC-INTAKE-04",
       "family": "NS-INTAKE",
       "type": "integration",
-      "tests": [
-        "TestStoreIntake_ConcurrentSameKeyConvergesToOneRow"
-      ]
+      "tests": ["TestStoreIntake_ConcurrentSameKeyConvergesToOneRow"]
     },
     {
       "id": "AC-INTAKE-05",
@@ -699,17 +678,13 @@
       "id": "AC-INTAKE-06a",
       "family": "NS-INTAKE",
       "type": "integration",
-      "tests": [
-        "TestStoreIntake_DeferredCommitFailureRollsBackAtomically"
-      ]
+      "tests": ["TestStoreIntake_DeferredCommitFailureRollsBackAtomically"]
     },
     {
       "id": "AC-INTAKE-06b",
       "family": "NS-INTAKE",
       "type": "integration",
-      "tests": [
-        "TestStoreIntake_ConnectionLostDuringCommitIsOutcomeUnknown"
-      ]
+      "tests": ["TestStoreIntake_ConnectionLostDuringCommitIsOutcomeUnknown"]
     },
     {
       "id": "AC-INTAKE-07",
@@ -727,27 +702,19 @@
       "id": "AC-ATOM-01",
       "family": "NS-ATOMICITY",
       "type": "integration+fault_injection",
-      "tests": [
-        "TestStoreIntake_Idempotency",
-        "TestMigrationsUpDown",
-        "TestCommitFailureTaxonomy"
-      ]
+      "tests": ["TestStoreIntake_Idempotency", "TestMigrationsUpDown", "TestCommitFailureTaxonomy"]
     },
     {
       "id": "AC-ATOM-02",
       "family": "NS-ATOMICITY",
       "type": "integration+fault_injection",
-      "tests": [
-        "TestStoreIntake_DeferredCommitFailureRollsBackAtomically"
-      ]
+      "tests": ["TestStoreIntake_DeferredCommitFailureRollsBackAtomically"]
     },
     {
       "id": "AC-ATOM-03",
       "family": "NS-ATOMICITY",
       "type": "integration+fault_injection",
-      "tests": [
-        "TestStoreTransition_DeferredCommitFailurePreservesPriorStateAndHistory"
-      ]
+      "tests": ["TestStoreTransition_DeferredCommitFailurePreservesPriorStateAndHistory"]
     },
     {
       "id": "AC-STATE-01",
@@ -885,18 +852,13 @@
       "id": "AC-STATE-11",
       "family": "NS-STATE",
       "type": "logic+integration",
-      "tests": [
-        "TestStoreReadRejectsUnknownAndWorkerActorKinds",
-        "TestActorContext_Validate"
-      ]
+      "tests": ["TestStoreReadRejectsUnknownAndWorkerActorKinds", "TestActorContext_Validate"]
     },
     {
       "id": "AC-STATE-12",
       "family": "NS-STATE",
       "type": "logic+integration",
-      "tests": [
-        "TestStoreTransition_ConcurrentSameVersionHasOneWinner"
-      ]
+      "tests": ["TestStoreTransition_ConcurrentSameVersionHasOneWinner"]
     },
     {
       "id": "AC-STATE-13",
@@ -1160,9 +1122,7 @@
       "id": "AC-ATT-09",
       "family": "NS-ATTEMPT",
       "type": "logic+migration+integration",
-      "tests": [
-        "TestStoreRecoverExpiredLeaseRejectsAttemptCountOverflowAtomically"
-      ]
+      "tests": ["TestStoreRecoverExpiredLeaseRejectsAttemptCountOverflowAtomically"]
     },
     {
       "id": "AC-ATT-10",
@@ -1223,9 +1183,7 @@
       "id": "AC-HIST-02",
       "family": "NS-QUERY",
       "type": "integration+security_negative",
-      "tests": [
-        "TestStoreAttemptHistoryCrossPageIncludesLaterAppendWithoutDuplicates"
-      ]
+      "tests": ["TestStoreAttemptHistoryCrossPageIncludesLaterAppendWithoutDuplicates"]
     },
     {
       "id": "AC-HIST-03",
@@ -1242,17 +1200,13 @@
       "id": "AC-LIST-01",
       "family": "NS-QUERY",
       "type": "integration+security_negative",
-      "tests": [
-        "TestStoreDeadPaginationUsesDatabaseSnapshotAndExcludesReplayAndNewDead"
-      ]
+      "tests": ["TestStoreDeadPaginationUsesDatabaseSnapshotAndExcludesReplayAndNewDead"]
     },
     {
       "id": "AC-LIST-02",
       "family": "NS-QUERY",
       "type": "integration+security_negative",
-      "tests": [
-        "TestStoreDeadPaginationUsesDatabaseSnapshotAndExcludesReplayAndNewDead"
-      ]
+      "tests": ["TestStoreDeadPaginationUsesDatabaseSnapshotAndExcludesReplayAndNewDead"]
     },
     {
       "id": "AC-LIST-03",
@@ -1269,37 +1223,25 @@
       "id": "AC-IMM-01",
       "family": "NS-IMMUTABILITY",
       "type": "migration+integration",
-      "tests": [
-        "TestStoreAttempts_AppendOnly",
-        "TestMigrationConstraintsRejectContractDrift"
-      ]
+      "tests": ["TestStoreAttempts_AppendOnly", "TestMigrationConstraintsRejectContractDrift"]
     },
     {
       "id": "AC-IMM-02",
       "family": "NS-IMMUTABILITY",
       "type": "migration+integration",
-      "tests": [
-        "TestStoreAttempts_AppendOnly",
-        "TestMigrationConstraintsRejectContractDrift"
-      ]
+      "tests": ["TestStoreAttempts_AppendOnly", "TestMigrationConstraintsRejectContractDrift"]
     },
     {
       "id": "AC-IMM-03",
       "family": "NS-IMMUTABILITY",
       "type": "migration+integration",
-      "tests": [
-        "TestStoreAttempts_AppendOnly",
-        "TestMigrationConstraintsRejectContractDrift"
-      ]
+      "tests": ["TestStoreAttempts_AppendOnly", "TestMigrationConstraintsRejectContractDrift"]
     },
     {
       "id": "AC-IMM-04",
       "family": "NS-IMMUTABILITY",
       "type": "migration+integration",
-      "tests": [
-        "TestStoreAttempts_AppendOnly",
-        "TestMigrationConstraintsRejectContractDrift"
-      ]
+      "tests": ["TestStoreAttempts_AppendOnly", "TestMigrationConstraintsRejectContractDrift"]
     },
     {
       "id": "AC-SEC-01",
@@ -2936,9 +2878,7 @@
       "id": "VR-AUDIT-06",
       "family": "VR-AUDIT",
       "type": "integration+fault_injection",
-      "tests": [
-        "TestServiceEmitsOneSanitizedRuntimeEventForPreconditionAndStoreFailure"
-      ]
+      "tests": ["TestServiceEmitsOneSanitizedRuntimeEventForPreconditionAndStoreFailure"]
     },
     {
       "id": "VR-AUDIT-07",
@@ -3190,25 +3130,19 @@
       "id": "VR-CFG-01",
       "family": "VR-ADMIN-MODEL-CONFIG",
       "type": "contract+migration+security_negative",
-      "tests": [
-        "TestLoadConfigFromEnvironmentRequiresCredentialPolicy"
-      ]
+      "tests": ["TestLoadConfigFromEnvironmentRequiresCredentialPolicy"]
     },
     {
       "id": "VR-CFG-02",
       "family": "VR-ADMIN-MODEL-CONFIG",
       "type": "contract+migration+security_negative",
-      "tests": [
-        "TestConfigGenerationPublicationIsAtomicAndPreflightsActiveEndpoints"
-      ]
+      "tests": ["TestConfigGenerationPublicationIsAtomicAndPreflightsActiveEndpoints"]
     },
     {
       "id": "VR-CFG-03",
       "family": "VR-ADMIN-MODEL-CONFIG",
       "type": "contract+migration+security_negative",
-      "tests": [
-        "TestConfigGenerationPublicationIsAtomicAndPreflightsActiveEndpoints"
-      ]
+      "tests": ["TestConfigGenerationPublicationIsAtomicAndPreflightsActiveEndpoints"]
     },
     {
       "id": "VR-CFG-04",
@@ -3426,10 +3360,7 @@
       "id": "CA-01",
       "family": "CALLER-ACCESS",
       "type": "api_contract+integration",
-      "tests": [
-        "TestAuthenticateCaller_DerivesPrincipal",
-        "TestHandleSubmitNotification_Success"
-      ]
+      "tests": ["TestAuthenticateCaller_DerivesPrincipal", "TestHandleSubmitNotification_Success"]
     },
     {
       "id": "CA-02",
@@ -3465,17 +3396,13 @@
       "id": "CA-05",
       "family": "CALLER-ACCESS",
       "type": "integration",
-      "tests": [
-        "TestHandleSubmitNotification_Success"
-      ]
+      "tests": ["TestHandleSubmitNotification_Success"]
     },
     {
       "id": "CA-06",
       "family": "CALLER-ACCESS",
       "type": "integration+security_negative",
-      "tests": [
-        "TestHandleSubmitNotification_VendorInactive"
-      ]
+      "tests": ["TestHandleSubmitNotification_VendorInactive"]
     },
     {
       "id": "CA-07",
@@ -3502,26 +3429,19 @@
       "id": "CA-09",
       "family": "CALLER-ACCESS",
       "type": "integration",
-      "tests": [
-        "TestKeyAdmin_RotateKey"
-      ]
+      "tests": ["TestKeyAdmin_RotateKey"]
     },
     {
       "id": "CA-10",
       "family": "CALLER-ACCESS",
       "type": "integration+security_negative",
-      "tests": [
-        "TestCallerAccess_EndToEnd_AuthenticateAndRevoke",
-        "TestKeyAdmin_RevokeKey"
-      ]
+      "tests": ["TestCallerAccess_EndToEnd_AuthenticateAndRevoke", "TestKeyAdmin_RevokeKey"]
     },
     {
       "id": "CA-11",
       "family": "CALLER-ACCESS",
       "type": "concurrency+integration",
-      "tests": [
-        "TestPostgresRepository_IssueKey_Concurrency"
-      ]
+      "tests": ["TestPostgresRepository_IssueKey_Concurrency"]
     },
     {
       "id": "CA-12",
@@ -3537,9 +3457,7 @@
       "id": "CA-13",
       "family": "CALLER-ACCESS",
       "type": "fault_injection+integration",
-      "tests": [
-        "TestAuthenticationAuthorityFailureIsServiceUnavailable"
-      ]
+      "tests": ["TestAuthenticationAuthorityFailureIsServiceUnavailable"]
     },
     {
       "id": "CA-14",
@@ -3554,18 +3472,13 @@
       "id": "CA-15",
       "family": "CALLER-ACCESS",
       "type": "security+integration+concurrency+fault_injection",
-      "tests": [
-        "TestKeyAdmin_CommitOutcomeUnknownReturnsOnlyKeyIDForConvergence"
-      ]
+      "tests": ["TestKeyAdmin_CommitOutcomeUnknownReturnsOnlyKeyIDForConvergence"]
     },
     {
       "id": "DL-01",
       "family": "DELIVERY",
       "type": "logic+integration+security+concurrency+fault_injection",
-      "tests": [
-        "TestDeliveryRunner_PostgresEndToEnd",
-        "TestStoreTransition_SucceedFlow"
-      ]
+      "tests": ["TestDeliveryRunner_PostgresEndToEnd", "TestStoreTransition_SucceedFlow"]
     },
     {
       "id": "DL-02",
@@ -3591,9 +3504,7 @@
       "id": "DL-04",
       "family": "DELIVERY",
       "type": "logic+integration+security+concurrency+fault_injection",
-      "tests": [
-        "TestDeliveryRunnerRefreshesCredentialVersionAndVendorDisableAcrossAttempts"
-      ]
+      "tests": ["TestDeliveryRunnerRefreshesCredentialVersionAndVendorDisableAcrossAttempts"]
     },
     {
       "id": "DL-05",
@@ -3642,10 +3553,7 @@
       "id": "DL-09",
       "family": "DELIVERY",
       "type": "logic+integration+security+concurrency+fault_injection",
-      "tests": [
-        "TestClassifyClosedMatrix",
-        "TestSafeTransportDoesNotFollowRedirect"
-      ]
+      "tests": ["TestClassifyClosedMatrix", "TestSafeTransportDoesNotFollowRedirect"]
     },
     {
       "id": "DL-10",
@@ -3691,10 +3599,7 @@
       "id": "DL-14",
       "family": "DELIVERY",
       "type": "logic+integration+security+concurrency+fault_injection",
-      "tests": [
-        "TestStoreClaim_Concurrent",
-        "TestWorkerGlobalConcurrencyBound"
-      ]
+      "tests": ["TestStoreClaim_Concurrent", "TestWorkerGlobalConcurrencyBound"]
     },
     {
       "id": "DL-15",
@@ -3711,10 +3616,7 @@
       "id": "DL-16",
       "family": "DELIVERY",
       "type": "logic+integration+security+concurrency+fault_injection",
-      "tests": [
-        "TestB1B6StaticArchitectureBoundaries",
-        "TestStoreAttempts_AppendOnly"
-      ]
+      "tests": ["TestB1B6StaticArchitectureBoundaries", "TestStoreAttempts_AppendOnly"]
     },
     {
       "id": "DL-17",
@@ -3759,9 +3661,7 @@
       "id": "OC-01",
       "family": "OPERATIONS-CONTROL",
       "type": "security_negative+http_integration",
-      "tests": [
-        "TestOpsRoutesRejectMissingInvalidAndRevokedAuthenticationBeforeOperations"
-      ]
+      "tests": ["TestOpsRoutesRejectMissingInvalidAndRevokedAuthenticationBeforeOperations"]
     },
     {
       "id": "OC-02",
@@ -3805,9 +3705,7 @@
       "id": "OC-06",
       "family": "OPERATIONS-CONTROL",
       "type": "security_negative+http_integration",
-      "tests": [
-        "TestOpsExecuteReauthenticatesAfterPreviewRevocation"
-      ]
+      "tests": ["TestOpsExecuteReauthenticatesAfterPreviewRevocation"]
     },
     {
       "id": "OC-07",
@@ -3822,17 +3720,13 @@
       "id": "OC-08",
       "family": "OPERATIONS-CONTROL",
       "type": "concurrency+integration",
-      "tests": [
-        "TestOperationsPreviewThenConcurrentReplayMakesStaleExecuteNonDestructive"
-      ]
+      "tests": ["TestOperationsPreviewThenConcurrentReplayMakesStaleExecuteNonDestructive"]
     },
     {
       "id": "OC-09",
       "family": "OPERATIONS-CONTROL",
       "type": "integration+fault_injection",
-      "tests": [
-        "TestExecuteReplayBestEffortClassifiesEveryInput"
-      ]
+      "tests": ["TestExecuteReplayBestEffortClassifiesEveryInput"]
     },
     {
       "id": "OC-10",
@@ -3847,9 +3741,7 @@
       "id": "OC-11",
       "family": "OPERATIONS-CONTROL",
       "type": "api_contract+security_negative",
-      "tests": [
-        "TestOpsReplayHandlersRejectOpenEndedAndMalformedWrites"
-      ]
+      "tests": ["TestOpsReplayHandlersRejectOpenEndedAndMalformedWrites"]
     },
     {
       "id": "OC-12",
@@ -3864,9 +3756,7 @@
       "id": "OC-13",
       "family": "OPERATIONS-CONTROL",
       "type": "static+contract",
-      "tests": [
-        "TestB1B6StaticArchitectureBoundaries"
-      ]
+      "tests": ["TestB1B6StaticArchitectureBoundaries"]
     },
     {
       "id": "OC-14",
@@ -3955,9 +3845,7 @@
       "id": "RO-09",
       "family": "RELIABILITY-OBSERVABILITY",
       "type": "static+contract",
-      "tests": [
-        "TestB1B6StaticArchitectureBoundaries"
-      ]
+      "tests": ["TestB1B6StaticArchitectureBoundaries"]
     },
     {
       "id": "RO-10",

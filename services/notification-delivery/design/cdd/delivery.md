@@ -59,23 +59,23 @@ VR context，禁止建立两套能力的 union / super context。
 瞬态失败使用 `transport_failure` 并计一次；下列确定性未发送终止使用
 `policy_termination` 且不增加计数：
 
-| Pre-send reason | Condition |
-|---|---|
-| `vendor_unavailable` | latest snapshot inactive/unknown/out-of-scope |
-| `destination_rejected` | SSRF/地址/端口/例外策略拒绝 |
-| `credential_unavailable` | credential 配置缺失、无效或永久不可解析 |
-| `request_unbuildable` | malformed snapshot、VR `INVALID_COMMAND`、body 超限、幂等 mapping 不适用/字段冲突、请求策略矛盾 |
+| Pre-send reason          | Condition                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------- |
+| `vendor_unavailable`     | latest snapshot inactive/unknown/out-of-scope                                                   |
+| `destination_rejected`   | SSRF/地址/端口/例外策略拒绝                                                                     |
+| `credential_unavailable` | credential 配置缺失、无效或永久不可解析                                                         |
+| `request_unbuildable`    | malformed snapshot、VR `INVALID_COMMAND`、body 超限、幂等 mapping 不适用/字段冲突、请求策略矛盾 |
 
 ### HTTP Outcome Matrix
 
-| Result | Store delivery result / transition | Attempt count |
-|---|---|---:|
-| `2xx` | `http_response, success, http_status` / `succeed` | +1 |
-| `408` / `429` / `5xx` | `http_response, retryable_failure, http_status, next_attempt_at` / `retry` | +1 |
-| DNS（含 no-answer/NXDOMAIN）/ secret provider transient / connect / TLS / timeout / VR authority unavailable | `transport_failure, retryable_failure, stable error_code, next_attempt_at` / `retry` | +1 |
-| 上述 retryable HTTP/transport 结果在分类时已到 `cycle_send_cutoff` | 保留 `http_status`/`error_code`，改为 `permanent_failure, reason=deadline_exceeded` / actual-result `die` | +1 |
-| `1xx` / `3xx`（不跟随）/ other `4xx` | `http_response, permanent_failure, http_status, reason=non_retryable_http_status` / `die` | +1 |
-| deterministic pre-send reason | `policy_termination, permanent_failure, reason` / `die` | unchanged |
+| Result                                                                                                       | Store delivery result / transition                                                                        | Attempt count |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------: |
+| `2xx`                                                                                                        | `http_response, success, http_status` / `succeed`                                                         |            +1 |
+| `408` / `429` / `5xx`                                                                                        | `http_response, retryable_failure, http_status, next_attempt_at` / `retry`                                |            +1 |
+| DNS（含 no-answer/NXDOMAIN）/ secret provider transient / connect / TLS / timeout / VR authority unavailable | `transport_failure, retryable_failure, stable error_code, next_attempt_at` / `retry`                      |            +1 |
+| 上述 retryable HTTP/transport 结果在分类时已到 `cycle_send_cutoff`                                           | 保留 `http_status`/`error_code`，改为 `permanent_failure, reason=deadline_exceeded` / actual-result `die` |            +1 |
+| `1xx` / `3xx`（不跟随）/ other `4xx`                                                                         | `http_response, permanent_failure, http_status, reason=non_retryable_http_status` / `die`                 |            +1 |
+| deterministic pre-send reason                                                                                | `policy_termination, permanent_failure, reason` / `die`                                                   |     unchanged |
 
 VR 的 inactive/unknown/out-of-scope 合并结果是 `vendor_unavailable`；malformed active snapshot 是
 `request_unbuildable`；VR `FORBIDDEN` / invalid actor / authority infrastructure failure 不伪装为 vendor
@@ -111,26 +111,26 @@ Delivery 必须保留两条 deadline finalization 路径：尚未开始 attempt 
 
 Delivery 不持久化状态。单次执行的短生命周期阶段是：
 
-| Phase | Exit |
-|---|---|
-| `claimed` | policy termination 或 `snapshotting` |
+| Phase          | Exit                                    |
+| -------------- | --------------------------------------- |
+| `claimed`      | policy termination 或 `snapshotting`    |
 | `snapshotting` | policy/transport failure 或 `preflight` |
-| `preflight` | policy/transport failure 或 `sending` |
-| `sending` | HTTP/transport outcome |
-| `reporting` | Store accepted / rejected result |
-| `done` | 不再操作该 lease |
+| `preflight`    | policy/transport failure 或 `sending`   |
+| `sending`      | HTTP/transport outcome                  |
+| `reporting`    | Store accepted / rejected result        |
+| `done`         | 不再操作该 lease                        |
 
 Store 拒绝 stale/invalid/expired lease 后，Delivery 不重交结果、不伪造 attempt；等待 Store recovery
 记录 `unknown_result`。无 lease renewal。
 
 ### Interactions with Other Modules
 
-| Module | Consumed contract | Ownership boundary |
-|---|---|---|
-| Notification Store | `claim`、`transition_request`、payload/vendor/cycle metadata；typed Store worker context | Store owns state, lease, attempt history and cycle-age claim order |
-| Vendor Registry | per-attempt `snapshot({latest_active})`；typed singleton-scope VR delivery context | VR owns active/latest config and credential reference |
-| secret provider | resolve opaque credential reference | provider owns secret; Delivery only uses it in memory |
-| Caller Access / Operations / Observability | none | no direct runtime dependency |
+| Module                                     | Consumed contract                                                                        | Ownership boundary                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Notification Store                         | `claim`、`transition_request`、payload/vendor/cycle metadata；typed Store worker context | Store owns state, lease, attempt history and cycle-age claim order |
+| Vendor Registry                            | per-attempt `snapshot({latest_active})`；typed singleton-scope VR delivery context       | VR owns active/latest config and credential reference              |
+| secret provider                            | resolve opaque credential reference                                                      | provider owns secret; Delivery only uses it in memory              |
+| Caller Access / Operations / Observability | none                                                                                     | no direct runtime dependency                                       |
 
 Vendor disable/update/rotate 在 snapshot 前提交时必须被当前 attempt 看到。HTTP 已发出后 vendor 被
 disable，当前请求允许完成并记录结果；下一个 attempt 再读取 latest。
@@ -176,18 +176,18 @@ Delivery 不保存 payload 副本、raw response、secret、retry table、queue�
 
 ## Configuration
 
-| Key | Default | Range / invariant |
-|---|---:|---|
-| `MAX_ATTEMPTS` | `25` | T0 固定上限 |
-| `MAX_AGE` | `24h` | T0 固定上限 |
-| `RETRY_BASE_DELAY` | `1s` | `>0` |
-| `RETRY_DELAY_CAP` | `1h` | `>=base` 且 `<MAX_AGE` |
-| `RETRY_AFTER_CAP` | `1h` | `>0` 且 `<=MAX_AGE` |
-| `HTTP_HARD_TIMEOUT` | `10s` | `1s..30s` |
-| `RESULT_COMMIT_MARGIN` | `5s` | `>0` |
-| `DEADLINE_CLAIM_BUDGET` | `5s` | `>0` 且 `<HTTP_HARD_TIMEOUT+RESULT_COMMIT_MARGIN` |
-| `LEASE_TTL` | `30s` | 必须覆盖所有 preflight timeout + HTTP timeout + commit margin |
-| runtime destination blocklist | platform baseline | IPv4/IPv6 全非公网默认拒绝 |
+| Key                           |           Default | Range / invariant                                             |
+| ----------------------------- | ----------------: | ------------------------------------------------------------- |
+| `MAX_ATTEMPTS`                |              `25` | T0 固定上限                                                   |
+| `MAX_AGE`                     |             `24h` | T0 固定上限                                                   |
+| `RETRY_BASE_DELAY`            |              `1s` | `>0`                                                          |
+| `RETRY_DELAY_CAP`             |              `1h` | `>=base` 且 `<MAX_AGE`                                        |
+| `RETRY_AFTER_CAP`             |              `1h` | `>0` 且 `<=MAX_AGE`                                           |
+| `HTTP_HARD_TIMEOUT`           |             `10s` | `1s..30s`                                                     |
+| `RESULT_COMMIT_MARGIN`        |              `5s` | `>0`                                                          |
+| `DEADLINE_CLAIM_BUDGET`       |              `5s` | `>0` 且 `<HTTP_HARD_TIMEOUT+RESULT_COMMIT_MARGIN`             |
+| `LEASE_TTL`                   |             `30s` | 必须覆盖所有 preflight timeout + HTTP timeout + commit margin |
+| runtime destination blocklist | platform baseline | IPv4/IPv6 全非公网默认拒绝                                    |
 
 任何不满足不变量的配置使 worker 启动失败。具体 HTTP client、DNS resolver、CIDR 清单、时钟、
 随机数、secret provider、并发数和调度机制属于 Architecture。
@@ -195,7 +195,7 @@ Delivery 不保存 payload 副本、raw response、secret、retry table、queue�
 ## Integration Requirements
 
 - Store `claim` 返回 `{notification_id,lease_id,lease_expires_at,version,payload,vendor_id,
-  attempt_count,delivery_cycle_started_at,created_at}`；扫描式 claim 只在 eligible 行中按
+attempt_count,delivery_cycle_started_at,created_at}`；扫描式 claim 只在 eligible 行中按
   `(delivery_cycle_started_at,created_at,notification_id)` 升序选择。
 - Store 与 VR 分别接收上述最小 typed context；二者都由可信 composition 从已认证内部 service
   principal 构造，VR scope 必须在 claim 后收窄为当前单一 vendor，任一 context 都不能携带另一模块能力。
@@ -243,23 +243,23 @@ Delivery 不保存 payload 副本、raw response、secret、retry table、queue�
 
 ### C1–C15 Applicability
 
-| ID | Disposition | Locus |
-|---|---|---|
-| C1 | Applied | fixed flow + total outcome matrix |
-| C2 | Applied | Store write / health-event boundary |
-| C3 | Applied | AttemptContext and active discard rules |
-| C4 | Applied | jitter/Retry-After formula |
-| C5 | Applied | claim/policy/preflight/send gates |
-| C6 | Applied | merged VR negative result |
-| C7 | Applied | lease/OCC loser behavior |
-| C8 | Applied | HTTP unknown via Store recovery |
-| C9 | Applied | worker/system ownership |
-| C10 | Applied | Store/worker authoritative time |
-| C11 | Applied | VR and Store capability contracts |
-| C12 | N/A | no collection query |
-| C13 | Applied | AttemptContext field ownership |
-| C14 | Applied | worker vendor scope |
-| C15 | N/A | no collection query |
+| ID  | Disposition | Locus                                   |
+| --- | ----------- | --------------------------------------- |
+| C1  | Applied     | fixed flow + total outcome matrix       |
+| C2  | Applied     | Store write / health-event boundary     |
+| C3  | Applied     | AttemptContext and active discard rules |
+| C4  | Applied     | jitter/Retry-After formula              |
+| C5  | Applied     | claim/policy/preflight/send gates       |
+| C6  | Applied     | merged VR negative result               |
+| C7  | Applied     | lease/OCC loser behavior                |
+| C8  | Applied     | HTTP unknown via Store recovery         |
+| C9  | Applied     | worker/system ownership                 |
+| C10 | Applied     | Store/worker authoritative time         |
+| C11 | Applied     | VR and Store capability contracts       |
+| C12 | N/A         | no collection query                     |
+| C13 | Applied     | AttemptContext field ownership          |
+| C14 | Applied     | worker vendor scope                     |
+| C15 | N/A         | no collection query                     |
 
 ## Open Questions
 

@@ -85,19 +85,19 @@ ActorContext = {
   - `all`：不限制目标。
 - 跨 scope 或不存在 vendor 对受限调用方返回**相同安全结果**（不泄露 lifecycle / version）；未知 vendor 与跨 scope vendor 不可区分（C6）。
 
-| Operation | Allowed kinds | Allowed scope kinds | Required capability |
-|---|---|---|---|
-| `is_vendor_active` | ingress, delivery, system | per kind matrix | `vendor:read-active` |
-| `snapshot({latest_active})` | delivery, system | per kind matrix | `vendor:snapshot-latest` **AND** `vendor:read-credential-locator` |
-| `snapshot({specific,N})` | operator, auditor, system | per kind matrix | `vendor:read-history` |
-| `list_vendors` / `describe_vendor_state` | operator, auditor, system | per kind matrix | `vendor:read` |
-| `list_endpoint_versions` | operator, auditor, system | per kind matrix | `vendor:read-history` |
-| `list_admin_audit_events` | operator, auditor, system | per kind matrix | `vendor:read-audit` |
-| `register_vendor` | operator, system | `owning_scopes` / `all` | `vendor:register` |
-| `update_version` | operator, system | per kind matrix | `vendor:update` |
-| `activate` | operator, system | per kind matrix | `vendor:activate` |
-| `disable` | operator, system | per kind matrix | `vendor:disable` |
-| `rotate_credential_ref` | operator, system | per kind matrix | `vendor:rotate-credential-ref` |
+| Operation                                | Allowed kinds             | Allowed scope kinds     | Required capability                                               |
+| ---------------------------------------- | ------------------------- | ----------------------- | ----------------------------------------------------------------- |
+| `is_vendor_active`                       | ingress, delivery, system | per kind matrix         | `vendor:read-active`                                              |
+| `snapshot({latest_active})`              | delivery, system          | per kind matrix         | `vendor:snapshot-latest` **AND** `vendor:read-credential-locator` |
+| `snapshot({specific,N})`                 | operator, auditor, system | per kind matrix         | `vendor:read-history`                                             |
+| `list_vendors` / `describe_vendor_state` | operator, auditor, system | per kind matrix         | `vendor:read`                                                     |
+| `list_endpoint_versions`                 | operator, auditor, system | per kind matrix         | `vendor:read-history`                                             |
+| `list_admin_audit_events`                | operator, auditor, system | per kind matrix         | `vendor:read-audit`                                               |
+| `register_vendor`                        | operator, system          | `owning_scopes` / `all` | `vendor:register`                                                 |
+| `update_version`                         | operator, system          | per kind matrix         | `vendor:update`                                                   |
+| `activate`                               | operator, system          | per kind matrix         | `vendor:activate`                                                 |
+| `disable`                                | operator, system          | per kind matrix         | `vendor:disable`                                                  |
+| `rotate_credential_ref`                  | operator, system          | per kind matrix         | `vendor:rotate-credential-ref`                                    |
 
 **唯一错误判定优先级**：
 
@@ -114,6 +114,7 @@ ActorContext
 同一请求命中多个条件时只返回上述顺序中的首个错误；不得返回候选错误集合。
 
 **B. 读操作**
+
 - `snapshot(vendor_id, version_ref, ActorContext) → DeliveryConfigSnapshot | HistoricalConfigSnapshot | ReadError`。
   `version_ref` 判别联合 `{latest_active}` | `{specific, config_version:N}`。
   `{latest_active}` = 权威零陈旧，要求两项 capability，返回 `DeliveryConfigSnapshot`；
@@ -126,11 +127,11 @@ ActorContext
 - `list_vendors(ActorContext, scope_filter?, cursor?, limit?) → {items: VendorListItem[], next_cursor?}`（**live keyset**：
   stable sort `(created_at ASC, vendor_id ASC)`；default 50, max 200；无 count 泄露）。
 - `list_endpoint_versions(vendor_id, ActorContext, cursor?, limit?) →
-  {items: EndpointVersionListItem[], next_cursor?, snapshot_max_config_version}`：
+{items: EndpointVersionListItem[], next_cursor?, snapshot_max_config_version}`：
   按目标 `vendor_id` 授权（invalid/missing ActorContext 或 kind×scope 结构违例 → `INVALID_ACTOR_CONTEXT`（先于本判定）；ActorContext 有效但 operation 不允许该 kind 或缺 required capability → `FORBIDDEN`；目标不存在或不在 actor scope → 统一 `VENDOR_NOT_FOUND`；已授权 draft/active/disabled → 返回不可变版本列表，特权历史读取，lifecycle 不阻断——见读操作错误结果矩阵）；**不接受 `scope_filter`**（提交即 `INVALID_COMMAND`）。
   首次调用固定 `snapshot_max_config_version = current_config_version`；后续页 cursor 绑定该上限，只读 `config_version ≤ snapshot_max_config_version` 的不可变版本（keyset `config_version ASC`；50/200）。
 - `list_admin_audit_events(ActorContext, scope_filter?, cursor?, limit?) →
-  {items: AdminAuditListItem[], next_cursor?, snapshot_max_audit_seq}`：
+{items: AdminAuditListItem[], next_cursor?, snapshot_max_audit_seq}`：
   首次调用固定当前最大 `audit_seq`；空集固定为 `null`。后续页只遍历
   `audit_seq ≤ snapshot_max_audit_seq` 的冻结前缀（keyset
   `(audit_seq DESC,event_id DESC)`；50/200）；分页期间新增头部事件仅在下次遍历出现。
@@ -148,14 +149,14 @@ ActorContext
 
 > 阶段判定（先于下表）：invalid/missing ActorContext，或违反 kind×scope 结构矩阵 → `INVALID_ACTOR_CONTEXT`；ActorContext 有效但 operation 不允许该 kind 或缺 required capability → `FORBIDDEN`。下表“operation 未授权”列仅指后者（ActorContext 已有效）。
 
-| 操作 | operation 未授权（ActorContext 有效） | 目标不存在或不在 actor scope | 已授权且目标存在 |
-|---|---|---|---|
-| `is_vendor_active` | `FORBIDDEN` | `{active:false}`（合并；不区分） | `active`→`{active:true}`；`draft`/`disabled`→`{active:false}` |
-| `snapshot({latest_active})` | `FORBIDDEN`（缺任一 capability） | `VENDOR_INACTIVE_OR_UNKNOWN`（合并） | `active`→`DeliveryConfigSnapshot`；`draft`/`disabled`→`VENDOR_INACTIVE_OR_UNKNOWN` |
-| `snapshot({specific,N})` | `FORBIDDEN` | `VENDOR_NOT_FOUND`（含 `owning_scopes` scope rejection，VR-SCOPE-03） | `HistoricalConfigSnapshot`（任意 lifecycle；`N` 不存在→`VERSION_NOT_FOUND`） |
-| `list_endpoint_versions` | `FORBIDDEN` | `VENDOR_NOT_FOUND` | `{items: EndpointVersionListItem[], next_cursor?, snapshot_max_config_version}`（任意 lifecycle；特权历史读取） |
-| `describe_vendor_state` | `FORBIDDEN` | `VENDOR_NOT_FOUND` | `VendorStateSummary`（任意 lifecycle；特权状态读取） |
-| `list_vendors` / `list_admin_audit_events` | `FORBIDDEN` | n/a（集合；scope 经 `ScopeFilter` 限定；扩权→`FORBIDDEN_SCOPE_FILTER`） | scope 内分页 item |
+| 操作                                       | operation 未授权（ActorContext 有效） | 目标不存在或不在 actor scope                                            | 已授权且目标存在                                                                                                |
+| ------------------------------------------ | ------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `is_vendor_active`                         | `FORBIDDEN`                           | `{active:false}`（合并；不区分）                                        | `active`→`{active:true}`；`draft`/`disabled`→`{active:false}`                                                   |
+| `snapshot({latest_active})`                | `FORBIDDEN`（缺任一 capability）      | `VENDOR_INACTIVE_OR_UNKNOWN`（合并）                                    | `active`→`DeliveryConfigSnapshot`；`draft`/`disabled`→`VENDOR_INACTIVE_OR_UNKNOWN`                              |
+| `snapshot({specific,N})`                   | `FORBIDDEN`                           | `VENDOR_NOT_FOUND`（含 `owning_scopes` scope rejection，VR-SCOPE-03）   | `HistoricalConfigSnapshot`（任意 lifecycle；`N` 不存在→`VERSION_NOT_FOUND`）                                    |
+| `list_endpoint_versions`                   | `FORBIDDEN`                           | `VENDOR_NOT_FOUND`                                                      | `{items: EndpointVersionListItem[], next_cursor?, snapshot_max_config_version}`（任意 lifecycle；特权历史读取） |
+| `describe_vendor_state`                    | `FORBIDDEN`                           | `VENDOR_NOT_FOUND`                                                      | `VendorStateSummary`（任意 lifecycle；特权状态读取）                                                            |
+| `list_vendors` / `list_admin_audit_events` | `FORBIDDEN`                           | n/a（集合；scope 经 `ScopeFilter` 限定；扩权→`FORBIDDEN_SCOPE_FILTER`） | scope 内分页 item                                                                                               |
 
 **C. 管理员写操作（G3 + G4）**
 
@@ -214,6 +215,7 @@ CanonicalEndpointTarget = {
 ```
 
 服务端规范化规则：
+
 - scheme 必须为 `https`（拒绝 `http`）。
 - 拒绝 userinfo、fragment、wildcard hostname、IP literal，以及含 NUL/CR/LF 的 URL。
 - `hostname` 规范化为精确 ASCII FQDN；`port` 缺省 443。
@@ -257,6 +259,7 @@ JSON object payload；不适用时由 Delivery CDD 给出确定结果，禁止�
 `1 <= endpoint_policy.max_request_body_bytes <= 262144`。
 
 **D. 并发与失败（C7/C8）**
+
 - 所有变更经 `expected_record_revision` OCC；单一败方 `EXPECTED_VERSION_MISMATCH`（响应只含 record_revision /
   lifecycle，**不含 last_writer actor**）。
 
@@ -316,16 +319,16 @@ authenticate ActorContext
 
 Receipt lookup 在 scope authorization **之后**、state/OCC **之前**：成功命令重放仍返回原 `AdminResult`（即使后续 revision 已推进）；但若 actor 的权限 / scope 已被撤销，replay **先返回 `FORBIDDEN`**——不返回旧 `safe_result`、不泄露存在性。
 
-| Outcome stage | Persistent mutation | AdminAuditEvent | AdminCommandReceipt | Runtime security event |
-|---|---:|---:|---:|---:|
-| invalid/missing ActorContext | no | no | no | yes, sanitized |
-| schema/syntax rejection | no | no | no | yes, sanitized |
-| kind/capability/scope rejection（含 `vendor_ids` 查库前 membership 拒绝、`owning_scopes` owner-resolution 失败/目标不存在、same-key fingerprint 冲突） | no | no | no | yes, sanitized（不含 vendor/owner/lifecycle） |
-| same key, different fingerprint | no | no | no | yes, sanitized |
-| authorized business rejection（已授权请求的目标确实不存在[`vendor_ids`/`all` 的 `VENDOR_NOT_FOUND`]/OCC/lifecycle/policy/credential；register ID 冲突 `VENDOR_ID_UNAVAILABLE`） | no | one `rejected`（reject_reason ∈ 7） | no | optional derived signal |
-| success | atomic | one `success`, same tx | one, same tx | no |
-| confirmed rollback (`COMMIT_ROLLED_BACK`) | no durable mutation | no | no | one sanitized `operation_failed` |
-| commit outcome unknown (`COMMIT_OUTCOME_UNKNOWN`) | unknown until same-key convergence | no new durable-audit guarantee in response path | no unconfirmed receipt returned | one sanitized `operation_failed` |
+| Outcome stage                                                                                                                                                                   |                Persistent mutation |                                 AdminAuditEvent |             AdminCommandReceipt |                        Runtime security event |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------: | ----------------------------------------------: | ------------------------------: | --------------------------------------------: |
+| invalid/missing ActorContext                                                                                                                                                    |                                 no |                                              no |                              no |                                yes, sanitized |
+| schema/syntax rejection                                                                                                                                                         |                                 no |                                              no |                              no |                                yes, sanitized |
+| kind/capability/scope rejection（含 `vendor_ids` 查库前 membership 拒绝、`owning_scopes` owner-resolution 失败/目标不存在、same-key fingerprint 冲突）                          |                                 no |                                              no |                              no | yes, sanitized（不含 vendor/owner/lifecycle） |
+| same key, different fingerprint                                                                                                                                                 |                                 no |                                              no |                              no |                                yes, sanitized |
+| authorized business rejection（已授权请求的目标确实不存在[`vendor_ids`/`all` 的 `VENDOR_NOT_FOUND`]/OCC/lifecycle/policy/credential；register ID 冲突 `VENDOR_ID_UNAVAILABLE`） |                                 no |             one `rejected`（reject_reason ∈ 7） |                              no |                       optional derived signal |
+| success                                                                                                                                                                         |                             atomic |                          one `success`, same tx |                    one, same tx |                                            no |
+| confirmed rollback (`COMMIT_ROLLED_BACK`)                                                                                                                                       |                no durable mutation |                                              no |                              no |              one sanitized `operation_failed` |
+| commit outcome unknown (`COMMIT_OUTCOME_UNKNOWN`)                                                                                                                               | unknown until same-key convergence | no new durable-audit guarantee in response path | no unconfirmed receipt returned |              one sanitized `operation_failed` |
 
 Success 原子单元：`VendorRecord mutation + optional EndpointVersion append + AdminAuditEvent(success) + AdminCommandReceipt`。
 `AdminAuditEvent` 保留 sanitized request digest；成功 audit 可引用 receipt ID；**`command_fingerprint` 仅持久化于 `AdminCommandReceipt`——永不返回、不记录进日志、不复制进 `AdminAuditEvent`**（spec/AC 中可提及该字段本身）。
@@ -337,6 +340,7 @@ EndpointVersion / AdminAuditEvent / AdminCommandReceipt 副作用，同 key 重�
 仅通过同 key 重试收敛，最终最多一条 receipt。
 
 **G. 存在性防泄露（C6）**
+
 - `is_vendor_active` 对 not-found / disabled / out-of-scope 合并为 `{active:false}`；
   `snapshot({latest_active})` 对三者合并为 `VENDOR_INACTIVE_OR_UNKNOWN`
   （相同公开 status / response schema / error category / cache policy，授权先于结果构造）。
@@ -348,6 +352,7 @@ EndpointVersion / AdminAuditEvent / AdminCommandReceipt 副作用，同 key 重�
 - (auth → scope → existence → construct)
 
 **H. BL-05 边界（策略数据 vs 运行时执行）**
+
 - VR 只存策略数据；不做 DNS 解析/连接/IP 校验（归 Delivery）。
 - config-write 时拒绝已知危险值（metadata IP、广 CIDR、loopback、disallowed port、wildcard hostname）为 defense-in-depth。
 - Credential reference 校验通过 **configured closed scheme/profile validator**（确定性）；删除未定义的 `secret-pattern` 谓词。
@@ -358,12 +363,12 @@ EndpointVersion / AdminAuditEvent / AdminCommandReceipt 副作用，同 key 重�
 
 **合法转换**（闭合集，C5 total；均即时生效）：
 
-| From | To | 触发 | record_revision | config_version |
-|---|---|---|---|---|
-| (none) | `draft` | `register` | → 1 | → 1（新建 EndpointVersion v1） |
-| `draft` | `active` | `activate` | ++ | 不变（不 append EndpointVersion） |
-| `draft` | `disabled` | `disable` | ++ | 不变 |
-| `active` | `disabled` | `disable` | ++ | 不变 |
+| From     | To         | 触发       | record_revision | config_version                    |
+| -------- | ---------- | ---------- | --------------- | --------------------------------- |
+| (none)   | `draft`    | `register` | → 1             | → 1（新建 EndpointVersion v1）    |
+| `draft`  | `active`   | `activate` | ++              | 不变（不 append EndpointVersion） |
+| `draft`  | `disabled` | `disable`  | ++              | 不变                              |
+| `active` | `disabled` | `disable`  | ++              | 不变                              |
 
 **非法路径**（一律 `INVALID_TRANSITION`）：`active→draft`、`disabled→active`（单向前向）、`disabled→draft`、`disabled→*`。
 
@@ -410,34 +415,34 @@ EndpointVersion / AdminAuditEvent / AdminCommandReceipt 副作用，同 key 重�
 
 ### VendorRecord
 
-| 字段 | 类型 | 必填 | 约束 / 不变量 |
-|---|---|---|---|
-| `vendor_id` | string | Y | `^[a-z0-9-]{1,64}$`；闭合 charset；全局唯一 + 不可重用 |
-| `lifecycle` | enum | Y | `draft`/`active`/`disabled`；仅经状态机变更 |
-| `record_revision` | int | Y | ≥1，单调；每次成功 admin mutation +1；OCC token |
-| `current_config_version` | int | Y | ≥1；指向最新 EndpointVersion |
-| `owning_scope` | string | Y | `[a-z0-9._-]{1,128}`（lowercase；uppercase 拒绝，不 case-fold）；来自 `register.body.owning_scope`；register 后不可变（见 VR-INTAKE-10） |
-| `created_at` / `activated_at` / `disabled_at` | ts | N | 服务端时钟；created 不可变 |
-| `disabled_reason` | string | N | lifecycle=disabled 时必填 |
+| 字段                                          | 类型   | 必填 | 约束 / 不变量                                                                                                                            |
+| --------------------------------------------- | ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `vendor_id`                                   | string | Y    | `^[a-z0-9-]{1,64}$`；闭合 charset；全局唯一 + 不可重用                                                                                   |
+| `lifecycle`                                   | enum   | Y    | `draft`/`active`/`disabled`；仅经状态机变更                                                                                              |
+| `record_revision`                             | int    | Y    | ≥1，单调；每次成功 admin mutation +1；OCC token                                                                                          |
+| `current_config_version`                      | int    | Y    | ≥1；指向最新 EndpointVersion                                                                                                             |
+| `owning_scope`                                | string | Y    | `[a-z0-9._-]{1,128}`（lowercase；uppercase 拒绝，不 case-fold）；来自 `register.body.owning_scope`；register 后不可变（见 VR-INTAKE-10） |
+| `created_at` / `activated_at` / `disabled_at` | ts     | N    | 服务端时钟；created 不可变                                                                                                               |
+| `disabled_reason`                             | string | N    | lifecycle=disabled 时必填                                                                                                                |
 
 查询键：`vendor_id`(PK)、`lifecycle`、`owning_scope`、`(lifecycle, created_at)`。
 
 ### EndpointVersion（append-only 不可变）
 
-| 字段 | 类型 | 必填 | 约束 / 不变量 |
-|---|---|---|---|
-| `(vendor_id, config_version)` | composite PK | Y | 不可变；write-once |
-| `config_schema_version` | int | Y | 本版本写入时的 endpoint config schema 版本；不可变 |
-| `canonical_url` / `method` | string/enum | Y | 服务端规范化后的权威 HTTPS URL；method ∈ configured allowlist |
-| `hostname` / `port` | string/int | Y | **服务端派生**自 `canonical_url`；精确 ASCII FQDN（无 wildcard / IP literal）；port ∈ configured allowlist |
-| `transport_kind` | enum | Y | **服务端派生**（唯一规则：`https_private` iff 带 `PrivateNetworkException`/cidr_exception，否则 `https_public`，见 VR-URL-04） |
-| `cidr_exception` | `{hostname,port,cidr}` | N | 私网例外；authority 必须与 `canonical_url` 一致；cidr ∉ `FORBIDDEN_CIDR_EXCEPTION_RANGES` |
-| `transport_auth_headers` | list<HeaderRule> | Y | 闭合判别联合（literal / credential_field） |
-| `outbound_idempotency_mapping` | OutboundIdempotencyMapping | Y | 闭合判别联合（none / header / body_field） |
-| `endpoint_policy` | EndpointPolicy | Y | 闭合子 schema（下） |
-| `auth_strategy` | enum | Y | MVP 固定为 `bearer`；其他策略进入后续版本前须重新修订契约与 threat model |
-| `credential_ref` | CredentialRef | Y | opaque 字段组 |
-| `created_at` / `created_by_actor` | ts/string | Y | 服务端时钟 / actor_id |
+| 字段                              | 类型                       | 必填 | 约束 / 不变量                                                                                                                  |
+| --------------------------------- | -------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `(vendor_id, config_version)`     | composite PK               | Y    | 不可变；write-once                                                                                                             |
+| `config_schema_version`           | int                        | Y    | 本版本写入时的 endpoint config schema 版本；不可变                                                                             |
+| `canonical_url` / `method`        | string/enum                | Y    | 服务端规范化后的权威 HTTPS URL；method ∈ configured allowlist                                                                  |
+| `hostname` / `port`               | string/int                 | Y    | **服务端派生**自 `canonical_url`；精确 ASCII FQDN（无 wildcard / IP literal）；port ∈ configured allowlist                     |
+| `transport_kind`                  | enum                       | Y    | **服务端派生**（唯一规则：`https_private` iff 带 `PrivateNetworkException`/cidr_exception，否则 `https_public`，见 VR-URL-04） |
+| `cidr_exception`                  | `{hostname,port,cidr}`     | N    | 私网例外；authority 必须与 `canonical_url` 一致；cidr ∉ `FORBIDDEN_CIDR_EXCEPTION_RANGES`                                      |
+| `transport_auth_headers`          | list<HeaderRule>           | Y    | 闭合判别联合（literal / credential_field）                                                                                     |
+| `outbound_idempotency_mapping`    | OutboundIdempotencyMapping | Y    | 闭合判别联合（none / header / body_field）                                                                                     |
+| `endpoint_policy`                 | EndpointPolicy             | Y    | 闭合子 schema（下）                                                                                                            |
+| `auth_strategy`                   | enum                       | Y    | MVP 固定为 `bearer`；其他策略进入后续版本前须重新修订契约与 threat model                                                       |
+| `credential_ref`                  | CredentialRef              | Y    | opaque 字段组                                                                                                                  |
+| `created_at` / `created_by_actor` | ts/string                  | Y    | 服务端时钟 / actor_id                                                                                                          |
 
 **EndpointPolicy**：`allowed_request_header_names`、`forbidden_request_header_names`（各 duplicate-free lowercase ASCII HTTP token set，成员 1–128 bytes，单集 0–32，交集空）、`max_request_body_bytes`（1–262144）。未知字段拒绝。`response_header_allowlist` 已删除（MVP 无消费方）。（retry policy + outbound timeout 归 Delivery。）`transport_auth_headers` 为 `list<HeaderRule>`（在 EndpointVersion，非 EndpointPolicy set）。
 
@@ -514,32 +519,32 @@ snapshot 的字段级语义稳定来自 projection schema（wire 字节稳定性
 
 ### AdminCommandReceipt（immutable write-once，E7）
 
-| 字段 | 类型 | 必填 | 约束 |
-|---|---|---|---|
-| `receipt_id` | string | Y | PK（独立） |
-| `(actor_id, idempotency_key)` | composite | Y | unique 约束 |
-| `command_fingerprint` | hash | Y | hash of (operation, vendor_id, expected_record_revision, canonicalized body) |
-| `operation` / `vendor_id` | string | Y | |
-| `safe_result` | AdminResult | Y | 闭合 {operation, vendor_id, lifecycle, record_revision, current_config_version}；无 credential/policy/secret |
-| `committed_at` | ts | Y | 服务端时钟 |
+| 字段                          | 类型        | 必填 | 约束                                                                                                         |
+| ----------------------------- | ----------- | ---- | ------------------------------------------------------------------------------------------------------------ |
+| `receipt_id`                  | string      | Y    | PK（独立）                                                                                                   |
+| `(actor_id, idempotency_key)` | composite   | Y    | unique 约束                                                                                                  |
+| `command_fingerprint`         | hash        | Y    | hash of (operation, vendor_id, expected_record_revision, canonicalized body)                                 |
+| `operation` / `vendor_id`     | string      | Y    |                                                                                                              |
+| `safe_result`                 | AdminResult | Y    | 闭合 {operation, vendor_id, lifecycle, record_revision, current_config_version}；无 credential/policy/secret |
+| `committed_at`                | ts          | Y    | 服务端时钟                                                                                                   |
 
 write-once / MVP 不自动过期。拒绝的命令不创建 receipt。
 
 ### AdminAuditEvent（append-only）
 
-| 字段 | 类型 | 必填 | 约束 |
-|---|---|---|---|
-| `event_id` | string | Y | PK |
-| `audit_seq` | int | Y | 全局唯一、严格递增（可有数值间隙）；用于倒序分页 snapshot 上限 |
-| `vendor_id` / `actor_id` | string | Y | |
-| `authorization_basis` | AuthorizationBasis | Y | 闭合 `{all}` / `{vendor_id}` / `{owning_scope}`；仅记本次授权依据，不复制完整 scope 集 |
-| `operation` | enum | Y | `register`/`update_version`/`activate`/`disable`/`rotate_credential_ref` |
-| `outcome` | enum | Y | `success`/`rejected`（closed；runtime security event 为非持久 observability，**非** AdminAuditEvent 派生视图） |
-| `expected_record_revision_before` / `record_revision_after` | int | N | |
-| `sanitized_request_digest` | hash | Y | 已脱敏请求哈希；credential_ref 只留 opaque reference id |
-| `receipt_id` | ref | N | 成功时指向 `AdminCommandReceipt.receipt_id` |
-| `reject_reason` | enum | N（outcome=rejected 时必填） | 闭合 7：`VENDOR_ID_UNAVAILABLE`/`VENDOR_NOT_FOUND`/`EXPECTED_VERSION_MISMATCH`/`INVALID_TRANSITION`/`VENDOR_DISABLED_UPDATE_FORBIDDEN`/`INVALID_ENDPOINT_POLICY`/`INVALID_CREDENTIAL_REF`（见 VR-AUDIT-08）；前置拒绝不写 AdminAuditEvent（VR-AUDIT-06）。 |
-| `occurred_at` | ts | Y | 服务端时钟 |
+| 字段                                                        | 类型               | 必填                         | 约束                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------- | ------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event_id`                                                  | string             | Y                            | PK                                                                                                                                                                                                                                                         |
+| `audit_seq`                                                 | int                | Y                            | 全局唯一、严格递增（可有数值间隙）；用于倒序分页 snapshot 上限                                                                                                                                                                                             |
+| `vendor_id` / `actor_id`                                    | string             | Y                            |                                                                                                                                                                                                                                                            |
+| `authorization_basis`                                       | AuthorizationBasis | Y                            | 闭合 `{all}` / `{vendor_id}` / `{owning_scope}`；仅记本次授权依据，不复制完整 scope 集                                                                                                                                                                     |
+| `operation`                                                 | enum               | Y                            | `register`/`update_version`/`activate`/`disable`/`rotate_credential_ref`                                                                                                                                                                                   |
+| `outcome`                                                   | enum               | Y                            | `success`/`rejected`（closed；runtime security event 为非持久 observability，**非** AdminAuditEvent 派生视图）                                                                                                                                             |
+| `expected_record_revision_before` / `record_revision_after` | int                | N                            |                                                                                                                                                                                                                                                            |
+| `sanitized_request_digest`                                  | hash               | Y                            | 已脱敏请求哈希；credential_ref 只留 opaque reference id                                                                                                                                                                                                    |
+| `receipt_id`                                                | ref                | N                            | 成功时指向 `AdminCommandReceipt.receipt_id`                                                                                                                                                                                                                |
+| `reject_reason`                                             | enum               | N（outcome=rejected 时必填） | 闭合 7：`VENDOR_ID_UNAVAILABLE`/`VENDOR_NOT_FOUND`/`EXPECTED_VERSION_MISMATCH`/`INVALID_TRANSITION`/`VENDOR_DISABLED_UPDATE_FORBIDDEN`/`INVALID_ENDPOINT_POLICY`/`INVALID_CREDENTIAL_REF`（见 VR-AUDIT-08）；前置拒绝不写 AdminAuditEvent（VR-AUDIT-06）。 |
+| `occurred_at`                                               | ts                 | Y                            | 服务端时钟                                                                                                                                                                                                                                                 |
 
 **AuthorizationBasis（G1 + G5）**：
 
@@ -572,6 +577,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 > 确定性判定（condition → 确切结果），不使用模糊措辞。
 
 **错误优先级（H1）**
+
 - If 同一请求同时命中多个错误：只返回 ActorContext → schema →
   kind/capability → scope/scope-filter → cursor/limit（read）或
   receipt/fingerprint（admin）→ existence/version → business rule 中的首个错误。
@@ -581,30 +587,36 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
   `VENDOR_INACTIVE_OR_UNKNOWN`。
 
 **Per-attempt authoritative**
+
 - If vendor 被 disable 后下一个未开始 attempt 调 `snapshot({latest_active})`：→ `VENDOR_INACTIVE_OR_UNKNOWN`；Delivery 停止该通知的 attempt。
 - If HTTP 已发出（in-flight）后 vendor 被 disable：→ 该 HTTP 允许完成；Delivery 记录其结果。
 - If `update_version` 或 `rotate` 后下一个 attempt 调 `snapshot({latest_active})`：→ 反映新 `current_config_version`。
 
 **存在性 / 枚举（C6）**
+
 - If 跨 scope 调用方查他 vendor：非特权 → `VENDOR_INACTIVE_OR_UNKNOWN`（相同公开 status/schema/error/cache-policy）。
 - If `list_vendors`：只返回 scope 内；无 count 泄露；live keyset；cursor 跨 scope → `INVALID_CURSOR`。
 - If 授权与构造顺序：**auth → scope → existence → construct**。
 
 **管理员写并发（C7/C8）**
+
 - If 两 admin 并发改同一 vendor：经 `record_revision` OCC；恰一成功；败方 `EXPECTED_VERSION_MISMATCH`（不含 last_writer actor）。
 - If 同 `(actor_id, idempotency_key)` + 同 `command_fingerprint`：→ 返回原 `safe_result`，不重新应用。
 - If 同 key + 不同 `command_fingerprint`：→ `IDEMPOTENCY_CONFLICT`。
 
 **生命周期（单向前向，即时生效）**
+
 - If `disabled→active`：`INVALID_TRANSITION`（单向前向）。
 - If disabled 上 `update_version` 或 `rotate`：`VENDOR_DISABLED_UPDATE_FORBIDDEN`。
 - If register 任一已存在/disabled/tombstoned/其他 owner 已占用 id：
   `VENDOR_ID_UNAVAILABLE`；详细原因不进入响应、audit 或可关联 runtime event。
 
 **时钟（C10）**
+
 - If 调用方提供 `now`/`client_time`/`timestamp`/scheduling 字段：闭合 schema **拒绝**。register/activate/disable 即时生效。
 
 **快照不对称**
+
 - If `snapshot({specific,N})` 而 vendor 现 disabled：具 `vendor:read-history` 时返回
   `HistoricalConfigSnapshot`。
 - If `snapshot({latest_active})` 而 vendor disabled：所有调用方均
@@ -614,25 +626,30 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
   `vendor:read-credential-locator`：`FORBIDDEN`，不返回动态删字段版本。
 
 **配置校验（BL-05 defense-in-depth）**
+
 - If endpoint 含 wildcard / port ∉ configured allowlist / 危险 CIDR / 未知 schema 字段：`INVALID_ENDPOINT_POLICY` + 安全事件。
 - If `credential_ref` scheme ∉ configured allowlist 或 embed inline/plaintext：`INVALID_CREDENTIAL_REF`（通过 configured closed scheme/profile validator 确定性判定；不使用 `secret-pattern` 谓词）。
 
 **能力 / 伪造**
+
 - If 调用方 body 自报 actor/scope/kind/capabilities：**闭合 schema 拒绝**（非"忽略"）。
 - If actor kind 无对应 capability：拒绝。
 - If actor 试图 view-plaintext：操作不存在。
 
 **权威零陈旧（read-after-commit consistency）**
+
 - If `is_vendor_active` / `snapshot({latest_active})` 在 disable 成功提交后读取：
   **立即**反映 disabled（无 bounded 陈旧窗口）。
   缓存仅当 proven synchronous invalidation 保同一权威行为时允许。
 
 **collection keyset**
+
 - If cursor malformed / cross-operation / cross-scope / filter-mismatched：`INVALID_CURSOR`。
 - If limit <1 或 >200：`INVALID_PAGE_LIMIT`。
 - If `list_vendors` live 分页中新行出现在后续页：正常（immutable sort key 防止行移动）。
 
 **Scope 授权（G1）**
+
 - If `vendor_ids` scope actor register：`FORBIDDEN`；不读 VendorRecord、不入库。
 - If `owning_scopes` 多元素 actor register：必须显式提交单值
   `body.owning_scope` 且属于其 scope；缺失 → `INVALID_COMMAND`，越权 →
@@ -642,11 +659,13 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - If `owning_scopes` 授权：经私有 owner-resolution，无 externally observable existence 结果。
 
 **URL / SSRF 元组（G2）**
+
 - If endpoint URL scheme = `http` / 含 userinfo / 含 fragment / hostname = wildcard / hostname = IP literal / 含 NUL/CR/LF：→ `INVALID_ENDPOINT_POLICY` + 安全事件。
 - If `PrivateNetworkException.hostname` / `port` 与 canonical URL authority 不一致：→ `INVALID_ENDPOINT_POLICY`。
 - If `PrivateNetworkException.cidr` 与同地址族 `FORBIDDEN_CIDR_EXCEPTION_RANGES` 任一成员存在地址交集，或 prefix length < `MIN_CIDR_EXCEPTION_PREFIX_LENGTH`，或非 canonical network CIDR：→ `INVALID_ENDPOINT_POLICY`。
 
 **端点配置替换（G3）**
+
 - If `replacement_policy` 缺必填字段 / 含未知字段 / 试图 null-delete 或 partial patch：→ `INVALID_COMMAND`（update 一律全量替换）。
 - If `update_version` body 含 `credential_ref` 字段：→ `INVALID_COMMAND`（credential 只能经 `rotate_credential_ref`）。
 - If `HeaderRule.literal` name 为认证类（Authorization / Cookie / Proxy-Authorization）或 value 含 CR/LF/NUL：→ `INVALID_ENDPOINT_POLICY`。
@@ -661,9 +680,11 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
   `INVALID_ENDPOINT_POLICY`，不持久化。
 
 **Receipt replay after revocation（G4）**
+
 - If 成功 receipt 重放时 actor 权限 / scope 已被撤销：→ `FORBIDDEN`，不返回旧 `safe_result`、不泄露存在性。
 
 **Collection scope-filter（G6）**
+
 - If 非 all actor 提交跨 kind filter，或 filter 扩大自身 scope：
   `FORBIDDEN_SCOPE_FILTER`。
 - If `list_endpoint_versions` 携带 scope_filter：`INVALID_COMMAND`。
@@ -672,12 +693,14 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - If cursor 的 snapshot cap 与当前遍历不符：→ `INVALID_CURSOR`。
 
 **配置代际切换（G7）**
+
 - If 安全 allowlist 收紧预检发现既有 active 配置违规：→ 该次发布 fail-closed（旧配置代际继续生效，新代际不发布），要求先 update 或 disable 违规 vendor；无静默 grandfather。
 - If URL / Header name / Header value / Header count / method / admin key /
   disable reason / per-vendor body / page 任一越 H7 边界：返回对应闭合错误，
   不接受越界配置。
 
 **提交失败（H8）**
+
 - If VR 已确认事务未提交：`COMMIT_ROLLED_BACK`；无持久副作用；发一条去敏
   `operation_failed` runtime event；同 key 重试按新命令处理。
 - If commit outcome unknown：首次 `COMMIT_OUTCOME_UNKNOWN` 不携带未确认的
@@ -697,26 +720,26 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 > 发布；缺失必需项或任一非法值使新代际 fail-closed，不影响旧代际。所有长度均按
 > UTF-8 / wire bytes 计；下表给出默认、闭合范围、发布行为与风险。
 
-| 配置 / 约束 | 默认 | 合法范围 | 发布行为 / operational risk |
-|---|---|---|---|
-| `vendor_id` charset | `^[a-z0-9-]{1,64}$` | 1–64 ASCII chars；不可重用 | CDD 固定 schema；违反 → `INVALID_COMMAND` |
-| `ENDPOINT_PORT_ALLOWLIST` | `{443}` | `set<int>`；每项 1–65535 | 收紧须预检 active 配置；违规新代际不发布 |
-| `ENDPOINT_METHOD_ALLOWLIST` | `{POST}` | 闭合子集 `{POST, PUT, PATCH}` | 收紧须预检；越集 → `INVALID_ENDPOINT_POLICY` |
-| `CREDENTIAL_REF_SCHEME_ALLOWLIST` / `CREDENTIAL_PROFILE_VALIDATOR` | **无隐式默认** | 非空闭合 scheme 集 + 对应 profile validator | 缺失/非法 → 启动失败；错误放宽可能暴露凭证定位符 |
-| `STATIC_HEADER_NAME_ALLOWLIST` | `{accept, content-type, user-agent}` | lowercase ASCII HTTP token 集；认证类 Header 不得进入 | 收紧须预检；越集 literal → `INVALID_ENDPOINT_POLICY` |
-| Header name | N/A | ASCII HTTP token；1–128 bytes；lowercase 规范化比较 | 超长/非法/规范化冲突 → `INVALID_ENDPOINT_POLICY` |
-| literal Header value | N/A | 0–1024 bytes；禁 NUL/CR/LF 与其他非法控制字符 | 违反 → `INVALID_ENDPOINT_POLICY` |
-| `FORBIDDEN_CIDR_EXCEPTION_RANGES` | platform 安全基线 | 不可例外的危险范围集（loopback、link-local、metadata 等；按地址族） | 收紧须预检；仅配置期例外校验（同地址族地址交集），不能替代 Delivery 运行时 blocklist |
-| `MIN_CIDR_EXCEPTION_PREFIX_LENGTH_V4` | `8` | int 0–32 | cidr v4 prefix < MIN → `INVALID_ENDPOINT_POLICY`；允许显式企业网段、拒绝 `/0` catch-all |
-| `MIN_CIDR_EXCEPTION_PREFIX_LENGTH_V6` | `48` | int 0–128 | cidr v6 prefix < MIN → `INVALID_ENDPOINT_POLICY` |
-| `owning_scope` charset | `[a-z0-9._-]{1,128}` | lowercase ASCII；uppercase 拒绝（不 case-fold） | 违反 → `INVALID_COMMAND`（body）/ `INVALID_ACTOR_CONTEXT`（scope） |
-| ActorContext scope set caps | `vendor_ids` / `owning_scopes` 各非空、duplicate-free、≤32 | 成员符合对应 charset | 违反 → `INVALID_ACTOR_CONTEXT` |
-| endpoint URL | N/A | 1–2048 bytes；其余语法见 Core Spec | 违反 → `INVALID_ENDPOINT_POLICY` |
-| `transport_auth_headers` count | `0` | 0–32 | 超限 → `INVALID_ENDPOINT_POLICY`；过高增加请求面与审计负担 |
-| admin `idempotency_key` | N/A（必填） | `[A-Za-z0-9._-]{1,255}` | 违反 → `INVALID_COMMAND` |
-| `disable.reason` | N/A（必填） | 1–1024 UTF-8 bytes | 缺失/越界 → `INVALID_COMMAND` |
-| `endpoint_policy.max_request_body_bytes` | `262144` | 1–262144 bytes | **VR 写入时**越界 → `INVALID_ENDPOINT_POLICY`；限制单供应商策略的请求体预算 |
-| `LIST_PAGE_DEFAULT` / `LIST_PAGE_MAX` | `50` / `200` | request limit 1–200 | 越界 → `INVALID_PAGE_LIMIT`；限制查询内存/延迟 |
+| 配置 / 约束                                                        | 默认                                                       | 合法范围                                                            | 发布行为 / operational risk                                                             |
+| ------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `vendor_id` charset                                                | `^[a-z0-9-]{1,64}$`                                        | 1–64 ASCII chars；不可重用                                          | CDD 固定 schema；违反 → `INVALID_COMMAND`                                               |
+| `ENDPOINT_PORT_ALLOWLIST`                                          | `{443}`                                                    | `set<int>`；每项 1–65535                                            | 收紧须预检 active 配置；违规新代际不发布                                                |
+| `ENDPOINT_METHOD_ALLOWLIST`                                        | `{POST}`                                                   | 闭合子集 `{POST, PUT, PATCH}`                                       | 收紧须预检；越集 → `INVALID_ENDPOINT_POLICY`                                            |
+| `CREDENTIAL_REF_SCHEME_ALLOWLIST` / `CREDENTIAL_PROFILE_VALIDATOR` | **无隐式默认**                                             | 非空闭合 scheme 集 + 对应 profile validator                         | 缺失/非法 → 启动失败；错误放宽可能暴露凭证定位符                                        |
+| `STATIC_HEADER_NAME_ALLOWLIST`                                     | `{accept, content-type, user-agent}`                       | lowercase ASCII HTTP token 集；认证类 Header 不得进入               | 收紧须预检；越集 literal → `INVALID_ENDPOINT_POLICY`                                    |
+| Header name                                                        | N/A                                                        | ASCII HTTP token；1–128 bytes；lowercase 规范化比较                 | 超长/非法/规范化冲突 → `INVALID_ENDPOINT_POLICY`                                        |
+| literal Header value                                               | N/A                                                        | 0–1024 bytes；禁 NUL/CR/LF 与其他非法控制字符                       | 违反 → `INVALID_ENDPOINT_POLICY`                                                        |
+| `FORBIDDEN_CIDR_EXCEPTION_RANGES`                                  | platform 安全基线                                          | 不可例外的危险范围集（loopback、link-local、metadata 等；按地址族） | 收紧须预检；仅配置期例外校验（同地址族地址交集），不能替代 Delivery 运行时 blocklist    |
+| `MIN_CIDR_EXCEPTION_PREFIX_LENGTH_V4`                              | `8`                                                        | int 0–32                                                            | cidr v4 prefix < MIN → `INVALID_ENDPOINT_POLICY`；允许显式企业网段、拒绝 `/0` catch-all |
+| `MIN_CIDR_EXCEPTION_PREFIX_LENGTH_V6`                              | `48`                                                       | int 0–128                                                           | cidr v6 prefix < MIN → `INVALID_ENDPOINT_POLICY`                                        |
+| `owning_scope` charset                                             | `[a-z0-9._-]{1,128}`                                       | lowercase ASCII；uppercase 拒绝（不 case-fold）                     | 违反 → `INVALID_COMMAND`（body）/ `INVALID_ACTOR_CONTEXT`（scope）                      |
+| ActorContext scope set caps                                        | `vendor_ids` / `owning_scopes` 各非空、duplicate-free、≤32 | 成员符合对应 charset                                                | 违反 → `INVALID_ACTOR_CONTEXT`                                                          |
+| endpoint URL                                                       | N/A                                                        | 1–2048 bytes；其余语法见 Core Spec                                  | 违反 → `INVALID_ENDPOINT_POLICY`                                                        |
+| `transport_auth_headers` count                                     | `0`                                                        | 0–32                                                                | 超限 → `INVALID_ENDPOINT_POLICY`；过高增加请求面与审计负担                              |
+| admin `idempotency_key`                                            | N/A（必填）                                                | `[A-Za-z0-9._-]{1,255}`                                             | 违反 → `INVALID_COMMAND`                                                                |
+| `disable.reason`                                                   | N/A（必填）                                                | 1–1024 UTF-8 bytes                                                  | 缺失/越界 → `INVALID_COMMAND`                                                           |
+| `endpoint_policy.max_request_body_bytes`                           | `262144`                                                   | 1–262144 bytes                                                      | **VR 写入时**越界 → `INVALID_ENDPOINT_POLICY`；限制单供应商策略的请求体预算             |
+| `LIST_PAGE_DEFAULT` / `LIST_PAGE_MAX`                              | `50` / `200`                                               | request limit 1–200                                                 | 越界 → `INVALID_PAGE_LIMIT`；限制查询内存/延迟                                          |
 
 - **删除** 旧的危险 CIDR 单一名单（语义模糊；拆为 `FORBIDDEN_CIDR_EXCEPTION_RANGES` ［配置期］与 Delivery 运行时 destination blocklist）。
 - **删除** `CACHE_STALENESS_MAX_SECONDS`（权威读路径零陈旧）。
@@ -752,6 +775,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 > 全部 Given–When–Then，可观测行为 + 证据类型。
 
 **A. Register**
+
 - **VR-INTAKE-01**〔API Contract〕**GIVEN** 无既有 `vendor_id` + actor scope=`all` 或 `owning_scopes` 且 `body.owning_scope` 在其范围内 + `vendor:register` + 有效 `AdminCommand(register)`（body={owning_scope, initial_config}）+ `expected_record_revision=0` + `idempotency_key` **WHEN** 处理 **THEN** `draft`@record_revision=1 + `owning_scope` 来自 body + EndpointVersion config_version=1 + 恰一条 success AdminAuditEvent + AdminCommandReceipt。
 - **VR-INTAKE-02**〔Logic〕**GIVEN** `vendor_id` 违 charset **WHEN** register **THEN** `INVALID_COMMAND`（非 `VENDOR_ID_UNAVAILABLE`），不入库。
 - **VR-INTAKE-03**〔Logic〕**GIVEN** `vendor_id` 长度 > 64 **WHEN** register **THEN** `INVALID_COMMAND`，不入库。
@@ -764,6 +788,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-INTAKE-10**〔API Contract〕**GIVEN** register `body.owning_scope` **WHEN** 校验 **THEN** 必须匹配 `[a-z0-9._-]{1,128}`（lowercase ASCII；uppercase 直接拒绝，不做运行时 case-fold）；违 → `INVALID_COMMAND`。
 
 **B. Lifecycle**
+
 - **VR-LIFE-01**〔Logic〕**GIVEN** `draft`@record_revision=1 **WHEN** `activate` + `vendor:activate` + `expected_record_revision=1` **THEN** →`active`@record_revision=2；config_version 不变。
 - **VR-LIFE-02**〔Logic〕**GIVEN** `active`@R **WHEN** `disable` + reason + `vendor:disable` + `expected_record_revision=R` **THEN** →`disabled`@R+1；config_version 不变；此后不可回 active/draft。
 - **VR-LIFE-03**〔API Contract〕**GIVEN** disable 缺 reason **WHEN** 处理 **THEN** `INVALID_COMMAND`，状态不变。
@@ -774,6 +799,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-LIFE-08**〔Logic〕**GIVEN** 既有 draft/active `vendor_id` **WHEN** register 同 id **THEN** `VENDOR_ID_UNAVAILABLE`，不泄露存在性。
 
 **C. Snapshot（per-attempt + 不对称）**
+
 - **VR-SNAPSHOT-01**〔API Contract〕**GIVEN** active vendor + current config_version=V3 + actor 同时具备 `vendor:snapshot-latest` 与 `vendor:read-credential-locator` **WHEN** `snapshot({latest_active})` **THEN** 返回 `DeliveryConfigSnapshot` 绑定 config_version=V3（权威、零陈旧）。
 - **VR-SNAPSHOT-02**〔Security Negative〕**GIVEN** disabled vendor + 非特权 **WHEN** `snapshot({latest_active})` **THEN** `VENDOR_INACTIVE_OR_UNKNOWN`，不泄露字节。
 - **VR-SNAPSHOT-03**〔Security Negative〕**GIVEN** 不存在 vendor **WHEN** `snapshot({latest_active})` **THEN** `VENDOR_INACTIVE_OR_UNKNOWN`，与 02 字节不可区分。
@@ -784,11 +810,13 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-SNAPSHOT-08**〔Integration〕**GIVEN** HTTP 已发出后 vendor 被 disable **WHEN** Delivery 处理 **THEN** 该 HTTP 允许完成；Delivery 记录结果。
 
 **D. Snapshot projection（H3）**
+
 - **VR-PROJ-01**〔Security Negative〕**GIVEN** `snapshot({latest_active})` + actor 同时具备 `vendor:snapshot-latest` 与 `vendor:read-credential-locator` **WHEN** 返回 **THEN** 使用 `DeliveryConfigSnapshot`（完整 opaque CredentialRef 可含 `opaque_handle`，但无明文 secret）；缺任一 capability → `FORBIDDEN` 且不返回动态删字段版本。
 - **VR-PROJ-02**〔Security Negative〕**GIVEN** `snapshot({specific,N})`、历史列表或审计读取 **WHEN** 返回 **THEN** 使用 `HistoricalConfigSnapshot` 或闭合历史 item；credential 仅含 scheme/reference_version，永不含 `opaque_handle`。
 - **VR-PROJ-03**〔API Contract〕**GIVEN** 同一 `(vendor_id, config_version, projection_schema)` **WHEN** 多次读取 snapshot **THEN** 响应**字段级语义相等**（同一组字段、同字段同值；不要求 wire 字节相等——canonical wire serialization 属 Architecture deferred），且 `projection_schema ∈ {delivery-v1,historical-v1}`。
 
 **E. Query / Collection（keyset）**
+
 - **VR-QUERY-01**〔Security Negative〕**GIVEN** (a) 无记录 或 (b) disabled **WHEN** `is_vendor_active` **THEN** 两情形均 `{active:false}`，形状不可区分。
 - **VR-QUERY-02**〔API Contract〕**GIVEN** active **WHEN** `is_vendor_active` **THEN** `{active:true}`。
 - **VR-QUERY-03**〔Logic〕**GIVEN** draft **WHEN** `is_vendor_active` **THEN** `{active:false}`。
@@ -804,7 +832,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-QUERY-13**〔API Contract〕**GIVEN** `list_endpoint_versions` 首次固定 `snapshot_max_config_version=V`，中途新增 `config_version=V+1` **WHEN** 继续翻页 **THEN** `V+1` 不进入当前遍历（只读 `≤ V`）。
 - **VR-QUERY-14**〔API Contract〕**GIVEN** `list_admin_audit_events` 首次固定 `snapshot_max_audit_seq=S`，中途新增 `audit_seq>S` 事件 **WHEN** 用绑定 `(audit_seq,event_id)` 的 cursor 继续翻页 **THEN** 新事件只在下一次遍历出现。
 - **VR-QUERY-15**〔Security Negative〕**GIVEN** cursor 跨 operation / scope / filter / direction / snapshot-cap **WHEN** 重放 **THEN** `INVALID_CURSOR`。
-- **VR-QUERY-16**〔Security Negative〕**GIVEN** `scope_filter` 与 actor scope **WHEN** 校验 **THEN** `vendor_ids` actor 仅可给其 vendor_ids 子集（duplicate-free、≤32、成员符合 `^[a-z0-9-]{1,64}$`）、`owning_scopes` actor 仅可给其 owning_scopes 子集（duplicate-free、≤32、成员符合 `[a-z0-9._-]{1,128}`，uppercase 拒绝）、`all` 可省略或给任一闭合 filter；非 all actor 跨 kind filter → `FORBIDDEN_SCOPE_FILTER`。
+- **VR-QUERY-16**〔Security Negative〕**GIVEN** `scope_filter` 与 actor scope **WHEN** 校验 **THEN** `vendor_ids` actor 仅可给其 vendor*ids 子集（duplicate-free、≤32、成员符合 `^[a-z0-9-]{1,64}$`）、`owning_scopes` actor 仅可给其 owning_scopes 子集（duplicate-free、≤32、成员符合 `[a-z0-9.*-]{1,128}`，uppercase 拒绝）、`all`可省略或给任一闭合 filter；非 all actor 跨 kind filter →`FORBIDDEN_SCOPE_FILTER`。
 - **VR-QUERY-17**〔API Contract〕**GIVEN** `list_endpoint_versions` **WHEN** 调用 **THEN** 经目标 `vendor_id` 授权且不接受 `scope_filter`；提交 filter → `INVALID_COMMAND`。
 - **VR-QUERY-18**〔API Contract〕**GIVEN** 任一集合查询成功 **WHEN** 装配结果 **THEN** item 分别为闭合 `VendorListItem`、`EndpointVersionListItem` 或 `AdminAuditListItem`，无未定义字段。
 - **VR-QUERY-19**〔API Contract〕**GIVEN** `describe_vendor_state` 成功 **WHEN** 返回 **THEN** 使用固定字段集 `VendorStateSummary`，不嵌入 endpoint/audit 无界数组。
@@ -816,6 +844,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-QUERY-25**〔API Contract〕**GIVEN** 已授权（`vendor:read`）且目标存在的 `describe_vendor_state`（目标 lifecycle ∈ draft/active/disabled 任一） **WHEN** 处理 **THEN** 返回闭合 `VendorStateSummary`（特权状态读取；lifecycle 不阻断；字段集见 VR-QUERY-19）。
 
 **F. Concurrency / Idempotency**
+
 - **VR-CONCURRENCY-01**〔Concurrency〕**GIVEN** vendor@record_revision=3 **WHEN** update with expected=2 **THEN** `EXPECTED_VERSION_MISMATCH`，无新版本。
 - **VR-CONCURRENCY-02**〔Security Negative〕**GIVEN** 两并发 update, B 败方 **WHEN** B 被拒 **THEN** 响应不含 last_writer actor。
 - **VR-CONCURRENCY-03**〔Concurrency〕**GIVEN** 两 register 同 id **WHEN** 处理 **THEN** 恰一成功。
@@ -826,6 +855,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-CONCURRENCY-08**〔Concurrency〕**GIVEN** 提交结果未知（`COMMIT_OUTCOME_UNKNOWN`） **WHEN** 首次响应 **THEN** 不携带未经确认的 `AdminResult`；仅通过同 key 重试收敛，最终最多一条 receipt。
 
 **G. Security / Existence**
+
 - **VR-SEC-01**〔Security Negative〕**GIVEN** caller `scope={vendor_ids:{A}}` snapshot vendor_id=B（存在、active、scope B） **WHEN** 处理 **THEN** `VENDOR_INACTIVE_OR_UNKNOWN`（`vendor_ids` 在 lookup 前直接判定）。
 - **VR-SEC-02**〔Security Negative〕**GIVEN** caller 请求他 scope vendor **WHEN** 经 `owning_scopes` owner-resolution **THEN** 无可观测副作用泄露存在性。
 - **VR-SEC-03**〔Security Negative〕**GIVEN** 跨 scope 请求 **WHEN** 处理 **THEN** 相同公开 status/schema/error/cache-policy；响应不携带存在性/状态/版本信息（不声称时延不可区分）。
@@ -835,6 +865,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-SEC-07**〔Security Negative〕**GIVEN** 下游消费方通过 `is_vendor_active` 或 `snapshot({latest_active})` 判定供应商状态，且目标属于 unknown / draft / disabled / out-of-scope 任一负向情形 **WHEN** 消费 VR 结果 **THEN** 仅获得对应的合并负向结果（`{active:false}` / `VENDOR_INACTIVE_OR_UNKNOWN`），不得获得区分上述原因的错误名或信号；已授权 active 目标仍分别按 VR-QUERY-02 / VR-SNAPSHOT-01 返回 `{active:true}` / `DeliveryConfigSnapshot`；外部 HTTP 映射归 ingress composition contract，并在 Caller Access CDD 与 Architecture API contract 中闭合。
 
 **H. Credential secrecy**
+
 - **VR-CRED-01**〔Security Negative〕**GIVEN** EndpointVersion 含 opaque CredentialRef **WHEN** snapshot 返回 **THEN** `DeliveryConfigSnapshot` 在双 capability 门控下可含 `opaque_handle`；`HistoricalConfigSnapshot` 与其他投影结构性省略 locator；明文 secret 永不出现。
 - **VR-CRED-02**〔Security Negative〕**GIVEN** 任一 op 触及 credential_ref **WHEN** 任一日志受检 **THEN** 无明文；opaque_handle 脱敏或仅以 non-secret-derived reference id 出现。
 - **VR-CRED-03**〔API Contract〕**GIVEN** scheme ∉ configured allowlist **WHEN** register/rotate **THEN** `INVALID_CREDENTIAL_REF`（update_version 不携带 credential_ref，见 VR-CRED-07）。
@@ -845,10 +876,12 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-CRED-08**〔Security Negative〕**GIVEN** EndpointVersion 存 `opaque_handle` **WHEN** `HistoricalConfigSnapshot`、历史列表、审计读、summary 或日志返回 **THEN** locator 字段结构性缺席。
 
 **I. Clock**
+
 - **VR-CLOCK-01**〔Logic〕**GIVEN** admin-write 含 now/client_time/timestamp/scheduling **WHEN** 处理 **THEN** `INVALID_COMMAND`（闭合 schema 拒绝）；审计 effective time = 服务端。
 - **VR-CLOCK-02**〔Security Negative〕**GIVEN** disable 成功 **WHEN** 下一个未开始 attempt 调 `is_vendor_active` 或 `snapshot({latest_active})` **THEN** 立即（零陈旧）反映 disabled。
 
 **J. BL-05**
+
 - **VR-BL05-01**〔Security Negative〕**GIVEN** 任一 VR op + hostname **WHEN** 处理 **THEN** VR 不发 DNS lookup。
 - **VR-BL05-02**〔Security Negative〕**GIVEN** 任一 VR op **WHEN** 处理 **THEN** VR 不开出站连接。
 - **VR-BL05-03**〔Security Negative〕**GIVEN** `EndpointTargetInput.url` host 为 metadata IP literal **WHEN** register/update 输入校验 **THEN** `INVALID_ENDPOINT_POLICY`，不产生 canonical state。
@@ -863,12 +896,14 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-BL05-12**〔API Contract〕**GIVEN** allowed / forbidden Header 集 **WHEN** lowercase 规范化比较 **THEN** 交集必须为空；否则 `INVALID_ENDPOINT_POLICY`。
 
 **K. Immutability**
+
 - **VR-IMM-01**〔Migration〕**GIVEN** EndpointVersion v2 字节 B **WHEN** 任一后续 op **THEN** v2 字节仍为 B。
 - **VR-IMM-02**〔Migration〕**GIVEN** v2 于 schema S1（`config_schema_version=S1`），迁移到 S2 **WHEN** 读 `{specific,2}` **THEN** 匹配 S1 语义或带 `config_schema_version` marker。
 - **VR-IMM-03**〔Migration〕**GIVEN** audit event E **WHEN** 任一后续 op **THEN** E 不被改/删。
 - **VR-IMM-04**〔API Contract〕**GIVEN** vendor@config_version=5, `{specific,3}` 先前返回 snapshot S3 **WHEN** 再读 **THEN** 字段级语义等于 S3（同一组字段、同字段同值；底层 EndpointVersion 字节不可变见 VR-IMM-01，response wire 字节稳定性属 Architecture）。
 
 **L. Audit / Receipt**
+
 - **VR-AUDIT-01**〔API Contract〕**GIVEN** 成功 register/activate/disable/update_version/rotate_credential_ref **WHEN** op 提交 **THEN** 恰一条 AdminAuditEvent(success, operation) + AdminCommandReceipt，同一事务原子。
 - **VR-AUDIT-02**〔Security Negative〕**GIVEN** admin-write 被拒（业务） **WHEN** 处理 **THEN** AdminAuditEvent(outcome=rejected)；credential 脱敏。
 - **VR-AUDIT-03**〔Logic〕**GIVEN** admin-write 内部/存储失败 **WHEN** 处理 **THEN** 回滚 state / config-append / audit / receipt（无持久化）；发一条去敏 `operation_failed` runtime security event。
@@ -879,12 +914,14 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-AUDIT-08**〔API Contract〕**GIVEN** 已授权 admin-write 因业务规则被拒 **WHEN** 持久化 **THEN** 写一条 `AdminAuditEvent(outcome=rejected)`，`reject_reason` ∈ 闭合 7 项（`VENDOR_ID_UNAVAILABLE`/`VENDOR_NOT_FOUND`/`EXPECTED_VERSION_MISMATCH`/`INVALID_TRANSITION`/`VENDOR_DISABLED_UPDATE_FORBIDDEN`/`INVALID_ENDPOINT_POLICY`/`INVALID_CREDENTIAL_REF`）；其中 `VENDOR_NOT_FOUND` 仅在 actor 已授权（`vendor_ids` 目标 ∈ scope 或 `all`）且目标确实不存在时写 rejected audit——`owning_scopes` 的 `VENDOR_NOT_FOUND` 属 scope rejection，不写 audit（见 VR-AUDIT-06/VR-SCOPE-05）。`AdminCommandError(13) = 4 前置-no-audit + 7 业务-with-audit + 2 commit-failure`。
 
 **M. ActorContext / Capability**
+
 - **VR-ACTOR-01**〔Security Negative〕**GIVEN** body 自报 actor/kind/scope/capabilities **WHEN** 任一 op 处理 **THEN** `INVALID_COMMAND`（闭合 schema 拒绝）。
 - **VR-ACTOR-02**〔Security Negative〕**GIVEN** actor kind=delivery + capability=vendor:read-active **WHEN** `is_vendor_active` **THEN** 接受。
 - **VR-ACTOR-03**〔Security Negative〕**GIVEN** actor kind=operator + 缺 `vendor:update` capability **WHEN** `update_version` **THEN** `FORBIDDEN`。
 - **VR-ACTOR-04**〔Security Negative〕**GIVEN** 矩阵中不存在的任意 kind/operation/capability 组合（示例：kind=ingress + capability=vendor:snapshot-latest 调 `snapshot({latest_active})`）**WHEN** 处理 **THEN** `FORBIDDEN`（矩阵闭合：未列组合一律拒绝；ActorContext 本身格式无效或违反 kind×scope 结构矩阵才为 `INVALID_ACTOR_CONTEXT`）。
 
 **N. Scope 授权（G1）**
+
 - **VR-SCOPE-01**〔Security Negative〕**GIVEN** operator `scope={owning_scopes:{S1}}` + register body.owning_scope=S2（S2 ∉ {S1}） **WHEN** 处理 **THEN** `FORBIDDEN`（owning_scope 必须落在 actor scope 内），不入库。
 - **VR-SCOPE-02**〔Security Negative〕**GIVEN** admin-write caller `scope={vendor_ids:{A}}` + 目标 vendor_id=B（B≠A） **WHEN** 任一受限写操作 **THEN** 单一 `FORBIDDEN`，且在 vendor lookup 前判定。
 - **VR-SCOPE-03**〔Security Negative〕**GIVEN** `owning_scopes` actor 经私有 owner-resolution 命中目标 vendor.owning_scope∉scope 或目标不存在 **WHEN** admin-write（update/activate/disable/rotate）或特权历史读 `snapshot({specific,N})` **THEN** 对外统一 `VENDOR_NOT_FOUND`（与不存在 vendor 不可区分）；本质为 scope rejection：不写 AdminAuditEvent、不写 receipt、仅一条去敏 runtime security event（不含 vendor/owner/lifecycle 标识）。非特权 `snapshot({latest_active})` 读按 Section B 合并为 `VENDOR_INACTIVE_OR_UNKNOWN`。
@@ -893,12 +930,14 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-SCOPE-06**〔API Contract〕**GIVEN** ActorContext `vendor_ids`/`owning_scopes` 集合 **WHEN** 可信认证边界注入 **THEN** 各为非空、duplicate-free、≤32 项，成员符合 charset（`vendor_id`=`^[a-z0-9-]{1,64}$`；`owning_scope`=`[a-z0-9._-]{1,128}`；uppercase 拒绝）；违 → `INVALID_ACTOR_CONTEXT`。
 
 **O. URL / SSRF 元组（G2）**
+
 - **VR-URL-01**〔API Contract〕**GIVEN** register/update 提交 url=`https://api.acme.com` **WHEN** 服务端规范化 **THEN** 持久化 `canonical_url`；snapshot 中 `hostname` / `port` / `transport_kind` 由该 URL 派生（port 缺省 443）。
 - **VR-URL-02**〔Security Negative〕**GIVEN** `EndpointTargetInput.url` scheme=http、含 userinfo/fragment、hostname=wildcard/IP-literal 或含 NUL/CR/LF **WHEN** register/update 输入校验 **THEN** `INVALID_ENDPOINT_POLICY`，不产生 canonical state。
 - **VR-URL-03**〔Security Negative〕**GIVEN** `PrivateNetworkException.hostname` / `port` 与 canonical URL authority 不一致 **WHEN** 处理 **THEN** `INVALID_ENDPOINT_POLICY`。
 - **VR-URL-04**〔API Contract〕**GIVEN** register/update endpoint **WHEN** 派生 `transport_kind` **THEN** `https_private` iff 带 `PrivateNetworkException`（cidr_exception present），否则 `https_public`（唯一规则）。
 
 **P. Endpoint 配置替换（G3）**
+
 - **VR-POLICY-01**〔API Contract〕**GIVEN** `update_version` body={replacement_policy}（完整非凭证配置） + expected=R **WHEN** 处理 **THEN** 新 EndpointVersion N+1 完整替换策略字段，继承当前 credential_ref；无 merge/null-delete/partial patch。
 - **VR-POLICY-02**〔API Contract〕**GIVEN** `rotate_credential_ref` body={new_credential_ref} **WHEN** 处理 **THEN** 只替换 credential_ref，其余配置继承；新 EndpointVersion。
 - **VR-POLICY-03**〔Security Negative〕**GIVEN** `HeaderRule.literal` name=Authorization（认证类）或 value 含 CR/LF/NUL **WHEN** 处理 **THEN** `INVALID_ENDPOINT_POLICY`。
@@ -912,16 +951,19 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-POLICY-11**〔API Contract〕**GIVEN** `allowed_request_header_names`/`forbidden_request_header_names` **WHEN** 校验 **THEN** 各为 duplicate-free、lowercase ASCII HTTP token set（成员 1–128 bytes，单集 0–32，交集空）；literal/credential/idempotency 出站 Header 均须 ∈ allowed 且 ∉ forbidden；违 → `INVALID_ENDPOINT_POLICY`。
 
 **Q. Admin command / result / error（G4）**
+
 - **VR-ADMIN-01**〔API Contract〕**GIVEN** admin write 提交为 `AdminCommand={operation,vendor_id,expected_record_revision,idempotency_key,body}` **WHEN** 处理 **THEN** operation ∈ {register,update_version,activate,disable,rotate_credential_ref}；未知 operation / 缺字段 → `INVALID_COMMAND`。
 - **VR-ADMIN-02**〔API Contract〕**GIVEN** 成功 admin write **WHEN** 返回 / 写入 receipt **THEN** `safe_result` 类型 = `AdminResult={operation,vendor_id,lifecycle,record_revision,current_config_version}`；无 credential/policy/secret。
 - **VR-ADMIN-03**〔Security Negative〕**GIVEN** 成功 receipt（k1）后 actor 权限/scope 被撤销 **WHEN** 同 k1 重交 **THEN** `FORBIDDEN`，不返回旧 `safe_result`、不泄露存在性。
 
 **R. Data model（G5）**
+
 - **VR-MODEL-01**〔Migration〕**GIVEN** EndpointVersion 写入 **WHEN** 持久化 **THEN** 含不可变 `config_schema_version`（来自写入时 schema）；两种 snapshot 的同字段一对一来自该 EndpointVersion。
 - **VR-MODEL-02**〔API Contract〕**GIVEN** AdminCommandReceipt 写入 **WHEN** 引用 **THEN** 独立 `receipt_id`（PK）；`(actor_id,idempotency_key)` 保留 unique；`AdminAuditEvent.receipt_id` 指向该字段。
 - **VR-MODEL-03**〔API Contract〕**GIVEN** AdminAuditEvent 写入 **WHEN** 持久化 **THEN** 含全局唯一、严格递增的 `audit_seq`；`operation`（非 capability）；`authorization_basis` ∈ {{all},{vendor_id},{owning_scope}}（仅记本次依据）。
 
 **S. Configuration（G7）**
+
 - **VR-CFG-01**〔Logic〕**GIVEN** `CREDENTIAL_REF_SCHEME_ALLOWLIST` / `CREDENTIAL_PROFILE_VALIDATOR` 缺失 **WHEN** 启动 **THEN** fail-closed（无隐式默认），不进入服务。
 - **VR-CFG-02**〔API Contract〕**GIVEN** 配置变更含多项 **WHEN** 发布 **THEN** 原子代际切换（all-or-nothing）；非法值 → 整代际不发布。
 - **VR-CFG-03**〔Security Negative〕**GIVEN** allowlist 收紧预检发现既有 active 配置违规 **WHEN** 发布 **THEN** 旧代际继续生效、新代际 fail-closed 不发布；无静默 grandfather。
@@ -939,72 +981,74 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-CFG-15**〔API Contract〕**GIVEN** `MIN_CIDR_EXCEPTION_PREFIX_LENGTH_V4`/`_V6` **WHEN** 加载 **THEN** 默认 `8`/`48`（允许显式企业网段，拒绝 `/0` catch-all）；`PrivateNetworkException.cidr` prefix length 小于对应地址族下限 → `INVALID_ENDPOINT_POLICY`。
 
 **T. Error taxonomy（H1）**
+
 - **VR-ERR-01**〔Logic〕**GIVEN** 同一请求命中多个错误条件 **WHEN** 处理 **THEN** 按 ActorContext → schema → kind/capability → scope/scope-filter → cursor/limit 或 receipt/fingerprint → existence/version → business rule 顺序返回唯一结果。
 - **VR-ERR-02**〔API Contract〕**GIVEN** 任一 admin-write 错误 **WHEN** 构造外部结果 **THEN** 错误属于闭合 `AdminCommandError(13)`：`INVALID_ACTOR_CONTEXT`、`INVALID_COMMAND`、`FORBIDDEN`、`VENDOR_ID_UNAVAILABLE`、`VENDOR_NOT_FOUND`、`EXPECTED_VERSION_MISMATCH`、`INVALID_TRANSITION`、`VENDOR_DISABLED_UPDATE_FORBIDDEN`、`INVALID_ENDPOINT_POLICY`、`INVALID_CREDENTIAL_REF`、`IDEMPOTENCY_CONFLICT`、`COMMIT_ROLLED_BACK`、`COMMIT_OUTCOME_UNKNOWN`；无其他外部错误名。
 - **VR-ERR-03**〔API Contract〕**GIVEN** 任一读操作的拒绝 **WHEN** 构造外部结果 **THEN** 错误属于闭合 `ReadError(9)`：`INVALID_ACTOR_CONTEXT`、`INVALID_COMMAND`、`FORBIDDEN`、`FORBIDDEN_SCOPE_FILTER`、`VENDOR_INACTIVE_OR_UNKNOWN`、`VENDOR_NOT_FOUND`、`VERSION_NOT_FOUND`、`INVALID_CURSOR`、`INVALID_PAGE_LIMIT`；读路径不设独立禁用错误名（禁用状态 → `VENDOR_INACTIVE_OR_UNKNOWN`；更新路径的禁用更新错误见 VR-ERR-02）。
 
 **VR-BR-01 追踪**
 
-| VR-BR-01 义务 | AC |
-|---|---|
-| vendor 存在性单一权威 | VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-QUERY-01, VR-QUERY-07, VR-QUERY-08 |
-| active/disable 单一权威 | VR-LIFE-02, VR-LIFE-07, VR-LIFE-08, VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-CLOCK-02, VR-SEC-07 |
-| 消费方读 VR（非本地副本） | VR-SNAPSHOT-07, VR-SNAPSHOT-08 |
-| NS 不查 VR | VR-SEC-04 |
+| VR-BR-01 义务             | AC                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| vendor 存在性单一权威     | VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-QUERY-01, VR-QUERY-07, VR-QUERY-08                      |
+| active/disable 单一权威   | VR-LIFE-02, VR-LIFE-07, VR-LIFE-08, VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-CLOCK-02, VR-SEC-07 |
+| 消费方读 VR（非本地副本） | VR-SNAPSHOT-07, VR-SNAPSHOT-08                                                             |
+| NS 不查 VR                | VR-SEC-04                                                                                  |
 
 **H1–H8 blocker 追踪**
 
-| 修订 | 闭合义务 | AC |
-|---|---|---|
-| H1 | 唯一错误优先级 + 写/读闭合错误集 | VR-ERR-01, VR-ERR-02, VR-ERR-03 |
-| H2 | register scope 与冲突保密 | VR-INTAKE-01, VR-INTAKE-07, VR-INTAKE-08, VR-INTAKE-09, VR-LIFE-07, VR-LIFE-08 |
-| H3 | Delivery/历史结构投影分离 | VR-SNAPSHOT-01, VR-SNAPSHOT-04, VR-PROJ-01, VR-PROJ-02, VR-PROJ-03, VR-CRED-01, VR-CRED-08 |
-| H4 | Header/auth/idempotency/body 交叉约束 | VR-POLICY-06, VR-POLICY-07, VR-POLICY-08, VR-POLICY-09, VR-POLICY-10 |
-| H5 | ScopeFilter、闭合集合 item、稳定 cursor | VR-QUERY-16, VR-QUERY-17, VR-QUERY-18, VR-QUERY-19, VR-QUERY-20, VR-QUERY-21 |
-| H6 | SSRF 输入阶段可达性 | VR-BL05-03, VR-BL05-04, VR-BL05-05, VR-URL-02 |
-| H7 | 配置默认、范围、发布与治理 | VR-CFG-04, VR-CFG-05, VR-CFG-06, VR-CFG-07, VR-CFG-08, VR-CFG-09, VR-CFG-10, VR-CFG-11, VR-CFG-12, VR-CFG-13, VR-CFG-14 |
-| H8 | confirmed rollback / outcome unknown | VR-CONCURRENCY-06, VR-CONCURRENCY-07, VR-CONCURRENCY-08 |
+| 修订 | 闭合义务                                | AC                                                                                                                      |
+| ---- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| H1   | 唯一错误优先级 + 写/读闭合错误集        | VR-ERR-01, VR-ERR-02, VR-ERR-03                                                                                         |
+| H2   | register scope 与冲突保密               | VR-INTAKE-01, VR-INTAKE-07, VR-INTAKE-08, VR-INTAKE-09, VR-LIFE-07, VR-LIFE-08                                          |
+| H3   | Delivery/历史结构投影分离               | VR-SNAPSHOT-01, VR-SNAPSHOT-04, VR-PROJ-01, VR-PROJ-02, VR-PROJ-03, VR-CRED-01, VR-CRED-08                              |
+| H4   | Header/auth/idempotency/body 交叉约束   | VR-POLICY-06, VR-POLICY-07, VR-POLICY-08, VR-POLICY-09, VR-POLICY-10                                                    |
+| H5   | ScopeFilter、闭合集合 item、稳定 cursor | VR-QUERY-16, VR-QUERY-17, VR-QUERY-18, VR-QUERY-19, VR-QUERY-20, VR-QUERY-21                                            |
+| H6   | SSRF 输入阶段可达性                     | VR-BL05-03, VR-BL05-04, VR-BL05-05, VR-URL-02                                                                           |
+| H7   | 配置默认、范围、发布与治理              | VR-CFG-04, VR-CFG-05, VR-CFG-06, VR-CFG-07, VR-CFG-08, VR-CFG-09, VR-CFG-10, VR-CFG-11, VR-CFG-12, VR-CFG-13, VR-CFG-14 |
+| H8   | confirmed rollback / outcome unknown    | VR-CONCURRENCY-06, VR-CONCURRENCY-07, VR-CONCURRENCY-08                                                                 |
 
 **I1–I6 blocker 追踪**
 
-| 修订 | 闭合义务 | AC |
-|---|---|---|
-| I1 | 跨 scope 写错误模型对齐（`vendor_ids`→`FORBIDDEN` pre-lookup；`owning_scopes`→`VENDOR_NOT_FOUND` scope rejection） | VR-SCOPE-02, VR-SCOPE-03, VR-SCOPE-05, VR-AUDIT-06, VR-AUDIT-08 |
-| I2 | `update_version` 凭证校验可达性 | VR-CRED-03 |
-| I3 | CIDR 例外语义闭合（canonical network + same-AF intersection + prefix bound） | VR-BL05-04, VR-BL05-09, VR-CFG-15 |
-| I4 | 端点配置契约闭合（`transport_kind` 派生；`body_field.field_name` charset；EndpointPolicy 2-set） | VR-URL-04, VR-POLICY-10, VR-POLICY-11 |
-| I5 | `reject_reason` 闭合（7）+ 模糊 AC 错误映射 | VR-INTAKE-03, VR-INTAKE-05, VR-INTAKE-06, VR-SEC-05, VR-CRED-04, VR-ACTOR-01, VR-ACTOR-03, VR-ACTOR-04, VR-CLOCK-01, VR-AUDIT-08 |
-| I6 | `owning_scope` + scope-set 规范化 | VR-INTAKE-10, VR-SCOPE-06, VR-QUERY-16 |
+| 修订 | 闭合义务                                                                                                           | AC                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| I1   | 跨 scope 写错误模型对齐（`vendor_ids`→`FORBIDDEN` pre-lookup；`owning_scopes`→`VENDOR_NOT_FOUND` scope rejection） | VR-SCOPE-02, VR-SCOPE-03, VR-SCOPE-05, VR-AUDIT-06, VR-AUDIT-08                                                                  |
+| I2   | `update_version` 凭证校验可达性                                                                                    | VR-CRED-03                                                                                                                       |
+| I3   | CIDR 例外语义闭合（canonical network + same-AF intersection + prefix bound）                                       | VR-BL05-04, VR-BL05-09, VR-CFG-15                                                                                                |
+| I4   | 端点配置契约闭合（`transport_kind` 派生；`body_field.field_name` charset；EndpointPolicy 2-set）                   | VR-URL-04, VR-POLICY-10, VR-POLICY-11                                                                                            |
+| I5   | `reject_reason` 闭合（7）+ 模糊 AC 错误映射                                                                        | VR-INTAKE-03, VR-INTAKE-05, VR-INTAKE-06, VR-SEC-05, VR-CRED-04, VR-ACTOR-01, VR-ACTOR-03, VR-ACTOR-04, VR-CLOCK-01, VR-AUDIT-08 |
+| I6   | `owning_scope` + scope-set 规范化                                                                                  | VR-INTAKE-10, VR-SCOPE-06, VR-QUERY-16                                                                                           |
 
 **J1–J3 blocker 追踪**
 
-| 修订 | 闭合义务 | AC |
-|---|---|---|
-| J1 | `list_endpoint_versions`/`describe_vendor_state` 逐操作 ReadError 闭合（`INVALID_ACTOR_CONTEXT`/`FORBIDDEN`/`VENDOR_NOT_FOUND`/特权读取） | VR-QUERY-22, VR-QUERY-23, VR-QUERY-24, VR-QUERY-25 |
-| J2 | snapshot 重复读字段级语义相等（替代响应字节相等；serialization 属 Architecture） | VR-PROJ-03, VR-IMM-04, VR-SNAPSHOT-04 |
-| J3 | VR 合并状态权威 + 下游校正要求（NS 原暂定措辞 → Batch 4B-NS） | VR-SEC-07 |
+| 修订 | 闭合义务                                                                                                                                  | AC                                                 |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| J1   | `list_endpoint_versions`/`describe_vendor_state` 逐操作 ReadError 闭合（`INVALID_ACTOR_CONTEXT`/`FORBIDDEN`/`VENDOR_NOT_FOUND`/特权读取） | VR-QUERY-22, VR-QUERY-23, VR-QUERY-24, VR-QUERY-25 |
+| J2   | snapshot 重复读字段级语义相等（替代响应字节相等；serialization 属 Architecture）                                                          | VR-PROJ-03, VR-IMM-04, VR-SNAPSHOT-04              |
+| J3   | VR 合并状态权威 + 下游校正要求（NS 原暂定措辞 → Batch 4B-NS）                                                                             | VR-SEC-07                                          |
 
 **C1–C15 覆盖（全部 Applied）**
 
-| C | VR AC 落点 |
-|---|---|
-| C1 | VR-INTAKE-01, VR-INTAKE-04, VR-ERR-01, VR-ERR-02, VR-ERR-03, VR-BL05-10, VR-BL05-11, VR-BL05-12, VR-CRED-03, VR-CRED-07, VR-ACTOR-01, VR-SCOPE-04, VR-URL-01, VR-URL-02, VR-URL-03, VR-POLICY-01, VR-POLICY-03, VR-POLICY-04, VR-POLICY-05, VR-POLICY-06, VR-POLICY-07, VR-POLICY-08, VR-POLICY-09, VR-POLICY-10, VR-ADMIN-01, VR-ADMIN-02, VR-CFG-01, VR-CFG-02, VR-CFG-03, VR-CFG-04, VR-CFG-05, VR-CFG-06, VR-CFG-07, VR-CFG-08, VR-CFG-09, VR-CFG-10, VR-CFG-11, VR-CFG-12, VR-CFG-13, VR-CFG-14 |
-| C2 | VR-AUDIT-01, VR-AUDIT-02, VR-AUDIT-03, VR-AUDIT-04, VR-AUDIT-05, VR-AUDIT-06, VR-AUDIT-07, VR-INTAKE-09, VR-CONCURRENCY-07, VR-CONCURRENCY-08 |
-| C3 | VR-IMM-02, VR-IMM-04, VR-MODEL-01, VR-PROJ-02, VR-PROJ-03 |
-| C4 | worked example（见下） |
-| C5 | VR-LIFE-01, VR-LIFE-02, VR-LIFE-03, VR-LIFE-04, VR-LIFE-05, VR-LIFE-06, VR-LIFE-07, VR-LIFE-08 |
-| C6 | VR-SEC-01, VR-SEC-02, VR-SEC-03, VR-SEC-07, VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-SNAPSHOT-05, VR-QUERY-01, VR-QUERY-08, VR-QUERY-22, VR-QUERY-24, VR-SCOPE-02, VR-SCOPE-03, VR-ADMIN-03, VR-INTAKE-08, VR-INTAKE-09 |
-| C7 | VR-CONCURRENCY-01, VR-CONCURRENCY-02, VR-CONCURRENCY-03, VR-CONCURRENCY-07, VR-CONCURRENCY-08 |
-| C8 | VR-CONCURRENCY-04, VR-CONCURRENCY-05, VR-CONCURRENCY-06, VR-CONCURRENCY-08, VR-ADMIN-02, VR-ADMIN-03 |
-| C9 | VR-ACTOR-01, VR-ACTOR-02, VR-ACTOR-03, VR-ACTOR-04, VR-AUDIT-01, VR-SCOPE-04, VR-PROJ-01 |
-| C10 | VR-CLOCK-01, VR-CLOCK-02 |
-| C11 | VR-ACTOR-02, VR-ACTOR-03, VR-ACTOR-04, VR-INTAKE-05, VR-INTAKE-06, VR-INTAKE-07, VR-LIFE-01, VR-LIFE-02, VR-LIFE-03, VR-LIFE-04, VR-LIFE-05, VR-LIFE-06, VR-LIFE-07, VR-SCOPE-01, VR-SCOPE-02, VR-SCOPE-03, VR-SCOPE-04, VR-ADMIN-01, VR-PROJ-01 |
-| C12 | VR-QUERY-04, VR-QUERY-05, VR-QUERY-06, VR-QUERY-09, VR-QUERY-10, VR-QUERY-11, VR-QUERY-12, VR-QUERY-13, VR-QUERY-14, VR-QUERY-15, VR-QUERY-16, VR-QUERY-17, VR-QUERY-18, VR-QUERY-19, VR-QUERY-20, VR-QUERY-21 |
-| C13 | VR-IMM-01, VR-CRED-06, VR-MODEL-01, VR-MODEL-02, VR-MODEL-03, VR-POLICY-02, VR-PROJ-02, VR-PROJ-03 |
-| C14 | VR-SEC-01, VR-QUERY-04, VR-QUERY-06, VR-SEC-06, VR-SCOPE-01, VR-SCOPE-02, VR-SCOPE-03, VR-QUERY-12, VR-QUERY-16, VR-QUERY-22, VR-QUERY-24, VR-INTAKE-07 |
-| C15 | VR-QUERY-04, VR-QUERY-05, VR-QUERY-09, VR-QUERY-10, VR-QUERY-11, VR-QUERY-12, VR-QUERY-13, VR-QUERY-14, VR-QUERY-15, VR-QUERY-16, VR-QUERY-17, VR-QUERY-18, VR-QUERY-19, VR-QUERY-20, VR-QUERY-21 |
+| C   | VR AC 落点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | VR-INTAKE-01, VR-INTAKE-04, VR-ERR-01, VR-ERR-02, VR-ERR-03, VR-BL05-10, VR-BL05-11, VR-BL05-12, VR-CRED-03, VR-CRED-07, VR-ACTOR-01, VR-SCOPE-04, VR-URL-01, VR-URL-02, VR-URL-03, VR-POLICY-01, VR-POLICY-03, VR-POLICY-04, VR-POLICY-05, VR-POLICY-06, VR-POLICY-07, VR-POLICY-08, VR-POLICY-09, VR-POLICY-10, VR-ADMIN-01, VR-ADMIN-02, VR-CFG-01, VR-CFG-02, VR-CFG-03, VR-CFG-04, VR-CFG-05, VR-CFG-06, VR-CFG-07, VR-CFG-08, VR-CFG-09, VR-CFG-10, VR-CFG-11, VR-CFG-12, VR-CFG-13, VR-CFG-14 |
+| C2  | VR-AUDIT-01, VR-AUDIT-02, VR-AUDIT-03, VR-AUDIT-04, VR-AUDIT-05, VR-AUDIT-06, VR-AUDIT-07, VR-INTAKE-09, VR-CONCURRENCY-07, VR-CONCURRENCY-08                                                                                                                                                                                                                                                                                                                                                        |
+| C3  | VR-IMM-02, VR-IMM-04, VR-MODEL-01, VR-PROJ-02, VR-PROJ-03                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| C4  | worked example（见下）                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| C5  | VR-LIFE-01, VR-LIFE-02, VR-LIFE-03, VR-LIFE-04, VR-LIFE-05, VR-LIFE-06, VR-LIFE-07, VR-LIFE-08                                                                                                                                                                                                                                                                                                                                                                                                       |
+| C6  | VR-SEC-01, VR-SEC-02, VR-SEC-03, VR-SEC-07, VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-SNAPSHOT-05, VR-QUERY-01, VR-QUERY-08, VR-QUERY-22, VR-QUERY-24, VR-SCOPE-02, VR-SCOPE-03, VR-ADMIN-03, VR-INTAKE-08, VR-INTAKE-09                                                                                                                                                                                                                                                                                    |
+| C7  | VR-CONCURRENCY-01, VR-CONCURRENCY-02, VR-CONCURRENCY-03, VR-CONCURRENCY-07, VR-CONCURRENCY-08                                                                                                                                                                                                                                                                                                                                                                                                        |
+| C8  | VR-CONCURRENCY-04, VR-CONCURRENCY-05, VR-CONCURRENCY-06, VR-CONCURRENCY-08, VR-ADMIN-02, VR-ADMIN-03                                                                                                                                                                                                                                                                                                                                                                                                 |
+| C9  | VR-ACTOR-01, VR-ACTOR-02, VR-ACTOR-03, VR-ACTOR-04, VR-AUDIT-01, VR-SCOPE-04, VR-PROJ-01                                                                                                                                                                                                                                                                                                                                                                                                             |
+| C10 | VR-CLOCK-01, VR-CLOCK-02                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| C11 | VR-ACTOR-02, VR-ACTOR-03, VR-ACTOR-04, VR-INTAKE-05, VR-INTAKE-06, VR-INTAKE-07, VR-LIFE-01, VR-LIFE-02, VR-LIFE-03, VR-LIFE-04, VR-LIFE-05, VR-LIFE-06, VR-LIFE-07, VR-SCOPE-01, VR-SCOPE-02, VR-SCOPE-03, VR-SCOPE-04, VR-ADMIN-01, VR-PROJ-01                                                                                                                                                                                                                                                     |
+| C12 | VR-QUERY-04, VR-QUERY-05, VR-QUERY-06, VR-QUERY-09, VR-QUERY-10, VR-QUERY-11, VR-QUERY-12, VR-QUERY-13, VR-QUERY-14, VR-QUERY-15, VR-QUERY-16, VR-QUERY-17, VR-QUERY-18, VR-QUERY-19, VR-QUERY-20, VR-QUERY-21                                                                                                                                                                                                                                                                                       |
+| C13 | VR-IMM-01, VR-CRED-06, VR-MODEL-01, VR-MODEL-02, VR-MODEL-03, VR-POLICY-02, VR-PROJ-02, VR-PROJ-03                                                                                                                                                                                                                                                                                                                                                                                                   |
+| C14 | VR-SEC-01, VR-QUERY-04, VR-QUERY-06, VR-SEC-06, VR-SCOPE-01, VR-SCOPE-02, VR-SCOPE-03, VR-QUERY-12, VR-QUERY-16, VR-QUERY-22, VR-QUERY-24, VR-INTAKE-07                                                                                                                                                                                                                                                                                                                                              |
+| C15 | VR-QUERY-04, VR-QUERY-05, VR-QUERY-09, VR-QUERY-10, VR-QUERY-11, VR-QUERY-12, VR-QUERY-13, VR-QUERY-14, VR-QUERY-15, VR-QUERY-16, VR-QUERY-17, VR-QUERY-18, VR-QUERY-19, VR-QUERY-20, VR-QUERY-21                                                                                                                                                                                                                                                                                                    |
 
 **Worked example（C4，具体数值）**
+
 1. `register(acme-prod)` → `record_revision=1`，`current_config_version=1`，两行（VendorRecord + EndpointVersion v1）；audit count 1；receipt count 1。
 2. `activate` → `record_revision=2`，config_version 仍 1；audit/receipt 2/2。
 3. 同时具备两项 Delivery capability 的 attempt A → `DeliveryConfigSnapshot` v1；历史读 → 无 locator 的 `HistoricalConfigSnapshot` v1。
@@ -1030,6 +1074,6 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 
 > `VR-BR-01` 为局部可追踪义务（不重写 module-index 历史）。
 
-| ID | 义务 | 正文落点 | AC |
-|---|---|---|---|
+| ID           | 义务                             | 正文落点                                                      | AC                                                                                                                               |
+| ------------ | -------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | **VR-BR-01** | vendor 存在性/禁用 = VR 单一权威 | Overview + Core Spec B/C + States + Interactions + Edge Cases | VR-SNAPSHOT-02, VR-SNAPSHOT-03, VR-QUERY-01, VR-QUERY-07, VR-QUERY-08, VR-LIFE-02, VR-LIFE-07, VR-CLOCK-02, VR-SEC-04, VR-SEC-07 |

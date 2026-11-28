@@ -27,51 +27,51 @@ paths:
       operationId: submitNotification
       summary: Durably accept one outbound notification
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/NotificationSubmit"
+              $ref: '#/components/schemas/NotificationSubmit'
       responses:
-        "202":
+        '202':
           description: Accepted or idempotent replay
           headers:
             X-Notification-Service-Deployment-Digest:
-              $ref: "#/components/headers/NotificationServiceDeploymentDigest"
+              $ref: '#/components/headers/NotificationServiceDeploymentDigest'
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NotificationAcceptedEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
+                $ref: '#/components/schemas/NotificationAcceptedEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
           description: Vendor unknown, inactive or outside authorized scope
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VendorUnavailableError"
-        "409":
+                $ref: '#/components/schemas/VendorUnavailableError'
+        '409':
           description: Idempotency key exists with a different request fingerprint
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/IdempotencyConflictError"
-        "413":
+                $ref: '#/components/schemas/IdempotencyConflictError'
+        '413':
           description: Decoded payload exceeds 262144 bytes
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PayloadTooLargeError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/PayloadTooLargeError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/ops/outbox:
     get:
@@ -79,26 +79,26 @@ paths:
       operationId: queryOutbox
       summary: Return the authorized outbox projection
       parameters:
-        - $ref: "#/components/parameters/VendorFilter"
+        - $ref: '#/components/parameters/VendorFilter'
       responses:
-        "200":
+        '200':
           description: Authorized projection
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OutboxProjectionEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/OutboxProjectionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/ops/notifications/{notification_id}:
     get:
@@ -106,26 +106,26 @@ paths:
       operationId: queryNotification
       summary: Return one sanitized notification status
       parameters:
-        - $ref: "#/components/parameters/NotificationId"
+        - $ref: '#/components/parameters/NotificationId'
       responses:
-        "200":
+        '200':
           description: Notification status
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NotificationStatusEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/NotificationStatusEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/ops/dead:
     get:
@@ -133,28 +133,28 @@ paths:
       operationId: listDeadNotifications
       summary: List authorized dead notifications
       parameters:
-        - $ref: "#/components/parameters/VendorFilter"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/StoreLimit"
+        - $ref: '#/components/parameters/VendorFilter'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/StoreLimit'
       responses:
-        "200":
+        '200':
           description: Stable cursor page
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeadPageEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/DeadPageEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/ops/notifications/{notification_id}/attempts:
     get:
@@ -162,28 +162,28 @@ paths:
       operationId: listAttemptHistory
       summary: List sanitized append-only attempt history
       parameters:
-        - $ref: "#/components/parameters/NotificationId"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/StoreLimit"
+        - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/StoreLimit'
       responses:
-        "200":
+        '200':
           description: Stable cursor page
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AttemptPageEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/AttemptPageEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/ops/replays/preview:
     post:
@@ -195,24 +195,24 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ReplayPreviewRequest"
+              $ref: '#/components/schemas/ReplayPreviewRequest'
       responses:
-        "200":
+        '200':
           description: Per-input preview
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReplayPreviewResponseEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/ReplayPreviewResponseEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/ops/replays/execute:
     post:
@@ -224,24 +224,24 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ReplayExecuteRequest"
+              $ref: '#/components/schemas/ReplayExecuteRequest'
       responses:
-        "200":
+        '200':
           description: Per-input succeeded, skipped or failed results
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReplayExecuteResponseEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/ReplayExecuteResponseEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/vendor-admin/commands:
     post:
@@ -253,142 +253,142 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AdminCommand"
+              $ref: '#/components/schemas/AdminCommand'
       responses:
-        "200":
+        '200':
           description: Command applied or idempotently replayed
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminResultEnvelope"
-        "400":
-          $ref: "#/components/responses/VendorAdminBadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/VendorAdminNotFound"
-        "409":
+                $ref: '#/components/schemas/AdminResultEnvelope'
+        '400':
+          $ref: '#/components/responses/VendorAdminBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/VendorAdminNotFound'
+        '409':
           description: Expected revision, transition or idempotency conflict
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VendorAdminConflictError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/VendorAdminCommitFailure"
+                $ref: '#/components/schemas/VendorAdminConflictError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/VendorAdminCommitFailure'
 
   /v1/vendors:
     get:
       tags: [Vendor Admin]
       operationId: listVendors
       parameters:
-        - $ref: "#/components/parameters/ScopeFilterKind"
-        - $ref: "#/components/parameters/ScopeFilterVendorIds"
-        - $ref: "#/components/parameters/ScopeFilterOwningScopes"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/VendorLimit"
+        - $ref: '#/components/parameters/ScopeFilterKind'
+        - $ref: '#/components/parameters/ScopeFilterVendorIds'
+        - $ref: '#/components/parameters/ScopeFilterOwningScopes'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/VendorLimit'
       responses:
-        "200":
+        '200':
           description: Authorized vendor page
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VendorPageEnvelope"
-        "400":
-          $ref: "#/components/responses/VendorReadBadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/VendorReadForbidden"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/VendorPageEnvelope'
+        '400':
+          $ref: '#/components/responses/VendorReadBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/VendorReadForbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/vendors/{vendor_id}:
     get:
       tags: [Vendor Admin]
       operationId: describeVendor
       parameters:
-        - $ref: "#/components/parameters/VendorId"
+        - $ref: '#/components/parameters/VendorId'
       responses:
-        "200":
+        '200':
           description: Authorized vendor state
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VendorStateSummaryEnvelope"
-        "400":
-          $ref: "#/components/responses/VendorReadBadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/VendorReadForbidden"
-        "404":
-          $ref: "#/components/responses/VendorReadNotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/VendorStateSummaryEnvelope'
+        '400':
+          $ref: '#/components/responses/VendorReadBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/VendorReadForbidden'
+        '404':
+          $ref: '#/components/responses/VendorReadNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/vendors/{vendor_id}/versions:
     get:
       tags: [Vendor Admin]
       operationId: listVendorEndpointVersions
       parameters:
-        - $ref: "#/components/parameters/VendorId"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/VendorLimit"
+        - $ref: '#/components/parameters/VendorId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/VendorLimit'
       responses:
-        "200":
+        '200':
           description: Immutable endpoint version page
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EndpointVersionPageEnvelope"
-        "400":
-          $ref: "#/components/responses/VendorReadBadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/VendorReadForbidden"
-        "404":
-          $ref: "#/components/responses/VendorReadNotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/EndpointVersionPageEnvelope'
+        '400':
+          $ref: '#/components/responses/VendorReadBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/VendorReadForbidden'
+        '404':
+          $ref: '#/components/responses/VendorReadNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/vendor-admin/audit-events:
     get:
       tags: [Vendor Admin]
       operationId: listVendorAdminAuditEvents
       parameters:
-        - $ref: "#/components/parameters/ScopeFilterKind"
-        - $ref: "#/components/parameters/ScopeFilterVendorIds"
-        - $ref: "#/components/parameters/ScopeFilterOwningScopes"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/VendorLimit"
+        - $ref: '#/components/parameters/ScopeFilterKind'
+        - $ref: '#/components/parameters/ScopeFilterVendorIds'
+        - $ref: '#/components/parameters/ScopeFilterOwningScopes'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/VendorLimit'
       responses:
-        "200":
+        '200':
           description: Snapshot-bounded audit page
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuditPageEnvelope"
-        "400":
-          $ref: "#/components/responses/VendorReadBadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/VendorReadForbidden"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+                $ref: '#/components/schemas/AuditPageEnvelope'
+        '400':
+          $ref: '#/components/responses/VendorReadBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/VendorReadForbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /health/live:
     get:
@@ -397,7 +397,7 @@ paths:
       security: []
       x-network-boundary: deployment-only
       responses:
-        "200":
+        '200':
           description: Process is alive
 
   /health/ready:
@@ -407,9 +407,9 @@ paths:
       security: []
       x-network-boundary: deployment-only
       responses:
-        "200":
+        '200':
           description: Process can accept traffic
-        "503":
+        '503':
           description: Dependency/config/schema readiness failed
 
   /health/version:
@@ -419,18 +419,18 @@ paths:
       security: []
       x-network-boundary: deployment-only
       responses:
-        "200":
+        '200':
           description: Process is ready and reports the verified deployment digest
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeploymentVersion"
-        "503":
+                $ref: '#/components/schemas/DeploymentVersion'
+        '503':
           description: Process is not ready; deployment identity is still reported
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeploymentVersion"
+                $ref: '#/components/schemas/DeploymentVersion'
 
   /metrics:
     get:
@@ -439,13 +439,13 @@ paths:
       security: []
       x-network-boundary: deployment-only
       responses:
-        "200":
+        '200':
           description: Prometheus exposition
           content:
             text/plain:
               schema:
                 type: string
-        "503":
+        '503':
           description: Current Store projection unavailable; no false business zeros
 
 components:
@@ -461,7 +461,7 @@ components:
       required: true
       schema:
         type: string
-        pattern: "^sha256:[0-9a-f]{64}$"
+        pattern: '^sha256:[0-9a-f]{64}$'
 
   parameters:
     IdempotencyKey:
@@ -470,7 +470,7 @@ components:
       required: true
       schema:
         type: string
-        pattern: "^[A-Za-z0-9._-]{1,255}$"
+        pattern: '^[A-Za-z0-9._-]{1,255}$'
     NotificationId:
       name: notification_id
       in: path
@@ -484,13 +484,13 @@ components:
       in: path
       required: true
       schema:
-        $ref: "#/components/schemas/VendorId"
+        $ref: '#/components/schemas/VendorId'
     VendorFilter:
       name: vendor_id
       in: query
       required: false
       schema:
-        $ref: "#/components/schemas/VendorId"
+        $ref: '#/components/schemas/VendorId'
     ScopeFilterKind:
       name: scope_filter[kind]
       in: query
@@ -512,7 +512,7 @@ components:
         maxItems: 32
         uniqueItems: true
         items:
-          $ref: "#/components/schemas/VendorId"
+          $ref: '#/components/schemas/VendorId'
     ScopeFilterOwningScopes:
       name: scope_filter[owning_scopes]
       in: query
@@ -527,7 +527,7 @@ components:
         uniqueItems: true
         items:
           type: string
-          pattern: "^[a-z0-9._-]{1,128}$"
+          pattern: '^[a-z0-9._-]{1,128}$'
     Cursor:
       name: cursor
       in: query
@@ -561,31 +561,31 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: '#/components/schemas/Error'
     Unauthorized:
       description: Missing or invalid credential
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/UnauthenticatedError"
+            $ref: '#/components/schemas/UnauthenticatedError'
     Forbidden:
       description: Authenticated but capability/scope rejected
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ForbiddenError"
+            $ref: '#/components/schemas/ForbiddenError'
     NotFound:
       description: Missing or outside authorized scope; response does not distinguish
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/NotFoundError"
+            $ref: '#/components/schemas/NotFoundError'
     Unavailable:
       description: Authoritative dependency or commit outcome unavailable
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: '#/components/schemas/Error'
     RateLimited:
       description: Principal operation bucket exhausted
       headers:
@@ -599,48 +599,48 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/RateLimitedError"
+            $ref: '#/components/schemas/RateLimitedError'
     VendorAdminBadRequest:
       description: Invalid actor context, command, endpoint policy or credential reference
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/VendorAdminBadRequestError"
+            $ref: '#/components/schemas/VendorAdminBadRequestError'
     VendorAdminNotFound:
       description: Target is missing or outside the authorized owning scope; response does not distinguish
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/VendorAdminNotFoundError"
+            $ref: '#/components/schemas/VendorAdminNotFoundError'
     VendorAdminCommitFailure:
       description: Transaction rollback is confirmed or commit outcome is unknown
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/VendorAdminCommitFailureError"
+            $ref: '#/components/schemas/VendorAdminCommitFailureError'
     VendorReadBadRequest:
       description: Invalid actor context, command, cursor or page limit
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/VendorReadBadRequestError"
+            $ref: '#/components/schemas/VendorReadBadRequestError'
     VendorReadForbidden:
       description: Capability or requested scope filter is forbidden
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/VendorReadForbiddenError"
+            $ref: '#/components/schemas/VendorReadForbiddenError'
     VendorReadNotFound:
       description: Vendor/version is missing, inactive or outside authorized scope; response does not distinguish
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/VendorReadNotFoundError"
+            $ref: '#/components/schemas/VendorReadNotFoundError'
 
   schemas:
     VendorId:
       type: string
-      pattern: "^[a-z0-9-]{1,64}$"
+      pattern: '^[a-z0-9-]{1,64}$'
 
     Error:
       type: object
@@ -652,7 +652,7 @@ components:
           minLength: 1
           maxLength: 128
         error:
-          $ref: "#/components/schemas/ErrorDetail"
+          $ref: '#/components/schemas/ErrorDetail'
 
     ErrorDetail:
       type: object
@@ -697,16 +697,16 @@ components:
           maxLength: 512
 
     VendorUnavailableError:
-      $ref: "#/components/schemas/VendorUnavailableErrorEnvelope"
+      $ref: '#/components/schemas/VendorUnavailableErrorEnvelope'
 
     VendorUnavailableErrorEnvelope:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -714,12 +714,12 @@ components:
 
     IdempotencyConflictError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -727,12 +727,12 @@ components:
 
     PayloadTooLargeError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -740,12 +740,12 @@ components:
 
     RateLimitedError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -753,12 +753,12 @@ components:
 
     UnauthenticatedError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -766,12 +766,12 @@ components:
 
     ForbiddenError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -779,12 +779,12 @@ components:
 
     NotFoundError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -792,12 +792,12 @@ components:
 
     VendorAdminBadRequestError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -809,12 +809,12 @@ components:
 
     VendorAdminNotFoundError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -822,12 +822,12 @@ components:
 
     VendorAdminConflictError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -840,12 +840,12 @@ components:
 
     VendorAdminCommitFailureError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -855,12 +855,12 @@ components:
 
     VendorReadBadRequestError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -872,12 +872,12 @@ components:
 
     VendorReadForbiddenError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -887,12 +887,12 @@ components:
 
     VendorReadNotFoundError:
       allOf:
-        - $ref: "#/components/schemas/Error"
+        - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             error:
               allOf:
-                - $ref: "#/components/schemas/ErrorDetail"
+                - $ref: '#/components/schemas/ErrorDetail'
                 - type: object
                   properties:
                     code:
@@ -914,75 +914,75 @@ components:
 
     NotificationAcceptedEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/NotificationAccepted"}
+            data: { $ref: '#/components/schemas/NotificationAccepted' }
 
     OutboxProjectionEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/OutboxProjection"}
+            data: { $ref: '#/components/schemas/OutboxProjection' }
 
     NotificationStatusEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/NotificationStatus"}
+            data: { $ref: '#/components/schemas/NotificationStatus' }
 
     DeadPageEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/DeadPage"}
+            data: { $ref: '#/components/schemas/DeadPage' }
 
     AttemptPageEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/AttemptPage"}
+            data: { $ref: '#/components/schemas/AttemptPage' }
 
     ReplayPreviewResponseEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/ReplayPreviewResponse"}
+            data: { $ref: '#/components/schemas/ReplayPreviewResponse' }
 
     ReplayExecuteResponseEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/ReplayExecuteResponse"}
+            data: { $ref: '#/components/schemas/ReplayExecuteResponse' }
 
     AdminResultEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/AdminResult"}
+            data: { $ref: '#/components/schemas/AdminResult' }
 
     VendorPageEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/VendorPage"}
+            data: { $ref: '#/components/schemas/VendorPage' }
 
     VendorStateSummaryEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/VendorStateSummary"}
+            data: { $ref: '#/components/schemas/VendorStateSummary' }
 
     EndpointVersionPageEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/EndpointVersionPage"}
+            data: { $ref: '#/components/schemas/EndpointVersionPage' }
 
     AuditPageEnvelope:
       allOf:
-        - $ref: "#/components/schemas/SuccessEnvelope"
+        - $ref: '#/components/schemas/SuccessEnvelope'
         - properties:
-            data: {$ref: "#/components/schemas/AuditPage"}
+            data: { $ref: '#/components/schemas/AuditPage' }
 
     NotificationSubmit:
       type: object
@@ -990,7 +990,7 @@ components:
       required: [vendor_id, payload_base64]
       properties:
         vendor_id:
-          $ref: "#/components/schemas/VendorId"
+          $ref: '#/components/schemas/VendorId'
         payload_base64:
           type: string
           contentEncoding: base64
@@ -1014,13 +1014,14 @@ components:
     OutboxProjection:
       type: object
       additionalProperties: false
-      required: [pending_count, in_flight_count, delivered_count, dead_count, oldest_pending_age_seconds]
+      required:
+        [pending_count, in_flight_count, delivered_count, dead_count, oldest_pending_age_seconds]
       properties:
-        pending_count: {type: integer, minimum: 0}
-        in_flight_count: {type: integer, minimum: 0}
-        delivered_count: {type: integer, minimum: 0}
-        dead_count: {type: integer, minimum: 0}
-        oldest_pending_age_seconds: {type: number, minimum: 0}
+        pending_count: { type: integer, minimum: 0 }
+        in_flight_count: { type: integer, minimum: 0 }
+        delivered_count: { type: integer, minimum: 0 }
+        dead_count: { type: integer, minimum: 0 }
+        oldest_pending_age_seconds: { type: number, minimum: 0 }
 
     NotificationStatus:
       type: object
@@ -1035,35 +1036,45 @@ components:
         - replay_count
         - created_at
       properties:
-        notification_id: {type: string}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
+        notification_id: { type: string }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
         state:
           enum: [pending, in_flight, delivered, dead]
-        version: {type: integer, minimum: 1}
-        attempt_count: {type: integer, minimum: 0}
-        delivery_cycle_started_at: {type: string, format: date-time}
-        replay_count: {type: integer, minimum: 0}
+        version: { type: integer, minimum: 1 }
+        attempt_count: { type: integer, minimum: 0 }
+        delivery_cycle_started_at: { type: string, format: date-time }
+        replay_count: { type: integer, minimum: 0 }
         last_outcome_class:
           enum: [success, retryable_failure, permanent_failure]
-        last_error_code: {type: string, maxLength: 128}
-        created_at: {type: string, format: date-time}
-        delivered_at: {type: string, format: date-time}
-        dead_at: {type: string, format: date-time}
-        replayed_at: {type: string, format: date-time}
+        last_error_code: { type: string, maxLength: 128 }
+        created_at: { type: string, format: date-time }
+        delivered_at: { type: string, format: date-time }
+        dead_at: { type: string, format: date-time }
+        replayed_at: { type: string, format: date-time }
 
     DeadItem:
       type: object
       additionalProperties: false
-      required: [notification_id, vendor_id, state, version, attempt_count, replay_count, dead_at, dead_reason]
+      required:
+        [
+          notification_id,
+          vendor_id,
+          state,
+          version,
+          attempt_count,
+          replay_count,
+          dead_at,
+          dead_reason,
+        ]
       properties:
-        notification_id: {type: string}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        state: {const: dead}
-        version: {type: integer, minimum: 1}
-        attempt_count: {type: integer, minimum: 0}
-        replay_count: {type: integer, minimum: 0}
-        dead_at: {type: string, format: date-time}
-        dead_reason: {type: string, maxLength: 128}
+        notification_id: { type: string }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        state: { const: dead }
+        version: { type: integer, minimum: 1 }
+        attempt_count: { type: integer, minimum: 0 }
+        replay_count: { type: integer, minimum: 0 }
+        dead_at: { type: string, format: date-time }
+        dead_reason: { type: string, maxLength: 128 }
 
     DeadPage:
       type: object
@@ -1072,36 +1083,36 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: "#/components/schemas/DeadItem"}
-        next_cursor: {type: string}
+          items: { $ref: '#/components/schemas/DeadItem' }
+        next_cursor: { type: string }
 
     AttemptItem:
       type: object
       additionalProperties: false
       required: [attempt_seq, event_kind, recorded_at]
       properties:
-        attempt_seq: {type: integer, minimum: 1}
+        attempt_seq: { type: integer, minimum: 1 }
         event_kind:
           enum: [claimed, outcome, recovery, replay]
-        config_version: {type: integer, minimum: 1}
+        config_version: { type: integer, minimum: 1 }
         result_kind:
           enum: [http_response, transport_failure, unknown_result, policy_termination]
         outcome_class:
           enum: [success, retryable_failure, permanent_failure]
-        http_status: {type: integer, minimum: 100, maximum: 599}
-        error_code: {type: string, maxLength: 128}
-        reason: {type: string, maxLength: 128}
-        recorded_at: {type: string, format: date-time}
+        http_status: { type: integer, minimum: 100, maximum: 599 }
+        error_code: { type: string, maxLength: 128 }
+        reason: { type: string, maxLength: 128 }
+        recorded_at: { type: string, format: date-time }
 
     DeploymentVersion:
       type: object
       additionalProperties: false
       required: [ready, deployment_digest]
       properties:
-        ready: {type: boolean}
+        ready: { type: boolean }
         deployment_digest:
           type: string
-          pattern: "^sha256:[0-9a-f]{64}$"
+          pattern: '^sha256:[0-9a-f]{64}$'
 
     AttemptPage:
       type: object
@@ -1110,8 +1121,8 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: "#/components/schemas/AttemptItem"}
-        next_cursor: {type: string}
+          items: { $ref: '#/components/schemas/AttemptItem' }
+        next_cursor: { type: string }
 
     ReplayPreviewRequest:
       type: object
@@ -1123,7 +1134,7 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          items: {type: string}
+          items: { type: string }
         justification:
           type: string
           minLength: 20
@@ -1131,40 +1142,40 @@ components:
 
     ReplayPreviewItem:
       oneOf:
-        - $ref: "#/components/schemas/ReplayPreviewEligible"
-        - $ref: "#/components/schemas/ReplayPreviewNotFound"
-        - $ref: "#/components/schemas/ReplayPreviewNotDead"
+        - $ref: '#/components/schemas/ReplayPreviewEligible'
+        - $ref: '#/components/schemas/ReplayPreviewNotFound'
+        - $ref: '#/components/schemas/ReplayPreviewNotDead'
 
     ReplayPreviewEligible:
       type: object
       additionalProperties: false
       required: [input_index, notification_id, outcome, current_state, expected_version]
       properties:
-        input_index: {type: integer, minimum: 0}
-        notification_id: {type: string}
-        outcome: {const: eligible}
-        current_state: {const: dead}
-        expected_version: {type: integer, minimum: 1}
+        input_index: { type: integer, minimum: 0 }
+        notification_id: { type: string }
+        outcome: { const: eligible }
+        current_state: { const: dead }
+        expected_version: { type: integer, minimum: 1 }
 
     ReplayPreviewNotFound:
       type: object
       additionalProperties: false
       required: [input_index, notification_id, outcome, reason]
       properties:
-        input_index: {type: integer, minimum: 0}
-        notification_id: {type: string}
-        outcome: {const: skipped}
-        reason: {const: not_found}
+        input_index: { type: integer, minimum: 0 }
+        notification_id: { type: string }
+        outcome: { const: skipped }
+        reason: { const: not_found }
 
     ReplayPreviewNotDead:
       type: object
       additionalProperties: false
       required: [input_index, notification_id, outcome, reason, current_state]
       properties:
-        input_index: {type: integer, minimum: 0}
-        notification_id: {type: string}
-        outcome: {const: skipped}
-        reason: {const: not_dead}
+        input_index: { type: integer, minimum: 0 }
+        notification_id: { type: string }
+        outcome: { const: skipped }
+        reason: { const: not_dead }
         current_state:
           enum: [pending, in_flight, delivered]
 
@@ -1175,15 +1186,15 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: "#/components/schemas/ReplayPreviewItem"}
+          items: { $ref: '#/components/schemas/ReplayPreviewItem' }
 
     ReplayExecuteInput:
       type: object
       additionalProperties: false
       required: [notification_id, expected_version]
       properties:
-        notification_id: {type: string}
-        expected_version: {type: integer, minimum: 1}
+        notification_id: { type: string }
+        expected_version: { type: integer, minimum: 1 }
 
     ReplayExecuteRequest:
       type: object
@@ -1197,7 +1208,7 @@ components:
           uniqueItems: true
           description: Entries must also have unique notification_id values, regardless of expected_version
           x-unique-by: notification_id
-          items: {$ref: "#/components/schemas/ReplayExecuteInput"}
+          items: { $ref: '#/components/schemas/ReplayExecuteInput' }
         justification:
           type: string
           minLength: 20
@@ -1208,18 +1219,18 @@ components:
       additionalProperties: false
       required: [input_index, notification_id, state, version]
       properties:
-        input_index: {type: integer, minimum: 0}
-        notification_id: {type: string}
-        state: {const: pending}
-        version: {type: integer, minimum: 1}
+        input_index: { type: integer, minimum: 0 }
+        notification_id: { type: string }
+        state: { const: pending }
+        version: { type: integer, minimum: 1 }
 
     ReplaySkipped:
       type: object
       additionalProperties: false
       required: [input_index, notification_id, reason]
       properties:
-        input_index: {type: integer, minimum: 0}
-        notification_id: {type: string}
+        input_index: { type: integer, minimum: 0 }
+        notification_id: { type: string }
         reason:
           enum: [not_found, stale_version, illegal_transition]
 
@@ -1228,8 +1239,8 @@ components:
       additionalProperties: false
       required: [input_index, notification_id, reason]
       properties:
-        input_index: {type: integer, minimum: 0}
-        notification_id: {type: string}
+        input_index: { type: integer, minimum: 0 }
+        notification_id: { type: string }
         reason:
           enum: [forbidden, unavailable, outcome_unknown]
 
@@ -1240,25 +1251,25 @@ components:
       properties:
         succeeded:
           type: array
-          items: {$ref: "#/components/schemas/ReplaySucceeded"}
+          items: { $ref: '#/components/schemas/ReplaySucceeded' }
         skipped:
           type: array
-          items: {$ref: "#/components/schemas/ReplaySkipped"}
+          items: { $ref: '#/components/schemas/ReplaySkipped' }
         failed:
           type: array
-          items: {$ref: "#/components/schemas/ReplayFailed"}
+          items: { $ref: '#/components/schemas/ReplayFailed' }
 
     HeaderRule:
       oneOf:
-        - $ref: "#/components/schemas/LiteralHeaderRule"
-        - $ref: "#/components/schemas/CredentialHeaderRule"
+        - $ref: '#/components/schemas/LiteralHeaderRule'
+        - $ref: '#/components/schemas/CredentialHeaderRule'
 
     LiteralHeaderRule:
       type: object
       additionalProperties: false
       required: [kind, name, value]
       properties:
-        kind: {const: literal}
+        kind: { const: literal }
         name:
           type: string
           pattern: "^[!#$%&'*+.^_`|~0-9a-z-]{1,128}$"
@@ -1272,13 +1283,13 @@ components:
       additionalProperties: false
       required: [kind, name, credential_field]
       properties:
-        kind: {const: credential_field}
+        kind: { const: credential_field }
         name:
           type: string
           pattern: "^[!#$%&'*+.^_`|~0-9a-z-]{1,128}$"
         credential_field:
           type: string
-          pattern: "^[A-Za-z0-9_.-]{1,128}$"
+          pattern: '^[A-Za-z0-9_.-]{1,128}$'
 
     IdempotencyMappingV1:
       oneOf:
@@ -1286,21 +1297,21 @@ components:
           additionalProperties: false
           required: [mode]
           properties:
-            mode: {const: none}
+            mode: { const: none }
         - type: object
           additionalProperties: false
           required: [mode, header_name]
           properties:
-            mode: {const: header}
-            header_name: {type: string, maxLength: 128}
+            mode: { const: header }
+            header_name: { type: string, maxLength: 128 }
         - type: object
           additionalProperties: false
           required: [mode, field_name]
           properties:
-            mode: {const: body_field}
+            mode: { const: body_field }
             field_name:
               type: string
-              pattern: "^[A-Za-z0-9_.-]{1,128}$"
+              pattern: '^[A-Za-z0-9_.-]{1,128}$'
 
     IdempotencyMappingV2:
       oneOf:
@@ -1308,13 +1319,13 @@ components:
           additionalProperties: false
           required: [mode]
           properties:
-            mode: {const: none}
+            mode: { const: none }
         - type: object
           additionalProperties: false
           required: [mode, source, header_names]
           properties:
-            mode: {const: headers}
-            source: {enum: [notification_id, ingress_idempotency_key]}
+            mode: { const: headers }
+            source: { enum: [notification_id, ingress_idempotency_key] }
             header_names:
               type: array
               minItems: 1
@@ -1326,9 +1337,9 @@ components:
 
     EndpointConfig:
       oneOf:
-        - $ref: "#/components/schemas/EndpointConfigV1"
-        - $ref: "#/components/schemas/EndpointConfigV2Bearer"
-        - $ref: "#/components/schemas/EndpointConfigV2None"
+        - $ref: '#/components/schemas/EndpointConfigV1'
+        - $ref: '#/components/schemas/EndpointConfigV2Bearer'
+        - $ref: '#/components/schemas/EndpointConfigV2None'
 
     EndpointConfigV1:
       type: object
@@ -1343,21 +1354,21 @@ components:
         - credential_ref
       properties:
         endpoint_target:
-          $ref: "#/components/schemas/EndpointTargetInput"
+          $ref: '#/components/schemas/EndpointTargetInput'
         method:
           enum: [POST, PUT, PATCH]
         transport_auth_headers:
           type: array
           maxItems: 32
-          items: {$ref: "#/components/schemas/HeaderRule"}
+          items: { $ref: '#/components/schemas/HeaderRule' }
         outbound_idempotency_mapping:
-          $ref: "#/components/schemas/IdempotencyMappingV1"
+          $ref: '#/components/schemas/IdempotencyMappingV1'
         endpoint_policy:
-          $ref: "#/components/schemas/EndpointPolicy"
+          $ref: '#/components/schemas/EndpointPolicy'
         auth_strategy:
           enum: [bearer]
         credential_ref:
-          $ref: "#/components/schemas/CredentialRefInput"
+          $ref: '#/components/schemas/CredentialRefInput'
 
     EndpointConfigV2Bearer:
       type: object
@@ -1373,18 +1384,18 @@ components:
         - auth_strategy
         - credential_ref
       properties:
-        config_schema_version: {const: 2}
-        response_policy: {enum: [http_status_v1, json_ack_v1]}
-        endpoint_target: {$ref: "#/components/schemas/EndpointTargetInput"}
-        method: {enum: [POST, PUT, PATCH]}
+        config_schema_version: { const: 2 }
+        response_policy: { enum: [http_status_v1, json_ack_v1] }
+        endpoint_target: { $ref: '#/components/schemas/EndpointTargetInput' }
+        method: { enum: [POST, PUT, PATCH] }
         transport_auth_headers:
           type: array
           maxItems: 32
-          items: {$ref: "#/components/schemas/HeaderRule"}
-        outbound_idempotency_mapping: {$ref: "#/components/schemas/IdempotencyMappingV2"}
-        endpoint_policy: {$ref: "#/components/schemas/EndpointPolicy"}
-        auth_strategy: {const: bearer}
-        credential_ref: {$ref: "#/components/schemas/CredentialRefInput"}
+          items: { $ref: '#/components/schemas/HeaderRule' }
+        outbound_idempotency_mapping: { $ref: '#/components/schemas/IdempotencyMappingV2' }
+        endpoint_policy: { $ref: '#/components/schemas/EndpointPolicy' }
+        auth_strategy: { const: bearer }
+        credential_ref: { $ref: '#/components/schemas/CredentialRefInput' }
 
     EndpointConfigV2None:
       type: object
@@ -1399,23 +1410,23 @@ components:
         - endpoint_policy
         - auth_strategy
       properties:
-        config_schema_version: {const: 2}
-        response_policy: {enum: [http_status_v1, json_ack_v1]}
-        endpoint_target: {$ref: "#/components/schemas/EndpointTargetInput"}
-        method: {enum: [POST, PUT, PATCH]}
+        config_schema_version: { const: 2 }
+        response_policy: { enum: [http_status_v1, json_ack_v1] }
+        endpoint_target: { $ref: '#/components/schemas/EndpointTargetInput' }
+        method: { enum: [POST, PUT, PATCH] }
         transport_auth_headers:
           type: array
           maxItems: 32
-          items: {$ref: "#/components/schemas/LiteralHeaderRule"}
-        outbound_idempotency_mapping: {$ref: "#/components/schemas/IdempotencyMappingV2"}
-        endpoint_policy: {$ref: "#/components/schemas/EndpointPolicy"}
-        auth_strategy: {const: none}
+          items: { $ref: '#/components/schemas/LiteralHeaderRule' }
+        outbound_idempotency_mapping: { $ref: '#/components/schemas/IdempotencyMappingV2' }
+        endpoint_policy: { $ref: '#/components/schemas/EndpointPolicy' }
+        auth_strategy: { const: none }
 
     ReplacementEndpointPolicy:
       oneOf:
-        - $ref: "#/components/schemas/ReplacementEndpointPolicyV1"
-        - $ref: "#/components/schemas/ReplacementEndpointPolicyV2Bearer"
-        - $ref: "#/components/schemas/ReplacementEndpointPolicyV2None"
+        - $ref: '#/components/schemas/ReplacementEndpointPolicyV1'
+        - $ref: '#/components/schemas/ReplacementEndpointPolicyV2Bearer'
+        - $ref: '#/components/schemas/ReplacementEndpointPolicyV2None'
 
     ReplacementEndpointPolicyV1:
       type: object
@@ -1429,17 +1440,17 @@ components:
         - auth_strategy
       properties:
         endpoint_target:
-          $ref: "#/components/schemas/EndpointTargetInput"
+          $ref: '#/components/schemas/EndpointTargetInput'
         method:
           enum: [POST, PUT, PATCH]
         transport_auth_headers:
           type: array
           maxItems: 32
-          items: {$ref: "#/components/schemas/HeaderRule"}
+          items: { $ref: '#/components/schemas/HeaderRule' }
         outbound_idempotency_mapping:
-          $ref: "#/components/schemas/IdempotencyMappingV1"
+          $ref: '#/components/schemas/IdempotencyMappingV1'
         endpoint_policy:
-          $ref: "#/components/schemas/EndpointPolicy"
+          $ref: '#/components/schemas/EndpointPolicy'
         auth_strategy:
           enum: [bearer]
 
@@ -1456,17 +1467,17 @@ components:
         - endpoint_policy
         - auth_strategy
       properties:
-        config_schema_version: {const: 2}
-        response_policy: {enum: [http_status_v1, json_ack_v1]}
-        endpoint_target: {$ref: "#/components/schemas/EndpointTargetInput"}
-        method: {enum: [POST, PUT, PATCH]}
+        config_schema_version: { const: 2 }
+        response_policy: { enum: [http_status_v1, json_ack_v1] }
+        endpoint_target: { $ref: '#/components/schemas/EndpointTargetInput' }
+        method: { enum: [POST, PUT, PATCH] }
         transport_auth_headers:
           type: array
           maxItems: 32
-          items: {$ref: "#/components/schemas/HeaderRule"}
-        outbound_idempotency_mapping: {$ref: "#/components/schemas/IdempotencyMappingV2"}
-        endpoint_policy: {$ref: "#/components/schemas/EndpointPolicy"}
-        auth_strategy: {const: bearer}
+          items: { $ref: '#/components/schemas/HeaderRule' }
+        outbound_idempotency_mapping: { $ref: '#/components/schemas/IdempotencyMappingV2' }
+        endpoint_policy: { $ref: '#/components/schemas/EndpointPolicy' }
+        auth_strategy: { const: bearer }
 
     ReplacementEndpointPolicyV2None:
       type: object
@@ -1481,17 +1492,17 @@ components:
         - endpoint_policy
         - auth_strategy
       properties:
-        config_schema_version: {const: 2}
-        response_policy: {enum: [http_status_v1, json_ack_v1]}
-        endpoint_target: {$ref: "#/components/schemas/EndpointTargetInput"}
-        method: {enum: [POST, PUT, PATCH]}
+        config_schema_version: { const: 2 }
+        response_policy: { enum: [http_status_v1, json_ack_v1] }
+        endpoint_target: { $ref: '#/components/schemas/EndpointTargetInput' }
+        method: { enum: [POST, PUT, PATCH] }
         transport_auth_headers:
           type: array
           maxItems: 32
-          items: {$ref: "#/components/schemas/LiteralHeaderRule"}
-        outbound_idempotency_mapping: {$ref: "#/components/schemas/IdempotencyMappingV2"}
-        endpoint_policy: {$ref: "#/components/schemas/EndpointPolicy"}
-        auth_strategy: {const: none}
+          items: { $ref: '#/components/schemas/LiteralHeaderRule' }
+        outbound_idempotency_mapping: { $ref: '#/components/schemas/IdempotencyMappingV2' }
+        endpoint_policy: { $ref: '#/components/schemas/EndpointPolicy' }
+        auth_strategy: { const: none }
 
     EndpointTargetInput:
       type: object
@@ -1503,21 +1514,22 @@ components:
           format: uri
           maxLength: 2048
         private_network_exception:
-          $ref: "#/components/schemas/PrivateNetworkException"
+          $ref: '#/components/schemas/PrivateNetworkException'
 
     PrivateNetworkException:
       type: object
       additionalProperties: false
       required: [hostname, port, cidr]
       properties:
-        hostname: {type: string, minLength: 1, maxLength: 253}
-        port: {type: integer, minimum: 1, maximum: 65535}
-        cidr: {type: string, minLength: 3, maxLength: 64}
+        hostname: { type: string, minLength: 1, maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        cidr: { type: string, minLength: 3, maxLength: 64 }
 
     EndpointPolicy:
       type: object
       additionalProperties: false
-      required: [allowed_request_header_names, forbidden_request_header_names, max_request_body_bytes]
+      required:
+        [allowed_request_header_names, forbidden_request_header_names, max_request_body_bytes]
       properties:
         allowed_request_header_names:
           type: array
@@ -1543,10 +1555,10 @@ components:
       additionalProperties: false
       required: [scheme, opaque_handle]
       properties:
-        scheme: {const: env}
+        scheme: { const: env }
         opaque_handle:
           type: string
-          pattern: "^[A-Z][A-Z0-9_]{0,127}$"
+          pattern: '^[A-Z][A-Z0-9_]{0,127}$'
         reference_version:
           type: string
           minLength: 1
@@ -1558,18 +1570,18 @@ components:
           additionalProperties: false
           required: [kind, vendor_ids]
           properties:
-            kind: {const: vendor_ids}
+            kind: { const: vendor_ids }
             vendor_ids:
               type: array
               minItems: 1
               maxItems: 32
               uniqueItems: true
-              items: {$ref: "#/components/schemas/VendorId"}
+              items: { $ref: '#/components/schemas/VendorId' }
         - type: object
           additionalProperties: false
           required: [kind, owning_scopes]
           properties:
-            kind: {const: owning_scopes}
+            kind: { const: owning_scopes }
             owning_scopes:
               type: array
               minItems: 1
@@ -1577,15 +1589,15 @@ components:
               uniqueItems: true
               items:
                 type: string
-                pattern: "^[a-z0-9._-]{1,128}$"
+                pattern: '^[a-z0-9._-]{1,128}$'
 
     AdminCommand:
       oneOf:
-        - $ref: "#/components/schemas/RegisterVendorCommand"
-        - $ref: "#/components/schemas/UpdateVendorCommand"
-        - $ref: "#/components/schemas/ActivateVendorCommand"
-        - $ref: "#/components/schemas/DisableVendorCommand"
-        - $ref: "#/components/schemas/RotateCredentialCommand"
+        - $ref: '#/components/schemas/RegisterVendorCommand'
+        - $ref: '#/components/schemas/UpdateVendorCommand'
+        - $ref: '#/components/schemas/ActivateVendorCommand'
+        - $ref: '#/components/schemas/DisableVendorCommand'
+        - $ref: '#/components/schemas/RotateCredentialCommand'
       discriminator:
         propertyName: operation
 
@@ -1594,43 +1606,43 @@ components:
       additionalProperties: false
       required: [operation, vendor_id, expected_record_revision, idempotency_key, body]
       properties:
-        operation: {const: register}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        expected_record_revision: {const: 0}
-        idempotency_key: {type: string, pattern: "^[A-Za-z0-9._-]{1,255}$"}
+        operation: { const: register }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        expected_record_revision: { const: 0 }
+        idempotency_key: { type: string, pattern: '^[A-Za-z0-9._-]{1,255}$' }
         body:
           type: object
           additionalProperties: false
           required: [owning_scope, initial_config]
           properties:
-            owning_scope: {type: string, pattern: "^[a-z0-9._-]{1,128}$"}
-            initial_config: {$ref: "#/components/schemas/EndpointConfig"}
+            owning_scope: { type: string, pattern: '^[a-z0-9._-]{1,128}$' }
+            initial_config: { $ref: '#/components/schemas/EndpointConfig' }
 
     UpdateVendorCommand:
       type: object
       additionalProperties: false
       required: [operation, vendor_id, expected_record_revision, idempotency_key, body]
       properties:
-        operation: {const: update_version}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        expected_record_revision: {type: integer, minimum: 1}
-        idempotency_key: {type: string, pattern: "^[A-Za-z0-9._-]{1,255}$"}
+        operation: { const: update_version }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        expected_record_revision: { type: integer, minimum: 1 }
+        idempotency_key: { type: string, pattern: '^[A-Za-z0-9._-]{1,255}$' }
         body:
           type: object
           additionalProperties: false
           required: [replacement_policy]
           properties:
-            replacement_policy: {$ref: "#/components/schemas/ReplacementEndpointPolicy"}
+            replacement_policy: { $ref: '#/components/schemas/ReplacementEndpointPolicy' }
 
     ActivateVendorCommand:
       type: object
       additionalProperties: false
       required: [operation, vendor_id, expected_record_revision, idempotency_key, body]
       properties:
-        operation: {const: activate}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        expected_record_revision: {type: integer, minimum: 1}
-        idempotency_key: {type: string, pattern: "^[A-Za-z0-9._-]{1,255}$"}
+        operation: { const: activate }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        expected_record_revision: { type: integer, minimum: 1 }
+        idempotency_key: { type: string, pattern: '^[A-Za-z0-9._-]{1,255}$' }
         body:
           type: object
           additionalProperties: false
@@ -1640,33 +1652,33 @@ components:
       additionalProperties: false
       required: [operation, vendor_id, expected_record_revision, idempotency_key, body]
       properties:
-        operation: {const: disable}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        expected_record_revision: {type: integer, minimum: 1}
-        idempotency_key: {type: string, pattern: "^[A-Za-z0-9._-]{1,255}$"}
+        operation: { const: disable }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        expected_record_revision: { type: integer, minimum: 1 }
+        idempotency_key: { type: string, pattern: '^[A-Za-z0-9._-]{1,255}$' }
         body:
           type: object
           additionalProperties: false
           required: [reason]
           properties:
-            reason: {type: string, minLength: 1, maxLength: 1024}
+            reason: { type: string, minLength: 1, maxLength: 1024 }
 
     RotateCredentialCommand:
       type: object
       additionalProperties: false
       required: [operation, vendor_id, expected_record_revision, idempotency_key, body]
       properties:
-        operation: {const: rotate_credential_ref}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        expected_record_revision: {type: integer, minimum: 1}
-        idempotency_key: {type: string, pattern: "^[A-Za-z0-9._-]{1,255}$"}
+        operation: { const: rotate_credential_ref }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        expected_record_revision: { type: integer, minimum: 1 }
+        idempotency_key: { type: string, pattern: '^[A-Za-z0-9._-]{1,255}$' }
         body:
           type: object
           additionalProperties: false
           required: [new_credential_ref]
           properties:
             new_credential_ref:
-              $ref: "#/components/schemas/CredentialRefInput"
+              $ref: '#/components/schemas/CredentialRefInput'
 
     AdminResult:
       type: object
@@ -1675,24 +1687,25 @@ components:
       properties:
         operation:
           enum: [register, update_version, activate, disable, rotate_credential_ref]
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
         lifecycle:
           enum: [draft, active, disabled]
-        record_revision: {type: integer, minimum: 1}
-        current_config_version: {type: integer, minimum: 1}
+        record_revision: { type: integer, minimum: 1 }
+        current_config_version: { type: integer, minimum: 1 }
 
     VendorListItem:
       type: object
       additionalProperties: false
-      required: [vendor_id, lifecycle, owning_scope, record_revision, current_config_version, created_at]
+      required:
+        [vendor_id, lifecycle, owning_scope, record_revision, current_config_version, created_at]
       properties:
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
         lifecycle:
           enum: [draft, active, disabled]
-        owning_scope: {type: string, pattern: "^[a-z0-9._-]{1,128}$"}
-        record_revision: {type: integer, minimum: 1}
-        current_config_version: {type: integer, minimum: 1}
-        created_at: {type: string, format: date-time}
+        owning_scope: { type: string, pattern: '^[a-z0-9._-]{1,128}$' }
+        record_revision: { type: integer, minimum: 1 }
+        current_config_version: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
 
     VendorPage:
       type: object
@@ -1701,8 +1714,8 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: "#/components/schemas/VendorListItem"}
-        next_cursor: {type: string}
+          items: { $ref: '#/components/schemas/VendorListItem' }
+        next_cursor: { type: string }
 
     VendorStateSummary:
       type: object
@@ -1717,25 +1730,25 @@ components:
         - audit_event_count
         - created_at
       properties:
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        lifecycle: {enum: [draft, active, disabled]}
-        owning_scope: {type: string, pattern: "^[a-z0-9._-]{1,128}$"}
-        record_revision: {type: integer, minimum: 1}
-        current_config_version: {type: integer, minimum: 1}
-        config_version_count: {type: integer, minimum: 1}
-        audit_event_count: {type: integer, minimum: 0}
-        created_at: {type: string, format: date-time}
-        activated_at: {type: string, format: date-time}
-        disabled_at: {type: string, format: date-time}
-        disabled_reason: {type: string, minLength: 1, maxLength: 1024}
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        lifecycle: { enum: [draft, active, disabled] }
+        owning_scope: { type: string, pattern: '^[a-z0-9._-]{1,128}$' }
+        record_revision: { type: integer, minimum: 1 }
+        current_config_version: { type: integer, minimum: 1 }
+        config_version_count: { type: integer, minimum: 1 }
+        audit_event_count: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        activated_at: { type: string, format: date-time }
+        disabled_at: { type: string, format: date-time }
+        disabled_reason: { type: string, minLength: 1, maxLength: 1024 }
 
     CredentialDescriptor:
       type: object
       additionalProperties: false
       required: [scheme]
       properties:
-        scheme: {const: env}
-        reference_version: {type: string, minLength: 1, maxLength: 128}
+        scheme: { const: env }
+        reference_version: { type: string, minLength: 1, maxLength: 128 }
 
     EndpointVersionListItem:
       type: object
@@ -1752,26 +1765,26 @@ components:
         - created_at
         - created_by_actor
       properties:
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        config_version: {type: integer, minimum: 1}
-        config_schema_version: {type: integer, minimum: 1}
-        canonical_url: {type: string, format: uri, maxLength: 2048}
-        method: {enum: [POST, PUT, PATCH]}
-        transport_kind: {enum: [https_public, https_private]}
-        auth_strategy: {enum: [bearer, none]}
-        response_policy: {enum: [http_status_v1, json_ack_v1]}
-        credential_descriptor: {$ref: "#/components/schemas/CredentialDescriptor"}
-        created_at: {type: string, format: date-time}
-        created_by_actor: {type: string, minLength: 1, maxLength: 128}
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        config_version: { type: integer, minimum: 1 }
+        config_schema_version: { type: integer, minimum: 1 }
+        canonical_url: { type: string, format: uri, maxLength: 2048 }
+        method: { enum: [POST, PUT, PATCH] }
+        transport_kind: { enum: [https_public, https_private] }
+        auth_strategy: { enum: [bearer, none] }
+        response_policy: { enum: [http_status_v1, json_ack_v1] }
+        credential_descriptor: { $ref: '#/components/schemas/CredentialDescriptor' }
+        created_at: { type: string, format: date-time }
+        created_by_actor: { type: string, minLength: 1, maxLength: 128 }
       allOf:
         - if:
             properties:
-              auth_strategy: {const: bearer}
+              auth_strategy: { const: bearer }
           then:
             required: [credential_descriptor]
         - if:
             properties:
-              auth_strategy: {const: none}
+              auth_strategy: { const: none }
           then:
             not:
               required: [credential_descriptor]
@@ -1783,9 +1796,9 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: "#/components/schemas/EndpointVersionListItem"}
-        next_cursor: {type: string}
-        snapshot_max_config_version: {type: integer, minimum: 1}
+          items: { $ref: '#/components/schemas/EndpointVersionListItem' }
+        next_cursor: { type: string }
+        snapshot_max_config_version: { type: integer, minimum: 1 }
 
     AuditItem:
       type: object
@@ -1801,19 +1814,19 @@ components:
         - sanitized_request_digest
         - occurred_at
       properties:
-        event_id: {type: string}
-        audit_seq: {type: integer, minimum: 1}
-        vendor_id: {$ref: "#/components/schemas/VendorId"}
-        actor_id: {type: string}
-        authorization_basis: {enum: [all, vendor_id, owning_scope]}
-        operation: {enum: [register, update_version, activate, disable, rotate_credential_ref]}
-        outcome: {enum: [success, rejected]}
-        expected_record_revision_before: {type: integer, minimum: 0}
-        record_revision_after: {type: integer, minimum: 1}
-        sanitized_request_digest: {type: string, minLength: 1, maxLength: 128}
-        receipt_id: {type: string, minLength: 1, maxLength: 128}
-        reject_reason: {type: string}
-        occurred_at: {type: string, format: date-time}
+        event_id: { type: string }
+        audit_seq: { type: integer, minimum: 1 }
+        vendor_id: { $ref: '#/components/schemas/VendorId' }
+        actor_id: { type: string }
+        authorization_basis: { enum: [all, vendor_id, owning_scope] }
+        operation: { enum: [register, update_version, activate, disable, rotate_credential_ref] }
+        outcome: { enum: [success, rejected] }
+        expected_record_revision_before: { type: integer, minimum: 0 }
+        record_revision_after: { type: integer, minimum: 1 }
+        sanitized_request_digest: { type: string, minLength: 1, maxLength: 128 }
+        receipt_id: { type: string, minLength: 1, maxLength: 128 }
+        reject_reason: { type: string }
+        occurred_at: { type: string, format: date-time }
 
     AuditPage:
       type: object
@@ -1822,8 +1835,8 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: "#/components/schemas/AuditItem"}
-        next_cursor: {type: string}
+          items: { $ref: '#/components/schemas/AuditItem' }
+        next_cursor: { type: string }
         snapshot_max_audit_seq:
-          type: [integer, "null"]
+          type: [integer, 'null']
           minimum: 1

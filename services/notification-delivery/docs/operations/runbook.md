@@ -36,13 +36,13 @@ Compose 启动 PostgreSQL 18.4、非 root app image 和 Prometheus 3.13.1。`/me
 
 ## Signals
 
-| Signal | Meaning | First action |
-|---|---|---|
-| outbox depth rising | intake exceeds delivery or workers cannot progress | inspect oldest age and readiness |
-| oldest pending age rising | delivery latency/backlog | inspect Store/worker/vendor errors |
-| dead count > 0 for 5m | at least one cycle needs operator decision | list dead and group by vendor/reason |
-| readiness false | database/config/secret dependency unavailable | stop routing new traffic |
-| worker health event | internal contract/config/deadline path failed | inspect stable error code and request ID |
+| Signal                    | Meaning                                            | First action                             |
+| ------------------------- | -------------------------------------------------- | ---------------------------------------- |
+| outbox depth rising       | intake exceeds delivery or workers cannot progress | inspect oldest age and readiness         |
+| oldest pending age rising | delivery latency/backlog                           | inspect Store/worker/vendor errors       |
+| dead count > 0 for 5m     | at least one cycle needs operator decision         | list dead and group by vendor/reason     |
+| readiness false           | database/config/secret dependency unavailable      | stop routing new traffic                 |
+| worker health event       | internal contract/config/deadline path failed      | inspect stable error code and request ID |
 
 Collection failure is unknown, never healthy zero.
 

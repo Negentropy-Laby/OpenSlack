@@ -7,8 +7,8 @@
     "path": "docs/testing/workspace-manifest.sha256",
     "entries": 185
   },
-  "canonical_ac": {"expected": 290, "mapped": 290},
-  "boundary_mappings": {"expected": 4, "mapped": 4},
+  "canonical_ac": { "expected": 290, "mapped": 290 },
+  "boundary_mappings": { "expected": 4, "mapped": 4 },
   "final_cross_review": {
     "scope": "historical B1-B6 submission-ready baseline",
     "verdict": "APPROVED",

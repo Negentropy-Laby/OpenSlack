@@ -131,19 +131,19 @@ expected digest is an integrity quarantine. A replay must return the original no
 
 ## Handoff HTTP Classification
 
-| Response | OpenSlack result |
-|---|---|
-| strict 202 plus matching deployment digest | accepted |
-| malformed/incomplete 202 | retryable protocol error |
-| valid 202 with unexpected deployment digest | quarantined: deployment digest mismatch |
-| same key with conflicting receipt identity | quarantined: receipt conflict |
-| any other 2xx | quarantined: unexpected success status |
-| 3xx | rejected: protocol redirect; never follow |
-| 408, 429, 5xx | retryable |
-| timeout, reset, response loss or temporary DNS/TLS error | retryable |
-| 400, 401, 403, 404, 413 | rejected |
-| 409 | quarantined: idempotency conflict |
-| other 4xx | rejected: unexpected client error |
+| Response                                                 | OpenSlack result                          |
+| -------------------------------------------------------- | ----------------------------------------- |
+| strict 202 plus matching deployment digest               | accepted                                  |
+| malformed/incomplete 202                                 | retryable protocol error                  |
+| valid 202 with unexpected deployment digest              | quarantined: deployment digest mismatch   |
+| same key with conflicting receipt identity               | quarantined: receipt conflict             |
+| any other 2xx                                            | quarantined: unexpected success status    |
+| 3xx                                                      | rejected: protocol redirect; never follow |
+| 408, 429, 5xx                                            | retryable                                 |
+| timeout, reset, response loss or temporary DNS/TLS error | retryable                                 |
+| 400, 401, 403, 404, 413                                  | rejected                                  |
+| 409                                                      | quarantined: idempotency conflict         |
+| other 4xx                                                | rejected: unexpected client error         |
 
 All response reads are capped at 16 KiB. Raw response bodies are never persisted or logged.
 

@@ -65,11 +65,12 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
 - 强去重：复合键 `(caller_id, Idempotency-Key)` 唯一约束；`Idempotency-Key` 对所有 intake 必填。
 - 接收判定矩阵：无既有行 → 插入（`pending`）+ `notification_id` + `202`；同键同指纹 → 既有
   `notification_id` + `202`，**不改状态、不新增 attempt 行**；同键异指纹 → `409
-  IdempotencyConflict`，**不新增任何持久状态**。
+IdempotencyConflict`，**不新增任何持久状态**。
 - intake 后不可变量：`request_fingerprint`、`(caller_id, Idempotency-Key)`、`vendor_id`、
   payload、`created_at`。后续同键提交不同 `vendor_id` 为 `409`。
 
 **B. 原子性（Atomicity · BL-03）**
+
 - intake 提交单一原子单元：notification 行（`pending` + 指纹 + 去重键 + payload + 不可变
   `vendor_id` + `created_at`）与"可投递可见性"**一起提交或一起失败**。
 - "可见性"是行为属性：提交后任何 Delivery `claim` 可观察该通知；提交前任何 Delivery 调用都
@@ -82,6 +83,7 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
 - 并发接收竞态由唯一约束仲裁：败方**不得**盲返 5xx，必须重读并应用去重矩阵。
 
 **C. 并发认领（Concurrent Claim）**
+
 - `claim(filter?, lease_ttl, actor_context)`：Delivery worker 请求下一可认领通知（可选 `vendor_id` 过滤）
   或认领指定 `notification_id`。`lease_ttl` **由 Delivery 每次 claim 提供**；Store 只校验
   `lease_ttl > 0` 且不超过 Architecture 定义的绝对防失控上限，不拥有具体值，也不接收 Delivery 的
@@ -95,7 +97,7 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
   `delivery_cycle_started_at` 后，该通知按新 cycle 年龄参与排序，不得因历史 `created_at` 更早而
   抢占更接近 24 小时上限的旧 cycle。该顺序只决定“下一条”候选，不改变资格、状态机或 lease 语义。
 - 认领后：notification → `in_flight`；恰有一个**有效** lease `(lease_id, lease_expires_at,
-  lease_holder)`；`lease_id` 由 Store 生成，`lease_holder` 从已验证的
+lease_holder)`；`lease_id` 由 Store 生成，`lease_holder` 从已验证的
   `actor_context.actor_id` 推导，二者均不可由调用方自报。有效 lease 时刻 t 的定义：
   `lease_id` 匹配当前行 **且** `lease_expires_at > t`。
 - 并发竞态：两个 worker 争同一通知——恰一个获得 lease；另一个跳过（`SKIP LOCKED` 方向）。
@@ -103,6 +105,7 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
   `lease_id` 上报结果 → transition-request 以 `expired-lease` 拒绝（见 States & Transitions）。
 
 **D. 尝试原子性（Attempt Atomicity · NS-BR-02）**
+
 - 改变状态**且**代表一次尝试结果的 transition-request，其 `append_attempt` 与：状态更新、
   version++、lease 清除、`attempt_count`（按 `delivery_result.result_kind` 更新）、
   `last_outcome_class` / `last_error_code`、
@@ -117,6 +120,7 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
 - 仅追加：attempt 行**永不更新、永不删除**；更正以引用旧行的新行表达。
 
 **E. 租约恢复（Lease Recovery · NS-BR-03）**
+
 - 触发：notification 处于 `in_flight` 且 `lease_expires_at ≤ store_now`。两种情形在决策时刻不可区分
   （HTTP 前崩溃 / HTTP 后结果未知崩溃）；`claimed` 行使其在审计中部分可辨。
 - at-least-once 规则（BL-02 核心）：后者**必须**计为尝试并写审计——
@@ -143,14 +147,14 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
 
 **合法转换**：
 
-| From | To | 触发 | 前置条件 | 原子副作用 |
-|---|---|---|---|---|
-| `pending` | `in_flight` | `claim` | `kind=worker` + `claim_delivery` capability；scope 覆盖；通知可认领 | 设 lease；`append_attempt(claimed)`；version++ |
-| `in_flight` | `delivered` | 成功结果 | `kind=worker` + `record_delivery_result` capability；有效 lease | 清 lease；`delivered_at`；`attempt_count++`；更新 last-result 字段；`append_attempt(success)`；version++ |
-| `in_flight` | `pending` | 可重试失败 | `kind=worker` + `record_delivery_result` capability；有效 lease | 清 lease；`attempt_count++`；更新 last-result 字段；`next_attempt_at`；`append_attempt(retryable_failure)`；version++ |
-| `in_flight` | `pending` | 租约恢复 | `kind=system` + `recover_expired_leases` capability；Store 权威时钟判定 lease 过期 | 清 lease；`attempt_count++`；`last_outcome_class=retryable_failure`；`last_error_code=lease_expired_unknown_result`；`next_attempt_at=store_now`；`append_attempt(unknown_result, recovery)`；version++ |
-| `in_flight` | `dead` | Delivery 决定终止 | `kind=worker` + `record_delivery_result` capability；有效 lease；合法 `delivery_result` | 清 lease；`dead_at`/`dead_reason`；按 `delivery_result.result_kind` 更新 `attempt_count`；更新 last-result 字段；`append_attempt(event_kind=outcome, delivery_result)`；version++ |
-| `dead` | `pending` | 人工重放 | operator ActorContext + `replay` capability + 合法 `justification` | `replayed_at=store_now`/`replay_actor`/`replay_reason`；`append_attempt(replay, operator)`；`attempt_count=0`；`delivery_cycle_started_at=replayed_at`；`replay_count++`；清除 `dead_at`/`dead_reason`；重置 `next_attempt_at=store_now`；version++ |
+| From        | To          | 触发              | 前置条件                                                                                | 原子副作用                                                                                                                                                                                                                                          |
+| ----------- | ----------- | ----------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`   | `in_flight` | `claim`           | `kind=worker` + `claim_delivery` capability；scope 覆盖；通知可认领                     | 设 lease；`append_attempt(claimed)`；version++                                                                                                                                                                                                      |
+| `in_flight` | `delivered` | 成功结果          | `kind=worker` + `record_delivery_result` capability；有效 lease                         | 清 lease；`delivered_at`；`attempt_count++`；更新 last-result 字段；`append_attempt(success)`；version++                                                                                                                                            |
+| `in_flight` | `pending`   | 可重试失败        | `kind=worker` + `record_delivery_result` capability；有效 lease                         | 清 lease；`attempt_count++`；更新 last-result 字段；`next_attempt_at`；`append_attempt(retryable_failure)`；version++                                                                                                                               |
+| `in_flight` | `pending`   | 租约恢复          | `kind=system` + `recover_expired_leases` capability；Store 权威时钟判定 lease 过期      | 清 lease；`attempt_count++`；`last_outcome_class=retryable_failure`；`last_error_code=lease_expired_unknown_result`；`next_attempt_at=store_now`；`append_attempt(unknown_result, recovery)`；version++                                             |
+| `in_flight` | `dead`      | Delivery 决定终止 | `kind=worker` + `record_delivery_result` capability；有效 lease；合法 `delivery_result` | 清 lease；`dead_at`/`dead_reason`；按 `delivery_result.result_kind` 更新 `attempt_count`；更新 last-result 字段；`append_attempt(event_kind=outcome, delivery_result)`；version++                                                                   |
+| `dead`      | `pending`   | 人工重放          | operator ActorContext + `replay` capability + 合法 `justification`                      | `replayed_at=store_now`/`replay_actor`/`replay_reason`；`append_attempt(replay, operator)`；`attempt_count=0`；`delivery_cycle_started_at=replayed_at`；`replay_count++`；清除 `dead_at`/`dead_reason`；重置 `next_attempt_at=store_now`；version++ |
 
 **终态**：`delivered` = 真终态，无出转换，重放被拒（`illegal-transition`）；`dead` = 可恢复终态，
 仅授权人工重放可翻回 `pending`。
@@ -160,6 +164,7 @@ composition 拒绝，**Store 不处理该请求、不返回外部 HTTP 状态码
 `pending → pending`（非转换；幂等 intake 重放不改状态）。
 
 **关键竞态裁定**：
+
 - **lease 过期 vs 成功上报**：HTTP 成功但在响应与 `record_attempt` 间 lease 过期 → `expired-lease`
   拒绝。**无续约操作**——worker 结果被拒，经恢复路径（`in_flight→pending`，
   unknown_result 计入 attempt）重试（at-least-once）。
@@ -176,14 +181,14 @@ context、JWT、mTLS 等）由 Architecture 决定。`actor_id` 来自全局唯�
 同一 id 的 `kind` 绑定不可由请求改变；Store 以此安全地从 `actor_id` 推导 `lease_holder`。Store 校验
 kind、scope 与 capability，不接受外部调用方在业务请求中自报 ActorContext。
 
-| 操作 | 必须的 `kind` | 必须的 capability |
-|---|---|---|
-| `claim` | `worker` | `claim_delivery` |
-| `transition_request(succeed|retry|die)` | `worker` | `record_delivery_result` |
-| `transition_request(replay)` | `operator` | `replay` |
-| `recover_expired_leases` | `system` | `recover_expired_leases` |
-| scoped `query_outbox` / `query_notification` / `list_dead` / `list_attempt_history` | `operator` 或 `system` | `read_notifications` |
-| global `query_outbox` | `system` | `read_all_notifications` |
+| 操作                                                                                | 必须的 `kind`          | 必须的 capability        |
+| ----------------------------------------------------------------------------------- | ---------------------- | ------------------------ | -------- | ------------------------ |
+| `claim`                                                                             | `worker`               | `claim_delivery`         |
+| `transition_request(succeed                                                         | retry                  | die)`                    | `worker` | `record_delivery_result` |
+| `transition_request(replay)`                                                        | `operator`             | `replay`                 |
+| `recover_expired_leases`                                                            | `system`               | `recover_expired_leases` |
+| scoped `query_outbox` / `query_notification` / `list_dead` / `list_attempt_history` | `operator` 或 `system` | `read_notifications`     |
+| global `query_outbox`                                                               | `system`               | `read_all_notifications` |
 
 ActorContext 缺失 / 无法验证 → `invalid-actor-context`；已认证且 scope 内但 kind 或 capability
 不匹配 → `forbidden-action`；scope 不覆盖目标资源 → `not-found`。
@@ -200,13 +205,13 @@ lease 校验、recovery、replay 与指标年龄均使用同一时钟域。
 `expected_state`（必填）；`expected_version`（必填，乐观并发令牌）；`lease_id`
 （`in_flight→*` 必填，`replay` 禁止）；variant-specific 字段见下表。
 
-| transition variant | `delivery_result` | 其他必填 / 禁止字段 | `attempt_count` |
-|---|---|---|---|
-| `succeed` | `http_response + outcome_class=success + http_status` | `next_attempt_at`/`justification` 禁止 | +1 |
-| `retry` | `http_response\|transport_failure + outcome_class=retryable_failure` | `next_attempt_at` 必填；`justification` 禁止 | +1 |
-| `die`（实际尝试结果） | `http_response\|transport_failure + outcome_class=permanent_failure + reason` | HTTP/transport 可用 `deadline_exceeded`；其他 HTTP 使用 `non_retryable_http_status`，其他 transport 使用 `vendor_unreachable`；保留实际 `http_status`/`error_code`；`next_attempt_at` 禁止 | +1 |
-| `die`（发送前策略终止） | `policy_termination + outcome_class=permanent_failure + reason` | reason 仅 `attempt_limit\|deadline_exceeded\|vendor_unavailable\|destination_rejected\|credential_unavailable\|request_unbuildable`；`http_status` / `error_code` / `next_attempt_at` 禁止 | 不变 |
-| `replay` | **禁止** | `expected_state=dead`；operator `replay` capability；`justification` 合法 | 重置为 0 |
+| transition variant      | `delivery_result`                                                             | 其他必填 / 禁止字段                                                                                                                                                                        | `attempt_count` |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `succeed`               | `http_response + outcome_class=success + http_status`                         | `next_attempt_at`/`justification` 禁止                                                                                                                                                     | +1              |
+| `retry`                 | `http_response\|transport_failure + outcome_class=retryable_failure`          | `next_attempt_at` 必填；`justification` 禁止                                                                                                                                               | +1              |
+| `die`（实际尝试结果）   | `http_response\|transport_failure + outcome_class=permanent_failure + reason` | HTTP/transport 可用 `deadline_exceeded`；其他 HTTP 使用 `non_retryable_http_status`，其他 transport 使用 `vendor_unreachable`；保留实际 `http_status`/`error_code`；`next_attempt_at` 禁止 | +1              |
+| `die`（发送前策略终止） | `policy_termination + outcome_class=permanent_failure + reason`               | reason 仅 `attempt_limit\|deadline_exceeded\|vendor_unavailable\|destination_rejected\|credential_unavailable\|request_unbuildable`；`http_status` / `error_code` / `next_attempt_at` 禁止 | 不变            |
+| `replay`                | **禁止**                                                                      | `expected_state=dead`；operator `replay` capability；`justification` 合法                                                                                                                  | 重置为 0        |
 
 `unknown_result` **不属于 worker 可提交的 transition variant**；只由
 `recover_expired_leases` 生成。任何表外组合 → `invalid-delivery-result`，无状态或历史副作用。
@@ -225,15 +230,15 @@ Spec D 的 `result_kind` 计数规则）；`last_outcome_class` / `last_error_co
 
 **last-result 更新矩阵**：
 
-| 成功操作 | `last_outcome_class` | `last_error_code` |
-|---|---|---|
-| `claim` | 不变 | 不变 |
-| `succeed(http_response)` | `success` | 清空 |
-| `retry(http_response)` | `retryable_failure` | `http_status:<status>` |
-| `retry(transport_failure)` | `retryable_failure` | `delivery_result.error_code` |
-| `die`（实际结果或策略终止） | `permanent_failure` | `delivery_result.reason` |
-| `recover_expired_leases` | `retryable_failure` | `lease_expired_unknown_result` |
-| `replay` | 清空 | 清空 |
+| 成功操作                    | `last_outcome_class` | `last_error_code`              |
+| --------------------------- | -------------------- | ------------------------------ |
+| `claim`                     | 不变                 | 不变                           |
+| `succeed(http_response)`    | `success`            | 清空                           |
+| `retry(http_response)`      | `retryable_failure`  | `http_status:<status>`         |
+| `retry(transport_failure)`  | `retryable_failure`  | `delivery_result.error_code`   |
+| `die`（实际结果或策略终止） | `permanent_failure`  | `delivery_result.reason`       |
+| `recover_expired_leases`    | `retryable_failure`  | `lease_expired_unknown_result` |
+| `replay`                    | 清空                 | 清空                           |
 
 **结果**：成功 `{state, version, notification_id, lease_id?, attempt_count, delivery_cycle_started_at, replay_count, transitioned_at}`。
 授权校验必须先于状态读取结果的对外构造：`not-found`（不存在或越权）仅返回
@@ -241,6 +246,7 @@ Spec D 的 `result_kind` 计数规则）；`last_outcome_class` / `last_error_co
 内的既有通知，其他拒绝才可返回 `{category, reason, current_state?, current_version?}`。
 
 **拒绝类别（D5）**：
+
 - `invalid-actor-context`：缺失或无法验证的 authenticated server-internal actor context（HTTP 401/403
   映射由 composition 负责）；
 - `not-found`：notification 不存在，或 actor 已认证但其 vendor scope 不包含目标 `vendor_id`（worker /
@@ -289,6 +295,7 @@ last_outcome_class?, last_error_code?, lease, created_at, delivered_at?, dead_at
 **不**消费：intake、claim、attempt 记录。
 
 **查询 scope 规则**：
+
 - 普通 `read_notifications` 查询的 `effective_scope` = ActorContext `vendor_scope` 与显式 vendor filter 的
   交集；未给 filter 时恰为 actor 的 `vendor_scope`。显式请求 scope 外 vendor → 无数据的 `not-found`
   （不得返回该 vendor 的计数或存在性）。
@@ -302,6 +309,7 @@ last_outcome_class?, last_error_code?, lease, created_at, delivered_at?, dead_at
 不消费 in-flight、outcome、lease 或 per-vendor 指标；重放须经 Operations Control。
 
 **Option A 接缝（`ValidatedIntake` handoff）**：
+
 - 外部 HTTP 调用方提交闭合 envelope（`vendor_id` + `payload_base64`）与 Header `Idempotency-Key`；Caller Access
   校验 API Key → `caller_id` 与 key→`vendor_id` 授权范围；Vendor Registry 校验 `vendor_id` 存在且 active。
 - ingress composition 构造内部 `ValidatedIntake`：`{caller_id, vendor_id, payload, idempotency_key}`，
@@ -362,47 +370,47 @@ Notification 上的字段组（D‑2，非独立实体）；replay 折入 Delive
 
 ### Notification（聚合根）
 
-| 字段 | 类型 | 必填 | 约束 / 不变量 |
-|---|---|---|---|
-| `notification_id` | opaque id | Y | 服务端生成；不可变；主标识；具体形状由 Storage ADR 决定 |
-| `caller_id` | string | Y | 来自 `ValidatedIntake`；**intake 后不可变** |
-| `idempotency_key` | string | Y | 来自 `Idempotency-Key`；**intake 后不可变** |
-| `vendor_id` | string | Y | 来自 `ValidatedIntake`；**intake 后不可变** |
-| `request_fingerprint` | hash | Y | 服务端从 `ValidatedIntake` 计算；**持久化后不可变**；稳定字节比较 |
-| `payload` | blob | Y | 规范化 vendor payload 字节；**intake 后不可变**；上限 256 KiB |
-| `state` | enum | Y | `pending`/`in_flight`/`delivered`/`dead`；仅经状态机变更；BL-06 查询键 |
-| `version` | int | Y | 单调；每次状态变更 +1；transition OCC 令牌 |
-| `attempt_count` | int | Y | **当前 delivery cycle 的投递尝试计数**；按 `delivery_result.result_kind` 递增：`http_response` / `transport_failure` / `unknown_result` → +1；`claim` / `policy_termination` / `replay` → 不变；replay 时重置为 0 |
-| `delivery_cycle_started_at` | ts | Y | intake 时 = `created_at`；replay 时 = `replayed_at` |
-| `replay_count` | int | Y | 累计人工重放次数；每次 replay +1 |
-| `created_at` / `updated_at` | ts | Y | created 不可变（oldest-pending 排序键）；updated 每次变更 |
-| `next_attempt_at` | ts | N | retry 由 Delivery 设；recover/replay 使用 `store_now` |
-| `delivered_at` | ts | N | 终态时间戳（D‑7 持久化） |
-| `dead_at` / `dead_reason` | ts/str | N | 当前 cycle 的 dead 时间戳 / 原因；replay 时清除 |
-| `last_outcome_class` / `last_error_code` | enum/str | N | 当前 cycle 最新结果去规范化（D‑7）；严格按 §last-result 更新矩阵 set/clear；`last_error_code` 仅为稳定去敏码，不含响应体 / payload / 凭证 |
-| `lease_id` / `lease_expires_at` / `lease_holder` | opaque/ts/str | N | lease 字段组（D‑2）；holder 从 `ActorContext.actor_id` 推导；有效性由 `expires_at` 定义 |
-| `replayed_at` / `replay_actor` / `replay_reason` | ts/str | N | 最近一次重放（完整历史在 DeliveryAttempt） |
+| 字段                                             | 类型          | 必填 | 约束 / 不变量                                                                                                                                                                                                     |
+| ------------------------------------------------ | ------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notification_id`                                | opaque id     | Y    | 服务端生成；不可变；主标识；具体形状由 Storage ADR 决定                                                                                                                                                           |
+| `caller_id`                                      | string        | Y    | 来自 `ValidatedIntake`；**intake 后不可变**                                                                                                                                                                       |
+| `idempotency_key`                                | string        | Y    | 来自 `Idempotency-Key`；**intake 后不可变**                                                                                                                                                                       |
+| `vendor_id`                                      | string        | Y    | 来自 `ValidatedIntake`；**intake 后不可变**                                                                                                                                                                       |
+| `request_fingerprint`                            | hash          | Y    | 服务端从 `ValidatedIntake` 计算；**持久化后不可变**；稳定字节比较                                                                                                                                                 |
+| `payload`                                        | blob          | Y    | 规范化 vendor payload 字节；**intake 后不可变**；上限 256 KiB                                                                                                                                                     |
+| `state`                                          | enum          | Y    | `pending`/`in_flight`/`delivered`/`dead`；仅经状态机变更；BL-06 查询键                                                                                                                                            |
+| `version`                                        | int           | Y    | 单调；每次状态变更 +1；transition OCC 令牌                                                                                                                                                                        |
+| `attempt_count`                                  | int           | Y    | **当前 delivery cycle 的投递尝试计数**；按 `delivery_result.result_kind` 递增：`http_response` / `transport_failure` / `unknown_result` → +1；`claim` / `policy_termination` / `replay` → 不变；replay 时重置为 0 |
+| `delivery_cycle_started_at`                      | ts            | Y    | intake 时 = `created_at`；replay 时 = `replayed_at`                                                                                                                                                               |
+| `replay_count`                                   | int           | Y    | 累计人工重放次数；每次 replay +1                                                                                                                                                                                  |
+| `created_at` / `updated_at`                      | ts            | Y    | created 不可变（oldest-pending 排序键）；updated 每次变更                                                                                                                                                         |
+| `next_attempt_at`                                | ts            | N    | retry 由 Delivery 设；recover/replay 使用 `store_now`                                                                                                                                                             |
+| `delivered_at`                                   | ts            | N    | 终态时间戳（D‑7 持久化）                                                                                                                                                                                          |
+| `dead_at` / `dead_reason`                        | ts/str        | N    | 当前 cycle 的 dead 时间戳 / 原因；replay 时清除                                                                                                                                                                   |
+| `last_outcome_class` / `last_error_code`         | enum/str      | N    | 当前 cycle 最新结果去规范化（D‑7）；严格按 §last-result 更新矩阵 set/clear；`last_error_code` 仅为稳定去敏码，不含响应体 / payload / 凭证                                                                         |
+| `lease_id` / `lease_expires_at` / `lease_holder` | opaque/ts/str | N    | lease 字段组（D‑2）；holder 从 `ActorContext.actor_id` 推导；有效性由 `expires_at` 定义                                                                                                                           |
+| `replayed_at` / `replay_actor` / `replay_reason` | ts/str        | N    | 最近一次重放（完整历史在 DeliveryAttempt）                                                                                                                                                                        |
 
 **复合唯一键**：`(caller_id, idempotency_key)`（去重，负载关键）。
 
 ### DeliveryAttempt（append-only，与 Notification 1:N）
 
-| 字段 | 类型 | 必填 | 约束 / 不变量 |
-|---|---|---|---|
-| `attempt_id` | opaque id | Y | 服务端生成；**write-once（不更新、不删除）**；形状由 Storage ADR 决定 |
-| `notification_id` | opaque id | Y | FK→Notification；不变 |
-| `attempt_seq` | int | Y | **每通知单调**（D‑8），从 1 起；复合唯一 `(notification_id, attempt_seq)` |
-| `event_kind` | enum | Y | `claimed`/`outcome`/`recovery`/`replay`；插入后不可变 |
-| `lease_id` | opaque | N | 授权该动作的 lease（清除后仍保留，供历史重建） |
-| `actor` | string | Y | worker / operator / system 的 `ActorContext.actor_id` |
-| `result_kind` | enum | Y（`outcome`/`recovery` 行） | `http_response` / `transport_failure` / `unknown_result` / `policy_termination` |
-| `http_status` | int | 条件必填 | `http_response` 必填；其余 kind 必须为空 |
-| `error_code` | enum/str | 条件必填 | `transport_failure` 必填；`http_response` / `unknown_result` 可选；`policy_termination` 必须为空 |
-| `reason` | enum/str | 条件必填 | `die` / `unknown_result` / `policy_termination` 必填；实际失败=`non_retryable_http_status`/`vendor_unreachable`/`deadline_exceeded`，policy=`attempt_limit`/`deadline_exceeded`/`vendor_unavailable`/`destination_rejected`/`credential_unavailable`/`request_unbuildable`，unknown=`lease_expired_unknown_result` |
-| `outcome_class` | enum | Y（`outcome`/`recovery` 行） | `success` / `retryable_failure` / `permanent_failure` |
-| `error_summary` | str | N | 去敏简短摘要，不含完整响应体；任意 kind 均可选 |
-| `replay_reason` | str | N | `replay` 行必填 |
-| `recorded_at` | ts | Y | 事件服务端时间；不可变 |
+| 字段              | 类型      | 必填                         | 约束 / 不变量                                                                                                                                                                                                                                                                                                      |
+| ----------------- | --------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `attempt_id`      | opaque id | Y                            | 服务端生成；**write-once（不更新、不删除）**；形状由 Storage ADR 决定                                                                                                                                                                                                                                              |
+| `notification_id` | opaque id | Y                            | FK→Notification；不变                                                                                                                                                                                                                                                                                              |
+| `attempt_seq`     | int       | Y                            | **每通知单调**（D‑8），从 1 起；复合唯一 `(notification_id, attempt_seq)`                                                                                                                                                                                                                                          |
+| `event_kind`      | enum      | Y                            | `claimed`/`outcome`/`recovery`/`replay`；插入后不可变                                                                                                                                                                                                                                                              |
+| `lease_id`        | opaque    | N                            | 授权该动作的 lease（清除后仍保留，供历史重建）                                                                                                                                                                                                                                                                     |
+| `actor`           | string    | Y                            | worker / operator / system 的 `ActorContext.actor_id`                                                                                                                                                                                                                                                              |
+| `result_kind`     | enum      | Y（`outcome`/`recovery` 行） | `http_response` / `transport_failure` / `unknown_result` / `policy_termination`                                                                                                                                                                                                                                    |
+| `http_status`     | int       | 条件必填                     | `http_response` 必填；其余 kind 必须为空                                                                                                                                                                                                                                                                           |
+| `error_code`      | enum/str  | 条件必填                     | `transport_failure` 必填；`http_response` / `unknown_result` 可选；`policy_termination` 必须为空                                                                                                                                                                                                                   |
+| `reason`          | enum/str  | 条件必填                     | `die` / `unknown_result` / `policy_termination` 必填；实际失败=`non_retryable_http_status`/`vendor_unreachable`/`deadline_exceeded`，policy=`attempt_limit`/`deadline_exceeded`/`vendor_unavailable`/`destination_rejected`/`credential_unavailable`/`request_unbuildable`，unknown=`lease_expired_unknown_result` |
+| `outcome_class`   | enum      | Y（`outcome`/`recovery` 行） | `success` / `retryable_failure` / `permanent_failure`                                                                                                                                                                                                                                                              |
+| `error_summary`   | str       | N                            | 去敏简短摘要，不含完整响应体；任意 kind 均可选                                                                                                                                                                                                                                                                     |
+| `replay_reason`   | str       | N                            | `replay` 行必填                                                                                                                                                                                                                                                                                                    |
+| `recorded_at`     | ts        | Y                            | 事件服务端时间；不可变                                                                                                                                                                                                                                                                                             |
 
 `delivery_result` 是 `transition_request` 的逻辑输入判别联合；DeliveryAttempt **不再另存一份嵌套
 struct**，而是在同一原子单元把已验证结果规范化为下表的 `result_kind` / `outcome_class` /
@@ -413,23 +421,23 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 
 **`event_kind` 字段矩阵**
 
-| `event_kind` | 规范化结果字段 | 固定 / 必填语义 |
-|---|---|---|
-| `claimed` | 禁止 | 记录 `lease_id` 与 worker actor；不增加 `attempt_count` |
-| `outcome` | 必填 | 从合法 `succeed` / `retry` / `die` 的 `delivery_result` 分解写入 |
-| `recovery` | 必填 | system actor；固定 `unknown_result + retryable_failure + lease_expired_unknown_result`；`attempt_count+1` |
-| `replay` | 禁止 | operator + `replay_reason` 必填；重置 delivery cycle |
+| `event_kind` | 规范化结果字段 | 固定 / 必填语义                                                                                           |
+| ------------ | -------------- | --------------------------------------------------------------------------------------------------------- |
+| `claimed`    | 禁止           | 记录 `lease_id` 与 worker actor；不增加 `attempt_count`                                                   |
+| `outcome`    | 必填           | 从合法 `succeed` / `retry` / `die` 的 `delivery_result` 分解写入                                          |
+| `recovery`   | 必填           | system actor；固定 `unknown_result + retryable_failure + lease_expired_unknown_result`；`attempt_count+1` |
+| `replay`     | 禁止           | operator + `replay_reason` 必填；重置 delivery cycle                                                      |
 
 被拒操作不得创建上述任一行；其去敏 `rejected_operation` 只进入结构化运行日志。
 
 **`delivery_result` 字段矩阵（按 `result_kind`）**
 
-| `result_kind` | `outcome_class` | `http_status` | `error_code` | `reason` | `attempt_count` | 合法来源 |
-|---|---|---|---|---|---|---|
-| `http_response` | success / retryable / permanent（随 variant） | 必填 | 可选 | `die` 时为 `non_retryable_http_status` 或 `deadline_exceeded` | +1 | `succeed` / `retry` / actual-result `die` |
-| `transport_failure` | retryable / permanent（随 variant） | 空 | 必填 | `die` 时为 `vendor_unreachable` 或 `deadline_exceeded` | +1 | `retry` / actual-result `die` |
-| `unknown_result` | 固定 retryable | 空 | 可选 | 固定 `lease_expired_unknown_result` | +1 | 仅 `recover_expired_leases` |
-| `policy_termination` | 固定 permanent | 空 | 空 | `attempt_limit` / `deadline_exceeded` / `vendor_unavailable` / `destination_rejected` / `credential_unavailable` / `request_unbuildable` | 不变 | 仅确定性 pre-send `die` |
+| `result_kind`        | `outcome_class`                               | `http_status` | `error_code` | `reason`                                                                                                                                 | `attempt_count` | 合法来源                                  |
+| -------------------- | --------------------------------------------- | ------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------- |
+| `http_response`      | success / retryable / permanent（随 variant） | 必填          | 可选         | `die` 时为 `non_retryable_http_status` 或 `deadline_exceeded`                                                                            | +1              | `succeed` / `retry` / actual-result `die` |
+| `transport_failure`  | retryable / permanent（随 variant）           | 空            | 必填         | `die` 时为 `vendor_unreachable` 或 `deadline_exceeded`                                                                                   | +1              | `retry` / actual-result `die`             |
+| `unknown_result`     | 固定 retryable                                | 空            | 可选         | 固定 `lease_expired_unknown_result`                                                                                                      | +1              | 仅 `recover_expired_leases`               |
+| `policy_termination` | 固定 permanent                                | 空            | 空           | `attempt_limit` / `deadline_exceeded` / `vendor_unavailable` / `destination_rejected` / `credential_unavailable` / `request_unbuildable` | 不变            | 仅确定性 pre-send `die`                   |
 
 矛盾组合（如 `policy_termination + http_status`）由 Store 返回 `invalid-delivery-result`，不得写状态或历史行。
 
@@ -478,6 +486,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 > 以下示例使用伪值展示状态、version、cycle count、attempt count 满足不变量。identifier 形状仅为可读性。
 
 **Intake（外部 → `ValidatedIntake`）**
+
 - 外部 envelope：`{"vendor_id": "vendor-A", "payload_base64": "eyJldmVudCI6InJlZ2lzdGVyZWQifQ=="}`；
   ingress 严格解码为原始 `{"event":"registered"}` 字节
 - Header：`Content-Type: application/json`、`Idempotency-Key: key-1`
@@ -488,30 +497,33 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 
 **Notification row after intake**
 
-| 字段 | 值 |
-|---|---|
-| `notification_id` | `N1` |
-| `caller_id` | `caller-1` |
-| `idempotency_key` | `key-1` |
-| `vendor_id` | `vendor-A` |
-| `state` | `pending` |
-| `version` | `1` |
-| `attempt_count` | `0` |
+| 字段                        | 值                     |
+| --------------------------- | ---------------------- |
+| `notification_id`           | `N1`                   |
+| `caller_id`                 | `caller-1`             |
+| `idempotency_key`           | `key-1`                |
+| `vendor_id`                 | `vendor-A`             |
+| `state`                     | `pending`              |
+| `version`                   | `1`                    |
+| `attempt_count`             | `0`                    |
 | `delivery_cycle_started_at` | `2026-07-18T10:00:00Z` |
-| `replay_count` | `0` |
-| `created_at` | `2026-07-18T10:00:00Z` |
+| `replay_count`              | `0`                    |
+| `created_at`                | `2026-07-18T10:00:00Z` |
 
 **After `claim` → `in_flight`**
+
 - `state = in_flight`, `version = 2`, `attempt_count = 0`（claim 不计 HTTP 等价）
 - `lease_id = L1`, `lease_expires_at = 2026-07-18T10:00:30Z`
 - DeliveryAttempt row #1：`event_kind=claimed`, `attempt_seq=1`, `lease_id=L1`, `actor=worker-1`
 
 **After successful `transition_request(succeed)` → `delivered`**
+
 - `state = delivered`, `version = 3`, `attempt_count = 1`
 - `delivered_at = 2026-07-18T10:00:05Z`
 - DeliveryAttempt row #2：`event_kind=outcome`, `attempt_seq=2`, `lease_id=L1`, `actor=worker-1`, `http_status=200`, `outcome_class=success`
 
 **After replay of an attempt-limit `dead` notification**
+
 - 原 cycle：intake 后 `version=1`；25 轮 `claim + retryable outcome` 后，
   `state=pending`、`attempt_count=25`、`version=51`、`attempt_seq=50`。
 - Delivery 再次 claim 以读取最新 cycle 元数据：`state=in_flight`、`version=52`、
@@ -532,6 +544,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 > 实现机制（GRANT 权限、hash-chain、KMS、advisory lock、显式列名 UPDATE）为 Architecture / ADR deferred。
 
 **接收与去重**
+
 - If 重复提交（同 `caller_id` + 同 `Idempotency-Key`）且 `request_fingerprint` 字节相等：返回既有
   `notification_id` + `202`，**零状态变更**（不新增 attempt 行、不增 version、不动 lease）。
 - If 同键但 `request_fingerprint` 不同：`409 IdempotencyConflict`（稳定错误名 `IdempotencyConflict`），
@@ -546,6 +559,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
   新通知，但唯一约束保证绝不产生重复行。
 
 **并发与租约**
+
 - If 双重 claim 同一行：资格谓词包含 `state=pending`、`next_attempt_at<=store_now` 与 scope；恰一个成功。
   败方跳过并继续扫描，最终返回另一条可认领通知或 `empty`；指定同一 id 时返回 `empty`，
   **不**返回 `conflict`、不获得胜方 lease_id。
@@ -564,11 +578,13 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 - If sweeper 与 `delivered` 竞态：OCC 先提交者胜；接收方可能见重复（公开风险）。
 
 **原子性与审计**
+
 - If attempt 追加与状态更新同事务失败：整事务回滚；Store 返回内部重试指示（transition，composition 映射 `503`）或 `stale-version`（并发败方）。绝不"状态已变但缺 attempt 行"或反之。
 - If DeliveryAttempt 行写入失败：intake/transition 回滚——生命周期历史与状态同事务，
   best-effort attempt history 被禁止。被拒操作的结构化安全事件不属于该事务。
 
 **重放**
+
 - If 重放 `dead`：条件更新 `state=dead AND version=expected`；须
   `actor_context.kind=operator` + scope 覆盖
   `vendor_id` + 非空 `justification`（min 20 / max 1 KiB，展示转义）；`attempt_count=0`、
@@ -581,6 +597,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 - If 线路重放同一 transition-request：OCC version 不匹配 → `stale-version`，无变更；无须 nonce。
 
 **外部 envelope 校验与 DoS（ingress composition 责任，非 Store）**
+
 - If body 非合法 JSON：`400 malformed_json`。If 必填字段缺失：`400 missing_field:<name>`。
 - If 外部 envelope 含 `SCHEMA_FIELDS` 外字段（含 `caller_id`、`is_verified`、URL 等）：`400 unknown_field:<name>`。
 - If 规范化 vendor payload 字节 >256 KiB：Store 返回 `payload-too-large`（composition 映射
@@ -592,6 +609,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 - 以上校验由 ingress composition 在构造 `ValidatedIntake` 前完成；任一失败 → Store `accept` 未被调用。"闭合 envelope"= 外部结构校验；**vendor 专用 payload 字节不被 Store 解析或校验**。
 
 **`ValidatedIntake` 与边界**
+
 - If `ValidatedIntake` 内部字段缺失 / 类型错误 / 超限 / 非法 `idempotency_key`：返回
   `invalid-intake` 类拒绝（`invalid-intake` / `payload-too-large` / `invalid-idempotency-key`）。
 - If worker/operator 请求缺失或无法验证其 authenticated server-internal actor context：返回
@@ -604,6 +622,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
   `ValidatedIntake` 之外来源的 vendor_id → 内部不变量违反 `500`+P1 告警（非 4xx）。
 
 **伪造与跨租户**
+
 - If worker 伪造 `lease_id`/`actor`：条件更新含服务端推导的 `lease_holder`，不匹配 → `invalid-lease`，
   状态与 attempt history 不变；发出 `rejected_operation(category=invalid-lease)` 安全事件。
   具体传输机制（mTLS / internal token / in-process context）由 Architecture 决定。
@@ -618,6 +637,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 - If operator 具备 replay capability 但 justification 非法：`invalid-justification`。
 
 **上限边界**
+
 - Store **不评估** `MAX_ATTEMPTS=25` / `MAX_AGE=24h` / deadline 优先级。Delivery 在调用 `transition_request(die)`
   前根据已批准策略完成评估，并通过闭合 `reason` 提供稳定审计分类：
   `attempt_limit` / `deadline_exceeded` / `vendor_unavailable` / `destination_rejected` /
@@ -627,6 +647,7 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 - Store 的 expired-lease recovery 只执行 `in_flight→pending` + `unknown_result` 审计；不直接 `in_flight→dead`。
 
 **时钟与扫描**
+
 - If sweeper 多实例/误配高频：单例锁保证仅一个活跃；每周期至多 `RECOVERY_BATCH_MAX` 行；动作可审计
   （`actor=system`）。时钟健康检测与容许偏差的实现由 Architecture 决定，但 fail-closed
   `clock-unavailable` 行为是 CDD 约束。
@@ -656,19 +677,20 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 > `SCHEMA_FIELDS={vendor_id, payload_base64}` 是外部 intake precondition，由 API schema 固定，不是 Store-owned
 > runtime 配置。已批准的 PostgreSQL 方向不被否认；语言 / 框架 / 驱动版本为 Architecture deferred。
 
-| 配置项 | 类型 | 默认值 | 安全范围 | 越界行为 | runtime reload | owner |
-|---|---|---|---|---|---|---|
-| `PAYLOAD_MAX_BYTES` | int | 256 KiB | >0 | 规范化 vendor payload 字节 >上限 → `payload-too-large` | 否 | Notification Store CDD |
-| `IDEMPOTENCY_KEY_MAX_LEN` | int | 255 | 1..255 | 缺失 / 超长 → `invalid-idempotency-key` | 否 | Notification Store CDD |
-| `IDEMPOTENCY_KEY_CHARSET` | regex | `[A-Za-z0-9._\-]{1,255}` | 固定 | 非法字符 → `invalid-idempotency-key` | 否 | Notification Store CDD |
-| `JUSTIFICATION_MIN_LEN` | int | 20 | 1..1024 | replay 理由太短 → `invalid-justification` | 否 | Notification Store CDD |
-| `JUSTIFICATION_MAX_LEN` | int | 1024 | ≥MIN | replay 理由太长 → `invalid-justification` | 否 | Notification Store CDD |
-| `LEASE_TTL_MAX` | duration | 30s | >0 | `lease_ttl>LEASE_TTL_MAX` → `invalid-lease-ttl` | 否 | Architecture + Delivery CDD |
-| `RECOVERY_BATCH_MAX` | int | 100 | 1..1000 | `batch_limit` 越界 → `invalid-batch-limit` | 否 | Notification Store CDD |
-| `LIST_PAGE_DEFAULT` | int | 100 | 1..`LIST_PAGE_MAX` | 省略 `limit` 时使用；配置越界 → 启动失败 | 否 | Notification Store CDD |
-| `LIST_PAGE_MAX` | int | 500 | 1..1000 | list `limit` 越界 → `invalid-page-limit` | 否 | Notification Store CDD |
+| 配置项                    | 类型     | 默认值                   | 安全范围           | 越界行为                                               | runtime reload | owner                       |
+| ------------------------- | -------- | ------------------------ | ------------------ | ------------------------------------------------------ | -------------- | --------------------------- |
+| `PAYLOAD_MAX_BYTES`       | int      | 256 KiB                  | >0                 | 规范化 vendor payload 字节 >上限 → `payload-too-large` | 否             | Notification Store CDD      |
+| `IDEMPOTENCY_KEY_MAX_LEN` | int      | 255                      | 1..255             | 缺失 / 超长 → `invalid-idempotency-key`                | 否             | Notification Store CDD      |
+| `IDEMPOTENCY_KEY_CHARSET` | regex    | `[A-Za-z0-9._\-]{1,255}` | 固定               | 非法字符 → `invalid-idempotency-key`                   | 否             | Notification Store CDD      |
+| `JUSTIFICATION_MIN_LEN`   | int      | 20                       | 1..1024            | replay 理由太短 → `invalid-justification`              | 否             | Notification Store CDD      |
+| `JUSTIFICATION_MAX_LEN`   | int      | 1024                     | ≥MIN               | replay 理由太长 → `invalid-justification`              | 否             | Notification Store CDD      |
+| `LEASE_TTL_MAX`           | duration | 30s                      | >0                 | `lease_ttl>LEASE_TTL_MAX` → `invalid-lease-ttl`        | 否             | Architecture + Delivery CDD |
+| `RECOVERY_BATCH_MAX`      | int      | 100                      | 1..1000            | `batch_limit` 越界 → `invalid-batch-limit`             | 否             | Notification Store CDD      |
+| `LIST_PAGE_DEFAULT`       | int      | 100                      | 1..`LIST_PAGE_MAX` | 省略 `limit` 时使用；配置越界 → 启动失败               | 否             | Notification Store CDD      |
+| `LIST_PAGE_MAX`           | int      | 500                      | 1..1000            | list `limit` 越界 → `invalid-page-limit`               | 否             | Notification Store CDD      |
 
 **明确不归 Store（避免窃取下游策略）**：
+
 - 出站 `idempotency_header` / `idempotency_body_field` → Vendor Registry / Delivery。
 - 出站 `Content-Type` 与其他静态传输 Header → Vendor Registry / Delivery。
 - `MAX_ATTEMPTS=25` / `MAX_AGE=24h` / full-jitter 退避 / deadline 判定 → Delivery 重试策略。
@@ -682,13 +704,14 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 > 出站 HTTP、供应商凭证、SSRF 算法、worker wake 实现均**不在本模块**（归 Delivery / Vendor Registry）。
 
 **外部 intake 契约（HTTP）**
+
 - `POST` 提交通知（具体路由 / OpenAPI 在 Architecture / 框架确定后生成）。
 - 请求：`Content-Type: application/json` 的闭合 envelope
   （`SCHEMA_FIELDS = {vendor_id, payload_base64}`）；`payload_base64` 必须是规范 base64，严格解码后的原始
   bytes 才作为内部 `ValidatedIntake.payload`
-  + Header `Idempotency-Key`（必填，`[A-Za-z0-9._\-]{1,255}`）。`vendor_id` 由调用方提交，
-  经 Caller Access（key→vendor scope）和
-  Vendor Registry（existence / active）校验后，由 ingress composition 构造内部 `ValidatedIntake`。
+  - Header `Idempotency-Key`（必填，`[A-Za-z0-9._\-]{1,255}`）。`vendor_id` 由调用方提交，
+    经 Caller Access（key→vendor scope）和
+    Vendor Registry（existence / active）校验后，由 ingress composition 构造内部 `ValidatedIntake`。
 - Store 不直接暴露于外部 HTTP；外部错误映射由 composition 负责：
   - Caller Access 认证失败 → `401`；能力不足 → `403`；scope 不匹配或 Vendor Registry 返回任一
     unknown/draft/disabled/out-of-scope 非 active 事实 → 统一 `404 VendorUnavailable`；
@@ -704,10 +727,11 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
   的受控端点配置设置。
 
 **内部状态命令契约（程序化操作，非 HTTP 路由）**
+
 - `accept(ValidatedIntake) → {notification_id} | IntakeRejection[] | CommitFailure`
   （CommitFailure=`commit-rolled-back|commit-outcome-unknown`；均无 id）
 - `claim(filter?, lease_ttl, actor_context) → {notification_id, lease_id, lease_expires_at, version, payload, vendor_id,
-  attempt_count, delivery_cycle_started_at, created_at} | empty | Rejection`
+attempt_count, delivery_cycle_started_at, created_at} | empty | Rejection`
 - `transition_request(request, actor_context) → TransitionResult | Rejection`（NS-BR-01；variant
   字段矩阵见 §States and Transitions）
 - `recover_expired_leases(batch_limit, actor_context) → RecoveredLease[] | empty | Rejection`
@@ -715,9 +739,9 @@ Store 也不保存或决定供应商出站 `Content-Type`；该传输 Header 来
 - `append_attempt(...)` —— **不独立暴露**；仅在 `claim`/`transition_request`/`recover` 的原子单元内调用（NS-BR-02）。
 - `query_outbox(filter?, actor_context)` / `query_notification(id, actor_context)` /
   `list_dead(filter?, limit?, cursor?, actor_context) →
-  {items: DeadNotificationSummary[], next_cursor?}` /
+{items: DeadNotificationSummary[], next_cursor?}` /
   `list_attempt_history(notification_id, limit?, cursor?, actor_context) →
-  {items: AttemptRow[], next_cursor?}`（Operations Control 为主调用方；历史按
+{items: AttemptRow[], next_cursor?}`（Operations Control 为主调用方；历史按
   `(attempt_seq, attempt_id)` 升序）；两类 list 均使用 `LIST_PAGE_DEFAULT/MAX` 与 scope-bound cursor；
   重放只经
   `transition_request(requested_transition=replay, ..., actor_context)`。
@@ -729,12 +753,14 @@ vendor existence / active / endpoint config → Vendor Registry（ingress 组合
 `ValidatedIntake`）；Option A 接缝已由 Caller Access 与 Vendor Registry Approved CDD 双向确认。
 
 **auth / vendor-active 校验归属（Option A binding 接缝）**
+
 - 调用方认证（API Key→`caller_id`）与 key→`vendor_id` 授权范围 → Caller Access。
 - vendor existence / active 确认 → Vendor Registry。
 - Store 只消费 `ValidatedIntake`，不重新校验；该接缝已由 Vendor Registry / Caller Access / Delivery
   Approved CDD 双向确认。
 
 **需要的测试类型（行为级；具体框架 Architecture 定）**
+
 - **契约测试**：接收判定矩阵（新/幂等/409/结构错误/未知字段）；确定回滚与提交结果未知的
   两类失败语义；ActorContext 必填；transition variant/result 字段矩阵；拒绝类别全覆盖
   （含 `invalid-actor-context` / `not-found` / `forbidden-action` /
@@ -879,16 +905,15 @@ CDD 定义；Store 仅暴露 §Interactions 的程序化操作。本 CDD 不设�
 
 **NS-BR 覆盖矩阵**
 
-| 边界 | AC |
-|---|---|
-| **NS-BR-01**（transition 签名 + 拒绝语义） | STATE-01..17, LEASE-02..04, LEASE-06..10, SEC-05..08, NSBR-05c |
-| **NS-BR-02**（attempt 归 Store + 逻辑 `append_attempt` 原子） | ATT-01..07, ATT-11..13, HIST-01..03, ATOM-03, NSBR-05d |
-| **NS-BR-03**（过期恢复计为 attempt） | ATT-06, ATT-10, LEASE-03, LEASE-07, LEASE-09..10 |
-| **NS-BR-04**（`caller_id` 服务端产生的不透明已验证输入；外部自报字段拒绝） | INTAKE-05, INTAKE-05b, SEC-01, SEC-02, STATE-09 |
-| **NS-BR-05**（四逻辑子职责命名 + 边界） | NSBR-05a..d（coverage mapping 项，非独立 AC） |
+| 边界                                                                       | AC                                                             |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| **NS-BR-01**（transition 签名 + 拒绝语义）                                 | STATE-01..17, LEASE-02..04, LEASE-06..10, SEC-05..08, NSBR-05c |
+| **NS-BR-02**（attempt 归 Store + 逻辑 `append_attempt` 原子）              | ATT-01..07, ATT-11..13, HIST-01..03, ATOM-03, NSBR-05d         |
+| **NS-BR-03**（过期恢复计为 attempt）                                       | ATT-06, ATT-10, LEASE-03, LEASE-07, LEASE-09..10               |
+| **NS-BR-04**（`caller_id` 服务端产生的不透明已验证输入；外部自报字段拒绝） | INTAKE-05, INTAKE-05b, SEC-01, SEC-02, STATE-09                |
+| **NS-BR-05**（四逻辑子职责命名 + 边界）                                    | NSBR-05a..d（coverage mapping 项，非独立 AC）                  |
 
 **标记项**：AC-LEASE-05（证明操作**缺席**）以 API Contract 审查为承载证据；AC-SEC-04（无 Vendor Registry 出站）为静态依赖图审查；AC-ATT-10 的 deadline/上限判定在 Delivery，Store 仅响应显式 `die`；AC-STATE-13 覆盖拒绝的 state/version/attempt 不变性与去敏安全事件边界。
-
 
 ## Open Questions / Deferred Implementation Decisions
 
@@ -896,22 +921,23 @@ CDD 定义；Store 仅暴露 §Interactions 的程序化操作。本 CDD 不设�
 > `Calendar Due = N/A — schedule not established`，不得编造日期。已由宪法或 `active_context` 批准的
 > PostgreSQL / API Key / SSRF 立场**不是** Open Question——仅其具体实现 deferred。
 
-| Decision | Owner | Resolution Gate | Calendar Due | Blocking? |
-|---|---|---|---|---|
-| PostgreSQL 物理 schema / DDL / 事务与锁 SQL / 连接池 / migration tooling | Architecture ADR: PostgreSQL outbox + concurrency | before Implementation | N/A — schedule not established | Yes |
-| `request_fingerprint` 规范化算法 | Architecture ADR: idempotency fingerprint | before Implementation | N/A — schedule not established | Yes |
-| 语言 / 框架 / 驱动 / 版本 | `/setup-engine` | before Architecture gate | N/A — schedule not established | Yes |
-| 加密 at rest 选型（column-level + KMS vs TDE）+ 密钥轮换 cadence | Architecture ADR: data protection | before Implementation | N/A — schedule not established | No |
-| sweeper 单例锁实现（advisory lock / leader-election）+ 每周期行数上限 | Architecture + deployment | before Implementation | N/A — schedule not established | No |
-| BL-06 维护型汇总（rollup）物理机制 | Architecture + Performance | v1 trigger | N/A — schedule not established | No |
-| Delivery retry 策略常量（`MAX_ATTEMPTS` / `MAX_AGE` / full-jitter） | Delivery CDD | before Implementation | N/A — schedule not established | Yes |
-| 实际 `lease_ttl` / HTTP hard timeout / safety margin | Delivery CDD + Architecture | before Implementation | N/A — schedule not established | Yes |
-| 出站幂等键映射与静态传输 Header（含 `Content-Type`） | Vendor Registry / Delivery CDD | before Implementation | N/A — schedule not established | No |
-| sweeper cadence / leader election / batch scheduling | deployment / Architecture | before Implementation | N/A — schedule not established | No |
-| Store 权威时钟来源、clock-health guard 与允许偏差 | Architecture: storage / deployment | before Implementation | N/A — schedule not established | Yes |
-| `LISTEN/NOTIFY` worker wake · 多并发 worker 副本 · retention / 归档 · per-vendor SLO 看板 · vendor paused 原语 · 优先级 claim ordering | 各相关模块 CDD / v1+ | metric-triggered | N/A — schedule not established | No |
+| Decision                                                                                                                               | Owner                                             | Resolution Gate          | Calendar Due                   | Blocking? |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------ | ------------------------------ | --------- |
+| PostgreSQL 物理 schema / DDL / 事务与锁 SQL / 连接池 / migration tooling                                                               | Architecture ADR: PostgreSQL outbox + concurrency | before Implementation    | N/A — schedule not established | Yes       |
+| `request_fingerprint` 规范化算法                                                                                                       | Architecture ADR: idempotency fingerprint         | before Implementation    | N/A — schedule not established | Yes       |
+| 语言 / 框架 / 驱动 / 版本                                                                                                              | `/setup-engine`                                   | before Architecture gate | N/A — schedule not established | Yes       |
+| 加密 at rest 选型（column-level + KMS vs TDE）+ 密钥轮换 cadence                                                                       | Architecture ADR: data protection                 | before Implementation    | N/A — schedule not established | No        |
+| sweeper 单例锁实现（advisory lock / leader-election）+ 每周期行数上限                                                                  | Architecture + deployment                         | before Implementation    | N/A — schedule not established | No        |
+| BL-06 维护型汇总（rollup）物理机制                                                                                                     | Architecture + Performance                        | v1 trigger               | N/A — schedule not established | No        |
+| Delivery retry 策略常量（`MAX_ATTEMPTS` / `MAX_AGE` / full-jitter）                                                                    | Delivery CDD                                      | before Implementation    | N/A — schedule not established | Yes       |
+| 实际 `lease_ttl` / HTTP hard timeout / safety margin                                                                                   | Delivery CDD + Architecture                       | before Implementation    | N/A — schedule not established | Yes       |
+| 出站幂等键映射与静态传输 Header（含 `Content-Type`）                                                                                   | Vendor Registry / Delivery CDD                    | before Implementation    | N/A — schedule not established | No        |
+| sweeper cadence / leader election / batch scheduling                                                                                   | deployment / Architecture                         | before Implementation    | N/A — schedule not established | No        |
+| Store 权威时钟来源、clock-health guard 与允许偏差                                                                                      | Architecture: storage / deployment                | before Implementation    | N/A — schedule not established | Yes       |
+| `LISTEN/NOTIFY` worker wake · 多并发 worker 副本 · retention / 归档 · per-vendor SLO 看板 · vendor paused 原语 · 优先级 claim ordering | 各相关模块 CDD / v1+                              | metric-triggered         | N/A — schedule not established | No        |
 
 **已解决（从 Open Questions 移除）**：
+
 - `notification_id` 形状：已在 Data Model 明确为 opaque identifier，具体形状由 Storage ADR 决定。
 - hash-chain、GRANT INSERT、显式列名 UPDATE：属于实现建议 / 代码审查检查点，不是未决设计决策。
 
@@ -921,12 +947,12 @@ CDD 定义；Store 仅暴露 §Interactions 的程序化操作。本 CDD 不设�
 > 提取的**局部可追踪义务**（per 计划 0.2：不重写历史——索引中"携入笔记（8）"及六个汇总 bullet 原样保留；
 > 全局统一编号须在找到原始 TD 证据后另作文档修正，不属于本 CDD 作者流程）。
 
-| ID | 义务 | 正文落点 | AC |
-|---|---|---|---|
-| **NS-BR-01** | transition-request 操作签名 + Store 拒绝语义 | Detailed Design → States and Transitions | STATE-01..17（含 04a/04b）, LEASE-02..04, LEASE-06..10, SEC-05..08, ATT-11, NSBR-05c |
-| **NS-BR-02** | attempt history 归 Store + 逻辑 `append_attempt` 原子 | Core Spec D + Data Model (DeliveryAttempt) | ATT-01..13, HIST-01..03, ATOM-03, NSBR-05d |
-| **NS-BR-03** | stale in-flight / expired-lease 状态恢复 | Core Spec E + States (recovery) + Edge Cases | ATT-06, ATT-10, LEASE-03, LEASE-07, LEASE-09..10 |
-| **NS-BR-04** | `caller_id` 服务端产生的不透明已验证输入；外部自报字段拒绝 | Interactions (`ValidatedIntake` seam) + Integration | INTAKE-05, INTAKE-05b, SEC-01..04, STATE-09 |
-| **NS-BR-05** | 四逻辑子职责命名 + 边界 | Detailed Design → Logical Responsibilities | NSBR-05a..d（coverage mapping 项，非独立 AC） |
+| ID           | 义务                                                       | 正文落点                                            | AC                                                                                   |
+| ------------ | ---------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| **NS-BR-01** | transition-request 操作签名 + Store 拒绝语义               | Detailed Design → States and Transitions            | STATE-01..17（含 04a/04b）, LEASE-02..04, LEASE-06..10, SEC-05..08, ATT-11, NSBR-05c |
+| **NS-BR-02** | attempt history 归 Store + 逻辑 `append_attempt` 原子      | Core Spec D + Data Model (DeliveryAttempt)          | ATT-01..13, HIST-01..03, ATOM-03, NSBR-05d                                           |
+| **NS-BR-03** | stale in-flight / expired-lease 状态恢复                   | Core Spec E + States (recovery) + Edge Cases        | ATT-06, ATT-10, LEASE-03, LEASE-07, LEASE-09..10                                     |
+| **NS-BR-04** | `caller_id` 服务端产生的不透明已验证输入；外部自报字段拒绝 | Interactions (`ValidatedIntake` seam) + Integration | INTAKE-05, INTAKE-05b, SEC-01..04, STATE-09                                          |
+| **NS-BR-05** | 四逻辑子职责命名 + 边界                                    | Detailed Design → Logical Responsibilities          | NSBR-05a..d（coverage mapping 项，非独立 AC）                                        |
 
 五项义务均有正文落点 + 可追踪 AC（见 §Acceptance Criteria 的 NS-BR 覆盖矩阵）。

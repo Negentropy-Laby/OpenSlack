@@ -34,4 +34,3 @@ guess success, create a new key automatically or blindly replay.
 
 The API and runbook are the MVP interaction contract. A future CLI or admin UI must call the same OpenAPI and Store
 contracts; it cannot add privileged bypass operations.
-

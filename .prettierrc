@@ -6,6 +6,10 @@
   "tabWidth": 2,
   "overrides": [
     {
+      "files": ["services/notification-delivery/**/docker-compose*.yml"],
+      "options": { "singleQuote": false }
+    },
+    {
       "files": [
         ".openslack/agents/registry/cleanup_qualification_pr418.yaml",
         "services/cleanup-broker/internal/permit/testdata/batch2-single-pr-20261018/registry.yaml",

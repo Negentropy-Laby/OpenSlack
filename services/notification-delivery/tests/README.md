@@ -20,11 +20,11 @@ dependency is resolved.
 
 ## Tree
 
-| Path | Purpose | Status |
-|---|---|---|
-| `unit/` | Reserved for cross-package unit-test harness / shared fakes. | skeleton (`.gitkeep`); Go unit tests live next to source. |
-| `contracts/` | CDD AC evidence, OpenAPI, registries, links, manifest and Prometheus artifact checks. | implemented |
-| `integration/` | DB-backed + HTTP-server integration tests (real PostgreSQL, chi router, safe transport). | implemented |
+| Path           | Purpose                                                                                  | Status                                                    |
+| -------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `unit/`        | Reserved for cross-package unit-test harness / shared fakes.                             | skeleton (`.gitkeep`); Go unit tests live next to source. |
+| `contracts/`   | CDD AC evidence, OpenAPI, registries, links, manifest and Prometheus artifact checks.    | implemented                                               |
+| `integration/` | DB-backed + HTTP-server integration tests (real PostgreSQL, chi router, safe transport). | implemented                                               |
 
 ## Running
 
