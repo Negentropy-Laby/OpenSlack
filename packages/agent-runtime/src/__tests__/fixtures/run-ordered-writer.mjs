@@ -7,7 +7,7 @@ import { createRunStore } from '../../../dist/run-store.js';
 import { appendTranscriptEvent } from '../../../dist/transcript.js';
 import { waitForRunObservation } from '../../../dist/run-wait.js';
 import { isRunPreAcquisitionContention } from '../../../dist/run-ownership.js';
-const [root, runId, operation, marker, release] = process.argv.slice(2);
+const [root, runId, operation, marker, release, peerReady, peerSend] = process.argv.slice(2);
 const nativeOpen = fs.openSync;
 fs.openSync = (path, flags, ...args) => {
   const target = String(path).endsWith('run.transaction.lock') && flags === 'wx';
@@ -15,6 +15,7 @@ fs.openSync = (path, flags, ...args) => {
   const fd = nativeOpen(path, flags, ...args);
   if (target && release) {
     fs.writeFileSync(`${marker}.acquired`, 'acquired');
+    if (peerSend) fs.writeFileSync(peerSend, 'send while writer owns the lock');
     const deadline = performance.now() + 15_000;
     while (!fs.existsSync(release)) {
       if (performance.now() >= deadline)
@@ -26,6 +27,15 @@ fs.openSync = (path, flags, ...args) => {
 };
 syncBuiltinESMExports();
 try {
+  if (peerReady) {
+    process.send('writer-ready');
+    const deadline = performance.now() + 15_000;
+    while (!fs.existsSync(peerReady)) {
+      if (fs.existsSync(release) || performance.now() >= deadline)
+        throw new Error('Peer did not reach its send gate');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
   // Match the async host's pre-acquisition wait. Only an unopened lock can
   // retry; no touched transaction, callback or uncertain result is replayed.
   await waitForRunObservation(() => {

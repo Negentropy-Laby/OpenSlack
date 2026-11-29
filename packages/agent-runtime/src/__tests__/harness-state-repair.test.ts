@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import {
   existsSync,
   mkdtempSync,
@@ -37,6 +38,7 @@ import {
 import { createRunRecorder, type ToolEvidenceReservation } from '../recorder.js';
 import { buildPermissionProfile } from '../permissions.js';
 import { readHarnessStopIntent } from '../harness-stop.js';
+import { isRunPreAcquisitionContention } from '../run-ownership.js';
 import { visitStrictTranscript } from '../transcript.js';
 import { reconcileHarnessTask } from '../harness-reconciliation.js';
 import { HarnessAdmissionStore } from '../harness-admission.js';
@@ -613,42 +615,88 @@ describe('governed admission and shared canonical state repair', () => {
 
   it('revalidates accepted file bytes after the final completion CAS obtains its genuine process lock', async () => {
     const { host, root, options, store } = fixture();
-    const path = join(root, 'fixture.txt'),
-      control = join(root, 'acceptance-control');
-    mkdirSync(control);
+    const path = join(root, 'fixture.txt');
+    const release = join(root, 'release-writer');
     writeFileSync(path, 'before');
+
+    const module = new URL('../../dist/run-store.js', import.meta.url).href;
+    const script = `
+      import { createRunStore } from ${JSON.stringify(module)};
+      import { existsSync, writeFileSync, writeSync } from 'node:fs';
+      import { text } from 'node:stream/consumers';
+      const [root, target, release] = process.argv.slice(1);
+      writeSync(1, 'ready\\n');
+      const runId = await text(process.stdin);
+      if (runId) {
+        createRunStore(root, { sweepOrphans: false }).withRunTransaction(runId, state => {
+          writeSync(1, 'locked\\n');
+          const until = performance.now() + 5_000;
+          while (!existsSync(release)) {
+            if (performance.now() >= until) throw new Error('Writer was not released');
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+          }
+          writeFileSync(target, 'drift');
+          return { patch: { toolCalls: state.toolCalls + 1 } };
+        });
+      }`;
+    const child = spawn(
+      process.execPath,
+      ['--input-type=module', '-e', script, root, path, release],
+      {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    let stderr = '';
+    child.stderr.on('data', (bytes) => {
+      stderr += bytes;
+    });
+    const closed = new Promise<void>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code) =>
+        code === 0 ? resolve() : reject(new Error(`Writer exited ${code}: ${stderr}`)),
+      );
+    });
+    const failure = Promise.withResolvers<never>();
+    const deadline = setTimeout(
+      () => failure.reject(new Error('Writer or terminal signal missing')),
+      5_000,
+    );
+    child.stdin.once('error', failure.reject);
+    const expectWriterSignal = async (signal: string) => {
+      const line = await Promise.race([
+        lines.next(),
+        failure.promise,
+        closed.then(() => {
+          throw new Error(`Writer closed before ${signal}`);
+        }),
+      ]);
+      expect(line).toMatchObject({ value: signal, done: false });
+    };
+
+    const terminal = Promise.withResolvers<string>();
+    let targetRun: string | undefined;
     let accepted = false,
       finalCas = false,
-      gated = false;
-    let closed: Promise<void> = Promise.resolve();
-    const prepared = Promise.withResolvers<void>();
+      requested = false,
+      contended = false,
+      driftRejected = false;
+    const readTask = vi.mocked(options.readTask).getMockImplementation()!;
     vi.mocked(options.authorize).mockImplementation(async (_task, phase) => {
       if (phase === 'accept' && accepted) finalCas = true;
     });
+    vi.mocked(options.readTask).mockImplementation(async (taskId) => {
+      const task = await readTask(taskId);
+      // The final rebind has read its snapshot. Hold the independent lock across the ensuing CAS.
+      if (finalCas && !requested) {
+        requested = true;
+        child.stdin.end(targetRun);
+        await expectWriterSignal('locked');
+      }
+      return task;
+    });
     vi.mocked(options.prepare).mockImplementation(async (_task, runId) => {
-      const module = new URL('../../dist/run-store.js', import.meta.url).href;
-      const script = `import{createRunStore}from${JSON.stringify(module)};import{existsSync,writeFileSync,writeSync}from'node:fs';import{join}from'node:path';
-        const[root,id,control,target]=process.argv.slice(1);writeSync(1,'ready\\n');while(!existsSync(join(control,'start')))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
-        createRunStore(root,{sweepOrphans:false}).withRunTransaction(id,s=>{writeFileSync(join(control,'locked'),'1');while(!existsSync(join(control,'release')))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);writeFileSync(target,'drift');return{patch:{toolCalls:s.toolCalls+1}};});`;
-      const child = spawn(
-        process.execPath,
-        ['--input-type=module', '-e', script, root, runId, control, path],
-        { stdio: ['ignore', 'pipe', 'pipe'] },
-      );
-      let error = '';
-      child.stderr.on('data', (bytes) => {
-        error += bytes;
-      });
-      closed = new Promise<void>((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', (code) => (code === 0 ? resolve() : reject(new Error(error))));
-      });
-      await new Promise<void>((resolve, reject) => {
-        child.stdout.once('data', () => resolve());
-        child.once('error', reject);
-      });
-      prepared.resolve();
+      targetRun = runId;
       return {
         execute: async () => {
           writeFileSync(path, 'after');
@@ -659,34 +707,53 @@ describe('governed admission and shared canonical state repair', () => {
           return { outcome: 'verified', summary: 'fixture', evidenceRefs: [] };
         },
         revalidateAccepted: () => {
-          if (readFileSync(path, 'utf8') !== 'after') throw new Error('Accepted bytes changed');
+          if (readFileSync(path, 'utf8') !== 'after') {
+            driftRejected = true;
+            throw new Error('Accepted bytes changed');
+          }
         },
       };
     });
     const transaction = store.withRunTransaction;
     vi.spyOn(store, 'withRunTransaction').mockImplementation((runId, update) => {
-      if (finalCas && !gated) {
-        gated = true;
-        writeFileSync(join(control, 'start'), '1');
-        const until = Date.now() + 1000;
-        while (!existsSync(join(control, 'locked'))) {
-          if (Date.now() >= until) throw new Error('Fixture process did not acquire its lock');
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      try {
+        const state = transaction(runId, update);
+        if (
+          state.status === 'completed' ||
+          state.status === 'failed' ||
+          state.status === 'cancelled'
+        )
+          terminal.resolve(state.runId);
+        return state;
+      } catch (error) {
+        if (
+          requested &&
+          runId === targetRun &&
+          !contended &&
+          isRunPreAcquisitionContention(error)
+        ) {
+          contended = true;
+          writeFileSync(release, 'release after real contention');
         }
-        writeFileSync(join(control, 'release'), '1');
+        throw error;
       }
-      return transaction(runId, update);
     });
+
     try {
+      await expectWriterSignal('ready');
       const { runId } = await host.dispatch('TASK-FIXTURE', 'completion-drift');
-      await prepared.promise;
-      await vi.waitFor(() => expect(['completed', 'failed']).toContain(host.read(runId)?.status));
-      expect(host.read(runId)?.status).toBe('failed');
-      expect(host.read(runId)?.harnessExecution?.acceptance).not.toBe('verified');
+      await expect(Promise.race([terminal.promise, failure.promise])).resolves.toBe(runId);
+      expect(contended).toBe(true);
+      expect(driftRejected).toBe(true);
+      await closed;
+      const state = host.read(runId);
+      expect(state?.status).toBe('failed');
+      expect(state?.harnessExecution?.acceptance).not.toBe('verified');
       expect(readFileSync(path, 'utf8')).toBe('drift');
     } finally {
-      writeFileSync(join(control, 'start'), '1');
-      writeFileSync(join(control, 'release'), '1');
+      clearTimeout(deadline);
+      if (!child.stdin.writableEnded) child.stdin.end();
+      writeFileSync(release, 'cleanup');
       await closed;
     }
   });

@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { types as nodeTypes } from 'node:util';
 import { channel } from 'node:diagnostics_channel';
 import { ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import {
@@ -15,6 +16,7 @@ import {
 import { buildBridgeEnvelope } from '../bridge-contract.js';
 import { createRunStore, generateRunId } from '../run-store.js';
 import { createRunRecorder } from '../recorder.js';
+import { isRunPreAcquisitionContention } from '../run-ownership.js';
 import { ToolGuard } from '../adapter.js';
 import { RepositoryToolExecutor } from '../tool-executor.js';
 import { buildPermissionProfile } from '../permissions.js';
@@ -466,7 +468,6 @@ describe('real worker recorder contention', () => {
   let fixture: ReturnType<typeof setup> | undefined;
   let outcome: Promise<{ value: unknown } | { error: unknown }> | undefined;
   let exited: Promise<{ output: string; stderr: string }> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let phases: Record<string, number>,
     began: number,
     firstError: unknown,
@@ -518,7 +519,6 @@ describe('real worker recorder contention', () => {
     fixture = undefined;
     outcome = undefined;
     exited = undefined;
-    timer = undefined;
     firstError = undefined;
     firstErrorRecorded = false;
     unsubscribe = undefined;
@@ -546,7 +546,6 @@ describe('real worker recorder contention', () => {
   afterEach(async (context) => {
     const deadline = performance.now() + 5_000,
       cleanupErrors: unknown[] = [];
-    clearTimeout(timer);
     // All gates precede every join; a signal or producer result is never a close receipt.
     for (const path of [send, release])
       if (path) {
@@ -607,7 +606,7 @@ describe('real worker recorder contention', () => {
   it('38-06: yields for a real worker writer while persisting a peer frame exactly once', async () => {
     const { root, adapter, context } = fixture!;
     const script = fileURLToPath(new URL('./fixtures/run-ordered-writer.mjs', import.meta.url));
-    const writerArgs = [script, root, context.runId, 'append', marker, release];
+    const writerArgs = [script, root, context.runId, 'append', marker, release, ready, send];
     const diagnostic = channel('child_process');
     const pending = new Map<ChildProcess, () => void>();
     const capture = (value: unknown) => {
@@ -651,22 +650,11 @@ describe('real worker recorder contention', () => {
       for (const [child, spawned] of pending) child.removeListener('spawn', spawned);
     };
     try {
-      mark('adapter_start');
-      outcome = adapter.execute(context).then(
-        (value) => {
-          mark('outcome');
-          return { value };
-        },
-        (error) => {
-          mark('outcome');
-          recordFirstError(error);
-          return { error };
-        },
-      );
-      await vi.waitFor(() => expect(existsSync(ready)).toBe(true));
-      mark('peer_ready');
       mark('writer_start');
-      const child = spawn(process.execPath, writerArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, writerArgs, {
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      });
+      const writerReady = once(child, 'message');
       let output = '',
         stderr = '';
       child.stdout!.on('data', (bytes) => {
@@ -681,22 +669,60 @@ describe('real worker recorder contention', () => {
           code === 0 ? resolve({ output, stderr }) : reject(new Error('H38_06_WRITER_EXIT_FAILED')),
         );
       });
-      void exited.catch(() => undefined);
-      await vi.waitFor(() => expect(existsSync(marker + '.acquired')).toBe(true));
-      mark('writer_acquired');
-      writeFileSync(send, 'allow peer frame while writer owns lock');
-      mark('peer_send');
-      timer = setTimeout(() => {
-        writeFileSync(release, 'release writer');
-        mark('writer_released');
-      }, 50);
+      const [message] = await bounded(
+        Promise.race([
+          writerReady,
+          exited.then(() => {
+            throw new Error('Writer closed before readiness');
+          }),
+        ]),
+        began + 5_000,
+      );
+      expect(message).toBe('writer-ready');
+      mark('writer_ready');
+
+      // Keep the independent lock held until the real write of this peer frame contends.
+      const progress = context.recorder.progress.bind(context.recorder);
+      let contended = false;
+      vi.spyOn(context.recorder, 'progress').mockImplementation((runId, data) => {
+        try {
+          return progress(runId, data);
+        } catch (error) {
+          if (
+            !contended &&
+            runId === context.runId &&
+            data.step === 'peer-during-worker-report' &&
+            isRunPreAcquisitionContention(error)
+          ) {
+            contended = true;
+            mark('peer_write_contended');
+            writeFileSync(release, 'release writer');
+          }
+          throw error;
+        }
+      });
+      mark('adapter_start');
+      outcome = adapter.execute(context).then(
+        (value) => {
+          mark('outcome');
+          return { value };
+        },
+        (error) => {
+          mark('outcome');
+          recordFirstError(error);
+          return { error };
+        },
+      );
       const result = await outcome;
       const comparable = 'error' in result ? { error: failureFacts(result.error) } : result;
       expect(
         comparable,
         JSON.stringify({ phase: 'peer_result', ...failureFacts(firstError), phases }),
       ).toMatchObject({ value: { data: { ok: true } } });
-      await expect(exited).resolves.toMatchObject({ stderr: '' });
+      expect(contended).toBe(true);
+      const writer = await exited;
+      expect(writer.stderr).toBe('');
+      expect(JSON.parse(writer.output)).toEqual({ operation: 'append', outcome: 'committed' });
       await bounded(Promise.all([...children.values()].map((value) => value.ended)), began + 5_000);
       expect([...children.values()].map((value) => value.kind).sort()).toEqual(['peer', 'writer']);
       expect(
