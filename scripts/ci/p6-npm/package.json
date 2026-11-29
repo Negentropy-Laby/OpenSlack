@@ -1,0 +1,8 @@
+{
+  "name": "openslack-p6-npm",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "npm": "11.15.0"
+  }
+}

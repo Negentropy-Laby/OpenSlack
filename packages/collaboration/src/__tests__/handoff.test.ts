@@ -1,5 +1,6 @@
+import { check } from 'prettier';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -27,7 +28,7 @@ describe('handoff', () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('creates a handoff', () => {
+  it('creates a handoff', async () => {
     const h = createHandoff({
       from: 'claude',
       to: 'codex',
@@ -36,6 +37,8 @@ describe('handoff', () => {
       nextSteps: ['Write tests', 'Update docs'],
     });
 
+    const generated = join(tmpDir, '.openslack', 'collaboration', 'handoffs', h.id + '.yaml');
+    expect(await check(readFileSync(generated, 'utf8'), { filepath: generated })).toBe(true);
     expect(h.schema).toBe('openslack.handoff.v1');
     expect(h.id.startsWith('HANDOFF-')).toBe(true);
     expect(h.status).toBe('open');

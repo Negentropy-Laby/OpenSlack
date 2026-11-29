@@ -58,7 +58,7 @@
     },
     "thirdPartyNotices": {
       "path": "services/organization-graph/THIRD_PARTY_NOTICES.md",
-      "sha256": "192536469dc7a4093dc5e2a88ad1711c41c74f76fc08d9003ece6ee3ca97cbf4",
+      "sha256": "2ebd9381e8fe6aecf99d6230ab0a39abadf2ec134f5b15bd956c73fffebad027",
       "productionModuleCount": 12
     },
     "repositorySbomInput": {

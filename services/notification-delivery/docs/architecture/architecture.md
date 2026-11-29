@@ -48,15 +48,15 @@ day-1 requirement. Logical modules are not separately deployable services.
 
 ## Component Ownership
 
-| Component | Owns | Exposes | Consumes |
-|---|---|---|---|
-| Caller Access | principals, key digests, capabilities, vendor scope, rate counters | authenticate/authorize/context attenuation | key repository, clock |
-| Vendor Registry | vendor lifecycle, endpoint versions, receipts, admin audit | active check, latest/specific snapshot, admin/read operations | PostgreSQL |
-| Notification Store | notification, lease, attempt history, replay, query projections | accept/claim/transition/recover/query | PostgreSQL |
-| Delivery | retry/dead decision, safe request construction and one HTTP attempt | worker lifecycle only | Store, Registry, secret resolver, safe transport |
-| Operations Control | query/preview/execute composition | operator HTTP behavior | Caller Access, Store |
-| Reliability Observability | three gauges and alert semantics | `/metrics` projection | Store global query |
-| App lifecycle | dependency construction, startup/readiness/shutdown | process lifecycle | all ports |
+| Component                 | Owns                                                                | Exposes                                                       | Consumes                                         |
+| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------ |
+| Caller Access             | principals, key digests, capabilities, vendor scope, rate counters  | authenticate/authorize/context attenuation                    | key repository, clock                            |
+| Vendor Registry           | vendor lifecycle, endpoint versions, receipts, admin audit          | active check, latest/specific snapshot, admin/read operations | PostgreSQL                                       |
+| Notification Store        | notification, lease, attempt history, replay, query projections     | accept/claim/transition/recover/query                         | PostgreSQL                                       |
+| Delivery                  | retry/dead decision, safe request construction and one HTTP attempt | worker lifecycle only                                         | Store, Registry, secret resolver, safe transport |
+| Operations Control        | query/preview/execute composition                                   | operator HTTP behavior                                        | Caller Access, Store                             |
+| Reliability Observability | three gauges and alert semantics                                    | `/metrics` projection                                         | Store global query                               |
+| App lifecycle             | dependency construction, startup/readiness/shutdown                 | process lifecycle                                             | all ports                                        |
 
 No component except its owner may write an owned table. Cross-module calls use typed interfaces in the same process.
 
@@ -194,16 +194,16 @@ read notification, vendor or credential state.
 
 ## Failure Model
 
-| Failure | Behavior |
-|---|---|
-| PostgreSQL unavailable | readiness false; intake 503; workers stop claiming; no fallback writes |
-| commit rolled back | explicit retryable rejection with proven no state |
-| commit outcome unknown | client/worker converges by idempotent re-query/retry rules |
-| process crash after send | lease recovery records unknown result; at-least-once retry may duplicate |
-| vendor transient failure | counted retry with bounded full-jitter |
-| vendor permanent/policy failure | counted actual-result or non-counted pre-send `dead` |
-| DNS/private/redirect violation | fail closed without second request |
-| credential unavailable | no network; stable policy termination |
+| Failure                         | Behavior                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------ |
+| PostgreSQL unavailable          | readiness false; intake 503; workers stop claiming; no fallback writes   |
+| commit rolled back              | explicit retryable rejection with proven no state                        |
+| commit outcome unknown          | client/worker converges by idempotent re-query/retry rules               |
+| process crash after send        | lease recovery records unknown result; at-least-once retry may duplicate |
+| vendor transient failure        | counted retry with bounded full-jitter                                   |
+| vendor permanent/policy failure | counted actual-result or non-counted pre-send `dead`                     |
+| DNS/private/redirect violation  | fail closed without second request                                       |
+| credential unavailable          | no network; stable policy termination                                    |
 
 ## Evolution Boundaries
 

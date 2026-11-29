@@ -316,7 +316,9 @@ describe('status command', () => {
     expect(inlineCodeCell('test:packages/runtime/src/__tests__')).toBe(
       '`test:packages/runtime/src/__tests__`',
     );
-    expect(renderMarkdownTable(['Field'], [['Value']])).toBe('| Field |\n| ----- |\n| Value |');
+    expect(renderMarkdownTable(['Field'], [['Value']])).toBe(
+      '<!-- prettier-ignore -->\n| Field |\n| ----- |\n| Value |',
+    );
   });
 
   it('shows All clear when no attention items', async () => {

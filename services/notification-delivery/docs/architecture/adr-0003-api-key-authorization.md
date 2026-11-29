@@ -68,12 +68,12 @@ Pepper lifecycle (amendment 2026-07-20):
 
 ## Alternatives
 
-| Alternative | Decision |
-|---|---|
-| JWT/OIDC | Deferred until a real organization IdP/issuer/audience contract exists |
-| mTLS identity | Deferred until a service-mesh/PKI operating model exists |
-| plaintext or reversible key storage | Rejected |
-| one super-admin/service context | Rejected; violates attenuation and hides boundary errors |
+| Alternative                         | Decision                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| JWT/OIDC                            | Deferred until a real organization IdP/issuer/audience contract exists |
+| mTLS identity                       | Deferred until a service-mesh/PKI operating model exists               |
+| plaintext or reversible key storage | Rejected                                                               |
+| one super-admin/service context     | Rejected; violates attenuation and hides boundary errors               |
 
 ## Consequences
 

@@ -1,0 +1,2 @@
+# Frozen notification acceptance evidence; exact bytes are verified in CI.
+services/notification-delivery/docs/testing/acceptance-report.json

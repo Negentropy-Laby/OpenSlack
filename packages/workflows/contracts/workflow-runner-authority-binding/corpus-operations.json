@@ -14,9 +14,7 @@
       },
       "/target/a": 3
     },
-    "remove": [
-      "/target/z"
-    ],
+    "remove": ["/target/z"],
     "expected": {
       "target": {
         "a": 3

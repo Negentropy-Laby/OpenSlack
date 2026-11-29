@@ -349,6 +349,7 @@ openslack setup
 If you prefer to run checks individually instead of `openslack setup`:
 
 ```bash
+bun run format:check
 bun run typecheck              # Build all packages + type-check
 openslack workspace validate
 openslack self eval --suite golden    # 7/7 must pass

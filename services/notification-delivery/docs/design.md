@@ -39,14 +39,14 @@
 
 六个 CDD 模块是同一 Go 服务内的逻辑边界，不是六个微服务：
 
-| 模块 | 权威职责 | 明确不拥有 |
-|---|---|---|
-| Caller Access | 外部 API Key、principal、scope/capability | notification/vendor 状态 |
-| Vendor Registry | vendor、endpoint version、credential reference | DNS/HTTP/retry |
-| Notification Store | notification、lease、attempt、replay、OCC | vendor 和 retry policy |
-| Delivery | HTTP attempt、SSRF runtime、retry/dead policy | 持久状态和配置 |
-| Operations Control | 查询与受守护重放组合 | 第二份状态/队列 |
-| Reliability Observability | 三项全局可靠性投影 | 自动修复 |
+| 模块                      | 权威职责                                       | 明确不拥有               |
+| ------------------------- | ---------------------------------------------- | ------------------------ |
+| Caller Access             | 外部 API Key、principal、scope/capability      | notification/vendor 状态 |
+| Vendor Registry           | vendor、endpoint version、credential reference | DNS/HTTP/retry           |
+| Notification Store        | notification、lease、attempt、replay、OCC      | vendor 和 retry policy   |
+| Delivery                  | HTTP attempt、SSRF runtime、retry/dead policy  | 持久状态和配置           |
+| Operations Control        | 查询与受守护重放组合                           | 第二份状态/队列          |
+| Reliability Observability | 三项全局可靠性投影                             | 自动修复                 |
 
 PostgreSQL 是唯一持久状态源。API、worker、recovery 与 metrics 运行在一个部署单元中，通过内部
 typed context 和 Store/Registry 接口协作。
@@ -143,12 +143,12 @@ text exposition 与 pull scrape，能够用同一套配置在 Compose 中复现�
 
 演进由证据触发，不承诺固定顺序：
 
-| 观测信号 | 候选演进 |
-|---|---|
+| 观测信号                  | 候选演进                             |
+| ------------------------- | ------------------------------------ |
 | 最老 pending 年龄持续升高 | 增 worker、LISTEN/NOTIFY、调度公平性 |
-| 单 vendor 占用 worker | per-vendor concurrency/限流 |
-| 表增长影响查询/维护 | retention、分区、归档 |
-| API Key 管理成为风险 | OIDC/JWT 或 mTLS |
-| 单库/单区域成为已测瓶颈 | 分片；多区域须修改宪法与一致性模型 |
+| 单 vendor 占用 worker     | per-vendor concurrency/限流          |
+| 表增长影响查询/维护       | retention、分区、归档                |
+| API Key 管理成为风险      | OIDC/JWT 或 mTLS                     |
+| 单库/单区域成为已测瓶颈   | 分片；多区域须修改宪法与一致性模型   |
 
 没有基准测量前不承诺吞吐/延迟 SLA；测试策略先定义测量方法，实施阶段产生第一份基线。

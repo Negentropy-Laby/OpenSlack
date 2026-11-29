@@ -222,7 +222,7 @@
     },
     "workflowPackageSurface": {
       "path": "packages/workflows/package.json",
-      "sha256": "26bd49eb73586ddce636f900b0c5cc63a317bad3ea9226f447fc638126d4cc0d"
+      "sha256": "442f04ee3da9ad85a38b283641d68569d452fd919431be0a469a8075b89d074d"
     },
     "workflowRunStoreSource": {
       "path": "packages/workflows/src/run-store.ts",
@@ -254,7 +254,7 @@
     },
     "workflowRunRoutingSource": {
       "path": "packages/workflows/src/workflow-run-routing.ts",
-      "sha256": "51f8a14a901b2eb16f5edfceca57a048d2c3fd9fe751450def275f7ffd9fca2b"
+      "sha256": "a1018fa82014de1e23c90096d803057960f0b2cb60826e0590fb5c0baeae510f"
     },
     "workflowRunRoutingConfigSource": {
       "path": "packages/workflows/src/workflow-run-routing-config.ts",
@@ -294,7 +294,7 @@
     },
     "workflowTUICompositionSource": {
       "path": "apps/cli/src/commands/tui.ts",
-      "sha256": "d5eea89a4fe1504bb1b9ecb5232a13c0a4a13dffde56128a50edcbafbdb9bf02"
+      "sha256": "d10c8c5442ed3509eb380558de6f8484f5251f9d01f359ac54184ea2edbe32c2"
     },
     "workflowTUIRunsViewSource": {
       "path": "packages/tui/src/views/WorkflowRunsView.tsx",
@@ -430,7 +430,7 @@
     },
     "budgetCompatibilityGenerator": {
       "path": "scripts/workflow-budget-authority-contracts/compatibility.ts",
-      "sha256": "12145a862c75d7db438d628ba16cefec8dd91c5e3344a5e2eff9b26782bb78f8"
+      "sha256": "03bcdf942caaad0c86d87181aa5f1ff98a4983aeb5b17e0d400b4f53ba26df90"
     },
     "budgetCompatibilityTS": {
       "path": "packages/workflows/src/internal/workflow-budget-compatibility.generated.ts",
@@ -442,7 +442,7 @@
     },
     "budgetCompatibilityRegression": {
       "path": "packages/workflows/src/__tests__/workflow-budget-manifest-compatibility.test.ts",
-      "sha256": "00ac9079251ad945d86299ae78cc96aff5b695d7851f492035eeac316ac45f47"
+      "sha256": "3bcefb9d159ee787956170c21fe79ff264f02d65644acc452fb74ce32b9f276c"
     },
     "bindingSchemaFieldRules": {
       "path": "scripts/workflow-runner-authority-binding-contracts/schema-fields.ts",
@@ -454,7 +454,7 @@
     },
     "bindingSchemaBoundaryFixtures": {
       "path": "packages/workflows/contracts/workflow-runner-authority-binding/schema-boundaries.json",
-      "sha256": "ca96fc166a7368ba6cf1f5e1b71e62d9eb06f4eaae4733bd87379eb87ec2d313"
+      "sha256": "a583e5818ffe3bbc84268d4b4aa7539e9d43606919900b2ad935c30d4b908159"
     },
     "bindingSchemaBoundaryTSRegression": {
       "path": "packages/workflows/src/__tests__/workflow-binding-schema-boundaries.test.ts",
@@ -538,7 +538,7 @@
     },
     "workflowOwnerFileSecurity": {
       "path": "packages/workflows/src/workflow-control-shadow.ts",
-      "sha256": "852b2088a994164716b0478f1c3c6db92168bbccca553f53683ac95d2ee50222"
+      "sha256": "4b081a1b6f4247b60b342d093fd8271ade312fc8af07703fb1655186558691d3"
     },
     "workflowRunnerAuthorityClient": {
       "path": "packages/workflows/src/workflow-runner-authority-binding-client.ts",
@@ -574,7 +574,7 @@
     },
     "goCheckVerifierRegression": {
       "path": "packages/workspace/src/__tests__/go-check-script.test.ts",
-      "sha256": "2b197fbc08d94be0d7f0773e924aea83b089b8c30fb7020f9bf3416bcedad089"
+      "sha256": "f3720427a64e3650194f1f5255bc2edee20feb0ebe2b2df14ab18ce14bd13de1"
     },
     "workflowEvidenceFileSource": {
       "path": "packages/workflows/src/internal/workflow-evidence-file.ts",
@@ -626,7 +626,7 @@
     },
     "workflowRecoveryContractGenerator": {
       "path": "scripts/workflow-recovery-contracts/index.ts",
-      "sha256": "f64232136c81a6c1a3bf752004b921355dcccbb15c1e962572a259051cbfbbd8"
+      "sha256": "fa3ba0d03ddc707d4ba6b259f415c8a7e2657413b982561ba45b51712b4deed4"
     },
     "workflowRecoveryContractGeneratorConfig": {
       "path": "scripts/workflow-recovery-contracts/tsconfig.json",
@@ -818,7 +818,7 @@
     },
     "bindingControlGeneratorBody": {
       "path": "scripts/workflow-runner-authority-binding-contracts/generator.mts",
-      "sha256": "9d26f6ccdd7336152f6abe9f58ff6ab404cbda91d4f0baee101aab656c00af1c"
+      "sha256": "14d655c4305ad69ec421bfa2a73c8a2b76286492dc6110538c45605d9bde54e3"
     },
     "bindingControlGeneratorBootstrap": {
       "path": "scripts/workflow-runner-authority-binding-contracts/bootstrap.mjs",
@@ -886,7 +886,7 @@
     },
     "corpusMutationResults": {
       "path": "packages/workflows/contracts/workflow-runner-authority-binding/corpus-operations.json",
-      "sha256": "253dcf283b9a324ace93e199685a1734cbaf020e5c7d7331ecf1ca8fea77f943"
+      "sha256": "86f32540c04cf1413a2602cb201d7bdc0b2c1eb5c398d6839de4e5bd0589d66c"
     },
     "workflowFileLoaderSource": {
       "path": "packages/workflows/src/internal/workflow-file-loader.ts",
@@ -952,7 +952,7 @@
     },
     "runnerOpenapi": {
       "path": "services/workflow-control/docs/api/runner-openapi.yaml",
-      "sha256": "ba0847aa79466837735282c977991118593a1c152a8f54fe560e71698cef2813"
+      "sha256": "775ff3d9d06cefb69e38e5aabb5bcfd1ecf944cea6ac45d8c77a4ffd66d95872"
     },
     "authorityOpenapi": {
       "path": "services/workflow-control/docs/api/authority-openapi.yaml",
@@ -968,7 +968,7 @@
     },
     "budgetAuthorityOpenapi": {
       "path": "services/workflow-control/docs/api/budget-authority-openapi.yaml",
-      "sha256": "1df702511a85632bce472a2e02b63360bd74db16f3e70afa56612848060847c6"
+      "sha256": "8798c475aea9426e902966903c150866b975a349a1e4a7c70810828ec8a31056"
     },
     "workflowRecoveryContractManifest": {
       "path": "packages/workflows/contracts/workflow-recovery/v2/manifest.json",

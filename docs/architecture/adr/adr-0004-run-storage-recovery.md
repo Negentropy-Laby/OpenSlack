@@ -47,15 +47,15 @@ record does not reclassify historical code or tests as newly verified.
 
 ## Technology Compatibility
 
-| Input | Requirement / evidence limit |
-| --- | --- |
-| OpenSlack starting candidate | PR #426, `9f33f17a7ed4bfd9ec8956894440dd7c4e7a3d8d`; base `184adb088c6157ceec148061a6b8cef5f8444377` |
-| Host | Strict TypeScript 5.9.3, qualified Node 24.18.1; Bun 1.4.0 orchestration |
-| External runtime | Unmodified Harness `22ddee3792402c3e70ec5f86a63c3e3e895a2f60`, SDK/dsh 0.2.1-rc.3 |
-| Domains | Data storage, CLI, authorization, recovery and process observations |
-| Public interfaces | Node fs, perf_hooks and child_process; Linux procfs; Windows local CIM |
-| Knowledge risk | Incomplete: no project stack VERSION original is available. Verify exact public APIs and installed inputs; do not infer LOW risk. |
-| Verification | Process-crash windows, bounded reads, native Windows and Linux/WSL observations; no arbitrary power-loss durability claim |
+| Input                        | Requirement / evidence limit                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| OpenSlack starting candidate | PR #426, `9f33f17a7ed4bfd9ec8956894440dd7c4e7a3d8d`; base `184adb088c6157ceec148061a6b8cef5f8444377`                              |
+| Host                         | Strict TypeScript 5.9.3, qualified Node 24.18.1; Bun 1.4.0 orchestration                                                          |
+| External runtime             | Unmodified Harness `22ddee3792402c3e70ec5f86a63c3e3e895a2f60`, SDK/dsh 0.2.1-rc.3                                                 |
+| Domains                      | Data storage, CLI, authorization, recovery and process observations                                                               |
+| Public interfaces            | Node fs, perf_hooks and child_process; Linux procfs; Windows local CIM                                                            |
+| Knowledge risk               | Incomplete: no project stack VERSION original is available. Verify exact public APIs and installed inputs; do not infer LOW risk. |
+| Verification                 | Process-crash windows, bounded reads, native Windows and Linux/WSL observations; no arbitrary power-loss durability claim         |
 
 ## ADR Dependencies
 
@@ -220,11 +220,11 @@ against a malicious writer with the same OS privileges.
 
 ### Allowed recovery outcomes
 
-| Evidence | Permitted maintenance outcome |
-| --- | --- |
+| Evidence                                                                                                                                    | Permitted maintenance outcome                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Exact intent, target snapshot/metadata digests, complete committed transcript prefix and append range, watermark and strict JSONL all match | Preserve the existing committed result and retire proven-abandoned ownership; never newly grant verification. |
-| Partial create/update reconstructable from the bound intent, with a safe non-executable outcome | Publish only failed/indeterminate evidence; never complete a pending creation into an executable receipt. |
-| Missing legacy proof, unexpected files/links, ambiguous ranges or damaged/unreconstructable bytes | Keep isolated and Unavailable, with originals and barrier preserved. |
+| Partial create/update reconstructable from the bound intent, with a safe non-executable outcome                                             | Publish only failed/indeterminate evidence; never complete a pending creation into an executable receipt.     |
+| Missing legacy proof, unexpected files/links, ambiguous ranges or damaged/unreconstructable bytes                                           | Keep isolated and Unavailable, with originals and barrier preserved.                                          |
 
 Any authorized changed result has a bound recovery receipt; prior evidence is
 archived unchanged. Never restore execution eligibility, delete admission, spawn

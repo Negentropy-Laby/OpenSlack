@@ -27,6 +27,7 @@ What should improve?
 
 - [ ] `openslack workspace validate`
 - [ ] `openslack policy validate --self-evolution`
+- [ ] `bun run format:check`
 - [ ] `bun run typecheck`
 - [ ] `bun run lint`
 - [ ] `bun run test`

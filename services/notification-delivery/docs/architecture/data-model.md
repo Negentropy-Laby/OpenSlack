@@ -5,11 +5,11 @@
 
 ## Ownership
 
-| Aggregate | Owner | Core records |
-|---|---|---|
-| Notification | Notification Store | `notifications`, `delivery_attempts` |
-| Vendor | Vendor Registry | `vendors`, `endpoint_versions`, `admin_command_receipts`, `admin_audit_events` |
-| Principal | Caller Access | `principals`, `access_keys` |
+| Aggregate    | Owner              | Core records                                                                   |
+| ------------ | ------------------ | ------------------------------------------------------------------------------ |
+| Notification | Notification Store | `notifications`, `delivery_attempts`                                           |
+| Vendor       | Vendor Registry    | `vendors`, `endpoint_versions`, `admin_command_receipts`, `admin_audit_events` |
+| Principal    | Caller Access      | `principals`, `access_keys`                                                    |
 
 Operations and Observability own no tables. Delivery owns no persistent state.
 

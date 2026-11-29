@@ -66,7 +66,7 @@ export function recordDecision(params: {
 
   const dir = getDecisionDir();
   const path = join(dir, `${dec.id}.yaml`);
-  writeFileSync(path, stringifyYaml(dec), 'utf-8');
+  writeFileSync(path, `# prettier-ignore\n${stringifyYaml(dec)}`, 'utf-8');
 
   return dec;
 }
@@ -123,7 +123,7 @@ export function supersedeDecision(id: string, supersededById: string): Decision 
 
   const dir = getDecisionDir();
   const path = join(dir, `${id}.yaml`);
-  writeFileSync(path, stringifyYaml(decision), 'utf-8');
+  writeFileSync(path, `# prettier-ignore\n${stringifyYaml(decision)}`, 'utf-8');
 
   return decision;
 }

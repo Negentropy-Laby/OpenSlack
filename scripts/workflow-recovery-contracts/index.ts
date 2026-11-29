@@ -197,7 +197,7 @@ const allSchemas = { ...schemas, ...v3Schemas };
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const pretty = async (value: unknown) =>
   format(JSON.stringify(value), {
-    ...(await resolveConfig(resolve(root, 'package.json'))),
+    ...(await resolveConfig(resolve(root, 'package.json'), { editorconfig: true })),
     parser: 'json',
   });
 const bundle = 'packages/workflows/contracts/workflow-recovery/v2';
@@ -359,7 +359,8 @@ outputs.set(
   }),
 );
 const openapiPath = 'services/workflow-control/docs/api/runner-openapi.yaml';
-const current = await readFile(resolve(root, openapiPath), 'utf8');
+const filepath = resolve(root, openapiPath);
+const current = await readFile(filepath, 'utf8');
 const begin = '    # BEGIN GENERATED RECOVERY SCHEMAS';
 const end = '    # END GENERATED RECOVERY SCHEMAS';
 if (!current.includes(begin) || !current.includes(end))
@@ -374,11 +375,13 @@ const block = [
   ]),
   end,
 ].join('\n');
+const projected =
+  current.slice(0, current.indexOf(begin)) +
+  block +
+  current.slice(current.indexOf(end) + end.length);
 outputs.set(
   openapiPath,
-  current.slice(0, current.indexOf(begin)) +
-    block +
-    current.slice(current.indexOf(end) + end.length),
+  await format(projected, { ...(await resolveConfig(filepath, { editorconfig: true })), filepath }),
 );
 if (process.argv.length > 3 || (process.argv[2] !== undefined && process.argv[2] !== '--check'))
   throw new Error('Usage: workflow-recovery-contracts/index.ts [--check]');

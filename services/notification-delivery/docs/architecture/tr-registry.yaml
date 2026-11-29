@@ -25,7 +25,8 @@ requirement_families:
       - AC-INTAKE-06a
       - AC-INTAKE-06b
       - AC-INTAKE-07
-    architecture_components: [HTTP API, Caller Access, Vendor Registry, Notification Store, PostgreSQL]
+    architecture_components:
+      [HTTP API, Caller Access, Vendor Registry, Notification Store, PostgreSQL]
     adrs: [ADR-0001, ADR-0002, ADR-0003]
     planned_test_types: [contract, integration, concurrency, fault_injection, security_negative]
   NS-ATOMICITY:
@@ -57,7 +58,8 @@ requirement_families:
       - AC-STATE-17
     architecture_components: [Notification Store, Delivery, Operations Control, PostgreSQL]
     adrs: [ADR-0001, ADR-0002, ADR-0003]
-    planned_test_types: [contract, logic, integration, concurrency, fault_injection, security_negative]
+    planned_test_types:
+      [contract, logic, integration, concurrency, fault_injection, security_negative]
   NS-LEASE:
     source: design/cdd/notification-store.md
     acceptance_criteria:
@@ -135,7 +137,8 @@ requirement_families:
     source: design/cdd/notification-store.md
     acceptance_criteria: [AC-DL-01, AC-DL-02]
     boundary_coverage_mappings: [NSBR-05a, NSBR-05b, NSBR-05c, NSBR-05d]
-    architecture_components: [Notification Store, Delivery, Operations Control, Reliability Observability]
+    architecture_components:
+      [Notification Store, Delivery, Operations Control, Reliability Observability]
     adrs: [ADR-0001, ADR-0002, ADR-0003]
     planned_test_types: [contract, integration, security_negative]
 
@@ -276,7 +279,8 @@ requirement_families:
       - VR-POLICY-09
       - VR-POLICY-10
       - VR-POLICY-11
-    architecture_components: [Vendor Registry, Delivery, Safe HTTP Transport, Secret Resolver, PostgreSQL]
+    architecture_components:
+      [Vendor Registry, Delivery, Safe HTTP Transport, Secret Resolver, PostgreSQL]
     adrs: [ADR-0003, ADR-0004]
     planned_test_types: [contract, logic, integration, security_negative, fault_injection]
   VR-TIME-IMMUTABILITY:
@@ -370,9 +374,11 @@ requirement_families:
       - CA-13
       - CA-14
       - CA-15
-    architecture_components: [HTTP API, Caller Access, Vendor Registry, Notification Store, PostgreSQL]
+    architecture_components:
+      [HTTP API, Caller Access, Vendor Registry, Notification Store, PostgreSQL]
     adrs: [ADR-0003]
-    planned_test_types: [contract, integration, concurrency, fault_injection, migration, security_negative]
+    planned_test_types:
+      [contract, integration, concurrency, fault_injection, migration, security_negative]
 
   DELIVERY:
     source: design/cdd/delivery.md
@@ -397,9 +403,11 @@ requirement_families:
       - DL-18
       - DL-19
       - DL-20
-    architecture_components: [Delivery, Notification Store, Vendor Registry, Safe HTTP Transport, Secret Resolver]
+    architecture_components:
+      [Delivery, Notification Store, Vendor Registry, Safe HTTP Transport, Secret Resolver]
     adrs: [ADR-0001, ADR-0002, ADR-0004]
-    planned_test_types: [contract, logic, integration, concurrency, fault_injection, security_negative]
+    planned_test_types:
+      [contract, logic, integration, concurrency, fault_injection, security_negative]
 
   OPERATIONS-CONTROL:
     source: design/cdd/operations-control.md

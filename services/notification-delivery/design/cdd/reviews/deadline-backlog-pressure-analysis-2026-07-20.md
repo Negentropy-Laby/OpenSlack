@@ -18,7 +18,7 @@ Advisory 2 (verbatim, 退役原件 `docs/architecture/architecture-review-2026-0
 
 This document closes advisory 2 **at Architecture scope**: it produces the structural model and the AC-mapped test
 design that Pre-Implementation later executes. It does NOT run the Architecture→Pre-Implementation gate; the review's
-closing line stands: *"These advisories do not authorize this project to enter Pre-Implementation."*
+closing line stands: _"These advisories do not authorize this project to enter Pre-Implementation."_
 
 **Non-goals (hard):** no code/migration/test/CI; no new ADR, mechanism, queue/ledger/retry-table/state/module; no
 numeric SLA; no schedule-not-established item (multi-worker, sweeper cadence/leader-election, LISTEN/NOTIFY, priority
@@ -178,11 +178,12 @@ does NOT build, assume, or schedule them. All mechanisms are in-process or Postg
   - 5e — Store ready=true but commit latency inflated by N-row contention exceeding M
 
 Classification: **fault_injection** (already in `DELIVERY.planned_test_types`) for the structural pass/fail assertions
-+ capacity-baseline MEASUREMENTS recorded in the project-wide Capacity Baseline section of `test-strategy.md`.
-`capacity_baseline` is NOT added to the DELIVERY family (verified `tr-registry.yaml:399` DELIVERY has only
-`[contract, logic, integration, concurrency, fault_injection, security_negative]`; `capacity_baseline` appears only on
-VR-QUERY at line 216). Adding `capacity_baseline` to DELIVERY is a possible Pre-Implementation SHA-pinned edit, flagged
-NOT done here.
+
+- capacity-baseline MEASUREMENTS recorded in the project-wide Capacity Baseline section of `test-strategy.md`.
+  `capacity_baseline` is NOT added to the DELIVERY family (verified `tr-registry.yaml:399` DELIVERY has only
+  `[contract, logic, integration, concurrency, fault_injection, security_negative]`; `capacity_baseline` appears only on
+  VR-QUERY at line 216). Adding `capacity_baseline` to DELIVERY is a possible Pre-Implementation SHA-pinned edit, flagged
+  NOT done here.
 
 ## Invariants preserved
 
@@ -231,3 +232,11 @@ CDD (`AC-STATE-04a, AC-ATT-04`), CTRL-006/007/008/018/024, `test-strategy.md` sc
 (Notification Store fields/indexes 21-22,28; ## Transaction Time and OCC),
 `delivery.md:103-108,165-166,181-189,193`, `reliability-observability.md`, `runbook.md:5-13,17-24`. Adds NO new AC ⇒
 Change Rule satisfied vacuously ⇒ NO `tr-registry.yaml` change.
+
+## Reference crosswalk for PR #443
+
+The earlier line numbers refer to the reviewed baseline. The schedule and
+metric-triggered decisions are in [Open Questions / Deferred Implementation Decisions](../notification-store.md#open-questions--deferred-implementation-decisions).
+For the comparison of planned test types, look up the `DELIVERY` and
+`VR-QUERY` families in the [traceability registry](../../../docs/architecture/tr-registry.yaml).
+The July decision and its evidence remain dated to the original review.

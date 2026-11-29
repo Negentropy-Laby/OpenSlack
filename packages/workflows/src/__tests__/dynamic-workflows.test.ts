@@ -1,3 +1,4 @@
+import { check, resolveConfig } from 'prettier';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -84,6 +85,14 @@ describe('dynamic workflow drafts and policy', () => {
   });
 
   it('generates and previews a workflow draft', async () => {
+    writeFileSync(join(root, '.editorconfig'), 'root = true\n[*]\nend_of_line = crlf\n');
+    writeFileSync(
+      join(root, '.prettierrc'),
+      JSON.stringify({
+        singleQuote: false,
+        overrides: [{ files: '*.mjs', options: { singleQuote: true } }],
+      }),
+    );
     const draft = await generateWorkflowDraft({
       prompt: 'audit every API endpoint',
       pattern: 'fanout-synthesize',
@@ -91,6 +100,12 @@ describe('dynamic workflow drafts and policy', () => {
       draftId: 'draft-test',
     });
     expect(existsSync(draft.path)).toBe(true);
+    expect(
+      await check(readFileSync(draft.path, 'utf8'), {
+        ...(await resolveConfig(draft.path, { editorconfig: true })),
+        filepath: draft.path,
+      }),
+    ).toBe(true);
     expect(draft.pattern).toBe('fanout-synthesize');
 
     const preview = await previewWorkflowDraft({ draftIdOrPath: 'draft-test', rootDir: root });

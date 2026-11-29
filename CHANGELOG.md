@@ -6,6 +6,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows public-package verification now uses the npm CLI selected by the active
+  shim, including a configured global prefix and checkout paths containing spaces.
+  PR validation compares all four tarballs and their file manifests across
+  Windows and Linux using the [release preflight toolchain](docs/operations/release-0.2.0.md).
+
 ### Changed
 
 - Established the root T0–T3 Memory Bank, module/workstream CDDs, audience-based

@@ -17,7 +17,7 @@ vendor:
   model: default
 employment:
   status: active
-  hired_at: "2026-10-26T10:16:01.000Z"
+  hired_at: '2026-10-26T10:16:01.000Z'
   department: engineering
   role: developer
 capabilities:
@@ -37,14 +37,14 @@ permissions:
       - CLAUDE.md
       - packages/kernel/src/**
       - .env
-      - "**/.env"
-      - "**/.env.*"
-      - "**/*.pem"
-      - "**/*.key"
+      - '**/.env'
+      - '**/.env.*'
+      - '**/*.pem'
+      - '**/*.key'
       - secrets/**
-      - "**/secrets/**"
+      - '**/secrets/**'
       - credentials/**
-      - "**/credentials/**"
+      - '**/credentials/**'
   actions:
     harness.task.dispatch: allow
     harness.task.report: allow

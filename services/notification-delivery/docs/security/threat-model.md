@@ -17,26 +17,26 @@ Trust boundaries:
 
 ## Threats and Controls
 
-| Threat | Control | Evidence |
-|---|---|---|
-| arbitrary URL / SSRF | callers submit only `vendor_id`; Registry-owned HTTPS target | ADR-0004 |
-| private/link-local/metadata access | validate every A/AAAA, deny non-public unless exact approved exception | ADR-0004 |
-| DNS rebinding | dial validated IP, preserve original TLS hostname, no second resolve | ADR-0004 |
-| redirect/proxy bypass | reject every redirect; environment proxy disabled | ADR-0004 |
-| credential leakage | opaque `env://` ref, attempt-scoped resolution, log/metric/API denylist | ADR-0004 |
-| API key theft | TLS, one-time display, HMAC digest+pepper, rotation/revocation, rate limit | ADR-0003 |
-| bootstrap key disclosure or partial provisioning | create-only `0600` file, file+directory fsync before DB access, two principals/two verifiers in one advisory-locked transaction, no raw key in stdout/logs | ADR-0005 |
-| caller/vendor enumeration | merged not-found/out-of-scope/disabled errors | CDD contracts |
-| privilege escalation | server-derived kind/scope/capability; attenuation per call | ADR-0003 |
-| replay abuse | preview read-only; execute re-authenticates; explicit IDs/versions; no query expansion | Operations CDD |
-| duplicate vendor side effect | endpoint idempotency mapping when supported; risk disclosed | ADR-0002 |
-| payload/header injection | byte/size bounds, closed Header allowlist, CR/LF controls | Vendor/Delivery CDD |
-| audit tampering | append-only records, restricted DB role, OCC/transactional writes | ADR-0001 |
-| denial of service | request/body/list/batch bounds, per-principal rate limits, hard HTTP timeout | CDD configs |
-| deployment identity spoof/drift | require an exact deployment-supplied OCI digest at startup; successful intake overwrites any caller header with the process value | ADR-0005 / OpenAPI |
-| Canary image/config substitution | fail-closed preflight couples the service RepoDigest to deployment digest, rejects tag-only or mixed build modes, and accepts clean commit/tree local builds only as non-gating rehearsal | IB4 deployment pack |
-| cleartext/public Canary listener | Compose binds app/receiver/metrics to loopback, publishes no database port, and requires a deployment-owned trusted-CA TLS/443 reverse proxy with redirect/access-body logging disabled | IB4 deployment pack |
-| endpoint schema downgrade or credential smuggling | closed v1/v2 admin union, explicit v2 discriminator/policy, monotonic schema update, auth-none credential/header rejection | ADR-0005 / OpenAPI |
+| Threat                                            | Control                                                                                                                                                                                         | Evidence            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| arbitrary URL / SSRF                              | callers submit only `vendor_id`; Registry-owned HTTPS target                                                                                                                                    | ADR-0004            |
+| private/link-local/metadata access                | validate every A/AAAA, deny non-public unless exact approved exception                                                                                                                          | ADR-0004            |
+| DNS rebinding                                     | dial validated IP, preserve original TLS hostname, no second resolve                                                                                                                            | ADR-0004            |
+| redirect/proxy bypass                             | reject every redirect; environment proxy disabled                                                                                                                                               | ADR-0004            |
+| credential leakage                                | opaque `env://` ref, attempt-scoped resolution, log/metric/API denylist                                                                                                                         | ADR-0004            |
+| API key theft                                     | TLS, one-time display, HMAC digest+pepper, rotation/revocation, rate limit                                                                                                                      | ADR-0003            |
+| bootstrap key disclosure or partial provisioning  | create-only `0600` file, file+directory fsync before DB access, two principals/two verifiers in one advisory-locked transaction, no raw key in stdout/logs                                      | ADR-0005            |
+| caller/vendor enumeration                         | merged not-found/out-of-scope/disabled errors                                                                                                                                                   | CDD contracts       |
+| privilege escalation                              | server-derived kind/scope/capability; attenuation per call                                                                                                                                      | ADR-0003            |
+| replay abuse                                      | preview read-only; execute re-authenticates; explicit IDs/versions; no query expansion                                                                                                          | Operations CDD      |
+| duplicate vendor side effect                      | endpoint idempotency mapping when supported; risk disclosed                                                                                                                                     | ADR-0002            |
+| payload/header injection                          | byte/size bounds, closed Header allowlist, CR/LF controls                                                                                                                                       | Vendor/Delivery CDD |
+| audit tampering                                   | append-only records, restricted DB role, OCC/transactional writes                                                                                                                               | ADR-0001            |
+| denial of service                                 | request/body/list/batch bounds, per-principal rate limits, hard HTTP timeout                                                                                                                    | CDD configs         |
+| deployment identity spoof/drift                   | require an exact deployment-supplied OCI digest at startup; successful intake overwrites any caller header with the process value                                                               | ADR-0005 / OpenAPI  |
+| Canary image/config substitution                  | fail-closed preflight couples the service RepoDigest to deployment digest, rejects tag-only or mixed build modes, and accepts clean commit/tree local builds only as non-gating rehearsal       | IB4 deployment pack |
+| cleartext/public Canary listener                  | Compose binds app/receiver/metrics to loopback, publishes no database port, and requires a deployment-owned trusted-CA TLS/443 reverse proxy with redirect/access-body logging disabled         | IB4 deployment pack |
+| endpoint schema downgrade or credential smuggling | closed v1/v2 admin union, explicit v2 discriminator/policy, monotonic schema update, auth-none credential/header rejection                                                                      | ADR-0005 / OpenAPI  |
 | Canary evidence leaks payload or becomes a sender | receiver hashes a bounded body in memory, stores only closed metadata in a dedicated `0700` directory/`0600` files, has no outbound transport, and protects queries with a separate audit token | IB4 deployment pack |
 
 ## Safe Outbound Transport

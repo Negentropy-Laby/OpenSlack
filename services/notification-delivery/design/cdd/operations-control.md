@@ -31,48 +31,47 @@ HTTP 行为契约；它组合 Caller Access 的操作员认证/授权与 Notific
    `list_attempt_history`；分页、排序、scope 与 cursor 语义以 Store CDD 为权威。
 3. 四项查询使用闭合 allowlist，Store 新增字段不会自动透传：
 
-| Query | Closed success envelope |
-|---|---|
-| `query_outbox` | `{pending_count,in_flight_count,delivered_count,dead_count,oldest_pending_age_seconds}` |
-| `query_notification` | `{notification_id,state,version,attempt_count,delivery_cycle_started_at,replay_count,last_outcome_class?,last_error_code?,created_at,delivered_at?,dead_at?,replayed_at?}` |
-| `list_dead` | `{items: DeadProjection[],next_cursor?}`；item=`{notification_id,vendor_id,state,version,attempt_count,replay_count,dead_at,dead_reason}` |
-| `list_attempt_history` | `{items: AttemptProjection[],next_cursor?}`；item=`{attempt_seq,event_kind,result_kind?,outcome_class?,http_status?,error_code?,reason?,recorded_at}` |
+| Query                  | Closed success envelope                                                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query_outbox`         | `{pending_count,in_flight_count,delivered_count,dead_count,oldest_pending_age_seconds}`                                                                                    |
+| `query_notification`   | `{notification_id,state,version,attempt_count,delivery_cycle_started_at,replay_count,last_outcome_class?,last_error_code?,created_at,delivered_at?,dead_at?,replayed_at?}` |
+| `list_dead`            | `{items: DeadProjection[],next_cursor?}`；item=`{notification_id,vendor_id,state,version,attempt_count,replay_count,dead_at,dead_reason}`                                  |
+| `list_attempt_history` | `{items: AttemptProjection[],next_cursor?}`；item=`{attempt_seq,event_kind,result_kind?,outcome_class?,http_status?,error_code?,reason?,recorded_at}`                      |
 
 payload、幂等材料、指纹、凭证、lease/holder、actor、error summary、replay reason/justification 与原始
-供应商响应均不在 allowlist；请求不能通过字段选择器绕过。
-4. `preview_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
-   notification id。闭合响应为 `{items: ReplayPreviewResult[]}`，每项携带
-   `input_index,notification_id`，且只能是
-   `{outcome=eligible,current_state=dead,expected_version}` 或
-   `{outcome=skipped,reason=not_found|not_dead,current_state?}`；`not_found` 不带 state/version，
-   `not_dead` 只对已确认 scope 内既有通知返回 `current_state`。preview 零 Store/领域写入、零业务
-   状态保留，允许去敏运行事件，返回值不是授权 token。
-5. `execute_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
-   `{notification_id, expected_version}`。每条仅调用 Store canonical
-   `transition_request(replay, expected_state=dead, expected_version, justification,
+供应商响应均不在 allowlist；请求不能通过字段选择器绕过。 4. `preview_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
+notification id。闭合响应为 `{items: ReplayPreviewResult[]}`，每项携带
+`input_index,notification_id`，且只能是
+`{outcome=eligible,current_state=dead,expected_version}` 或
+`{outcome=skipped,reason=not_found|not_dead,current_state?}`；`not_found` 不带 state/version，
+`not_dead` 只对已确认 scope 内既有通知返回 `current_state`。preview 零 Store/领域写入、零业务
+状态保留，允许去敏运行事件，返回值不是授权 token。 5. `execute_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
+`{notification_id, expected_version}`。每条仅调用 Store canonical
+`transition_request(replay, expected_state=dead, expected_version, justification,
    actor_context={kind=operator,actor_id=operator_principal.actor_id,
    vendor_scope=narrowed_vendor_scope,capabilities={replay}})`；不下传 key id、
-   `managed_principal_scope` 或其他 capability。
-6. execute 按输入顺序逐条 best-effort，闭合响应为
-   `{succeeded: ReplaySucceeded[],skipped: ReplaySkipped[],failed: ReplayFailed[]}`：
-   - succeeded item=`{input_index,notification_id,state=pending,version}`；
-   - skipped item=`{input_index,notification_id,reason=not_found|stale_version|illegal_transition}`；
-   - failed item=`{input_index,notification_id,reason=forbidden|unavailable|outcome_unknown}`。
-   三个数组内均按 `input_index` 升序，输入项恰出现一次；不提供整批事务，不因某条失败回滚已成功条目。
+`managed_principal_scope` 或其他 capability。 6. execute 按输入顺序逐条 best-effort，闭合响应为
+`{succeeded: ReplaySucceeded[],skipped: ReplaySkipped[],failed: ReplayFailed[]}`：
+
+- succeeded item=`{input_index,notification_id,state=pending,version}`；
+- skipped item=`{input_index,notification_id,reason=not_found|stale_version|illegal_transition}`；
+- failed item=`{input_index,notification_id,reason=forbidden|unavailable|outcome_unknown}`。
+  三个数组内均按 `input_index` 升序，输入项恰出现一次；不提供整批事务，不因某条失败回滚已成功条目。
+
 7. execute 必须重新完成 Caller Access 认证/授权；即使刚完成 preview，也不得信任旧 principal、
    preview eligibility 或客户端声称的检查结果。
 
 ### Result Classification
 
-| Store / composition result | Item outcome | Meaning |
-|---|---|---|
-| replay committed | `succeeded` | 返回 Store 新 state/version |
-| `stale-version` / `illegal-transition` | `skipped:stale_version` / `skipped:illegal_transition` | 并发变化或已被重放；不重试写入 |
-| scope 外 / 不存在 | `skipped:not_found` | 统一去敏，不暴露存在性 |
-| capability revoked / forbidden | `failed:forbidden` | 当前请求授权失败；该条未写入 |
-| Store 在调用前/确定回滚为 unavailable | `failed:unavailable` | 已知零写入；后续 item 仍独立尝试 |
-| replay commit outcome unknown / response lost | `failed:outcome_unknown` | 不自动重放；操作员重新查询收敛 |
-| malformed item / invalid justification | whole-request rejection | 调用 Store 前整批零写入 |
+| Store / composition result                    | Item outcome                                           | Meaning                          |
+| --------------------------------------------- | ------------------------------------------------------ | -------------------------------- |
+| replay committed                              | `succeeded`                                            | 返回 Store 新 state/version      |
+| `stale-version` / `illegal-transition`        | `skipped:stale_version` / `skipped:illegal_transition` | 并发变化或已被重放；不重试写入   |
+| scope 外 / 不存在                             | `skipped:not_found`                                    | 统一去敏，不暴露存在性           |
+| capability revoked / forbidden                | `failed:forbidden`                                     | 当前请求授权失败；该条未写入     |
+| Store 在调用前/确定回滚为 unavailable         | `failed:unavailable`                                   | 已知零写入；后续 item 仍独立尝试 |
+| replay commit outcome unknown / response lost | `failed:outcome_unknown`                               | 不自动重放；操作员重新查询收敛   |
+| malformed item / invalid justification        | whole-request rejection                                | 调用 Store 前整批零写入          |
 
 认证失败、批次 schema 错误和缺少批量 capability 属请求级失败；合法批次中的每条 Store 结果属于
 item 级结果。Operations Control 不把 `failed` 自动转成后台任务。
@@ -85,12 +84,12 @@ preview 不产生状态转换，也不承诺 execute 时仍 eligible。
 
 ### Interactions with Other Modules
 
-| Module | Consumed contract | Boundary |
-|---|---|---|
-| Caller Access | `OperatorPrincipal` + action/scope authorization | 每请求重新认证；不缓存权限 |
-| Notification Store | 四项 query + canonical replay transition | Store owns state/version/history |
-| Delivery | none | replay 后由 Store pending 状态进入正常调度 |
-| Vendor Registry / Observability | none | 不管理 vendor，不发布可靠性指标 |
+| Module                          | Consumed contract                                | Boundary                                   |
+| ------------------------------- | ------------------------------------------------ | ------------------------------------------ |
+| Caller Access                   | `OperatorPrincipal` + action/scope authorization | 每请求重新认证；不缓存权限                 |
+| Notification Store              | 四项 query + canonical replay transition         | Store owns state/version/history           |
+| Delivery                        | none                                             | replay 后由 Store pending 状态进入正常调度 |
+| Vendor Registry / Observability | none                                             | 不管理 vendor，不发布可靠性指标            |
 
 ## Data Model
 
@@ -118,11 +117,11 @@ Store append-only replay history 是领域审计真相。去敏运行日志不�
 
 ## Configuration
 
-| Key | Default | Invariant |
-|---|---:|---|
-| `REPLAY_BATCH_MAX` | `100` | 固定 MVP 上限，允许 `1..100` |
-| `JUSTIFICATION_MIN_LENGTH` | Store contract | 不得弱于 Store |
-| `JUSTIFICATION_MAX_LENGTH` | Store contract | 不得弱于 Store |
+| Key                        |        Default | Invariant                    |
+| -------------------------- | -------------: | ---------------------------- |
+| `REPLAY_BATCH_MAX`         |          `100` | 固定 MVP 上限，允许 `1..100` |
+| `JUSTIFICATION_MIN_LENGTH` | Store contract | 不得弱于 Store               |
+| `JUSTIFICATION_MAX_LENGTH` | Store contract | 不得弱于 Store               |
 
 查询 page limit/cursor 直接沿用 Store 契约，不在本模块配置第二套值。非法配置启动失败。路由、
 框架、中间件、超时和部署网络策略属于 Architecture。
@@ -163,23 +162,23 @@ Store append-only replay history 是领域审计真相。去敏运行日志不�
 
 ### C1–C15 Applicability
 
-| ID | Disposition | Locus |
-|---|---|---|
-| C1 | Applied | query/preview/execute contracts |
-| C2 | Applied | Store history vs runtime log |
-| C3 | Applied | closed projection allowlists |
-| C4 | N/A | no numerical worked example |
-| C5 | Applied | auth/scope/state/version gates |
-| C6 | Applied | not-found de-enumeration |
-| C7 | Applied | per-item OCC |
-| C8 | Applied | unavailable vs outcome-unknown |
-| C9 | Applied | operator-only actor |
-| C10 | Applied | Store version/time authority |
-| C11 | Applied | capability attenuation matrix |
-| C12 | Applied | Store-owned bounded pagination |
-| C13 | Applied | no owned mutable entity |
-| C14 | Applied | narrowed vendor scope |
-| C15 | Applied | Store cursor/order semantics |
+| ID  | Disposition | Locus                           |
+| --- | ----------- | ------------------------------- |
+| C1  | Applied     | query/preview/execute contracts |
+| C2  | Applied     | Store history vs runtime log    |
+| C3  | Applied     | closed projection allowlists    |
+| C4  | N/A         | no numerical worked example     |
+| C5  | Applied     | auth/scope/state/version gates  |
+| C6  | Applied     | not-found de-enumeration        |
+| C7  | Applied     | per-item OCC                    |
+| C8  | Applied     | unavailable vs outcome-unknown  |
+| C9  | Applied     | operator-only actor             |
+| C10 | Applied     | Store version/time authority    |
+| C11 | Applied     | capability attenuation matrix   |
+| C12 | Applied     | Store-owned bounded pagination  |
+| C13 | Applied     | no owned mutable entity         |
+| C14 | Applied     | narrowed vendor scope           |
+| C15 | Applied     | Store cursor/order semantics    |
 
 ## Open Questions
 

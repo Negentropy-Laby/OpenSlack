@@ -63,7 +63,7 @@ jobs:
           fi
 
       - name: Install required npm CLI
-        run: npm install --global npm@11.15.0
+        run: npm run p6:npm:install
 
       - name: Verify toolchain
         shell: bash

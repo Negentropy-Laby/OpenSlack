@@ -32,13 +32,13 @@ with endpoint configuration expands breach and logging risk.
 
 ## Alternatives
 
-| Alternative | Decision |
-|---|---|
-| caller-supplied URL | Rejected: open-proxy/SSRF boundary violation |
-| hostname allowlist without pinned dial | Rejected: DNS rebinding |
-| follow redirects then revalidate | Rejected for MVP: expands request count and policy surface |
-| static plaintext credential in DB | Rejected |
-| Vault/KMS-only MVP | Deferred; sound but adds external infrastructure not required by the assignment |
+| Alternative                            | Decision                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------- |
+| caller-supplied URL                    | Rejected: open-proxy/SSRF boundary violation                                    |
+| hostname allowlist without pinned dial | Rejected: DNS rebinding                                                         |
+| follow redirects then revalidate       | Rejected for MVP: expands request count and policy surface                      |
+| static plaintext credential in DB      | Rejected                                                                        |
+| Vault/KMS-only MVP                     | Deferred; sound but adds external infrastructure not required by the assignment |
 
 ## Consequences
 
@@ -58,4 +58,3 @@ T0 BL-05, Vendor Registry endpoint/credential policy, Delivery DL-10..13/17/20 a
 ## Dependencies
 
 Depends on ADR-0001 for Registry persistence and ADR-0003 for privileged configuration.
-

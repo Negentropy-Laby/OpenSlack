@@ -60,14 +60,14 @@ Internal caller / operator
 
 ### 核心取舍
 
-| 选择 | 原因 | 未采用方案 |
-|---|---|---|
-| PostgreSQL transactional outbox | 接收、调度状态、attempt history 与 DLQ 可在单库原子维护 | 裸 Kafka/RabbitMQ 会引入双写或 relay 复杂度 |
-| at-least-once | 外部 HTTP 无法在崩溃/超时下证明 exactly-once | at-most-once 会丢失付款/库存类关键通知 |
-| dead 行即 DLQ + 人工重放 | 状态可查询、恢复动作可授权和审计 | 自动重放可能在供应商仍异常时扩大副作用 |
-| 一个 Go 服务、六个逻辑模块 | 降低部署与运维面，同时保持状态/信任边界清晰 | day-1 微服务拆分 |
-| 配置端点 + DNS pinning | 阻止调用方把系统变成开放代理 | 调用方自定 URL、自动 redirect |
-| Prometheus pull + 三项全局指标 | 标准 exposition、告警规则和时序测试可在本地复现，且不引入业务标签 | 生产可由已有 Prometheus-compatible/托管监控抓取同一 `/metrics`；logs-only 不能等价替代告警时序，OpenTelemetry Collector 延后到确有统一遥测需求时 |
+| 选择                            | 原因                                                              | 未采用方案                                                                                                                                       |
+| ------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PostgreSQL transactional outbox | 接收、调度状态、attempt history 与 DLQ 可在单库原子维护           | 裸 Kafka/RabbitMQ 会引入双写或 relay 复杂度                                                                                                      |
+| at-least-once                   | 外部 HTTP 无法在崩溃/超时下证明 exactly-once                      | at-most-once 会丢失付款/库存类关键通知                                                                                                           |
+| dead 行即 DLQ + 人工重放        | 状态可查询、恢复动作可授权和审计                                  | 自动重放可能在供应商仍异常时扩大副作用                                                                                                           |
+| 一个 Go 服务、六个逻辑模块      | 降低部署与运维面，同时保持状态/信任边界清晰                       | day-1 微服务拆分                                                                                                                                 |
+| 配置端点 + DNS pinning          | 阻止调用方把系统变成开放代理                                      | 调用方自定 URL、自动 redirect                                                                                                                    |
+| Prometheus pull + 三项全局指标  | 标准 exposition、告警规则和时序测试可在本地复现，且不引入业务标签 | 生产可由已有 Prometheus-compatible/托管监控抓取同一 `/metrics`；logs-only 不能等价替代告警时序，OpenTelemetry Collector 延后到确有统一遥测需求时 |
 
 ## 深入阅读
 
@@ -86,15 +86,15 @@ Internal caller / operator
 
 ## Standalone 历史要求与证据入口
 
-| 要求 | 入口 |
-|---|---|
-| 问题理解、系统边界 | 本 README、[设计说明](docs/design.md) |
-| 整体架构与核心设计 | [主架构](docs/architecture/architecture.md) |
-| 可靠性与失败处理 | 本 README、[设计说明](docs/design.md#可靠性与失败处理) |
-| 关键取舍与演进 | 本 README、四份 ADR |
-| 中间件理由与替代方案 | [ADR-0001](docs/architecture/adr-0001-postgresql-outbox.md) |
-| AI 帮助、未采纳建议、自主决策 | [AI 使用说明](docs/ai-usage.md) |
-| MVP 代码与运行说明 | B1–B6 已落地；290+4 映射见 [AC 证据清单](docs/testing/ac-evidence.json)，运行证据见 [验收报告](docs/testing/acceptance-report.json) |
+| 要求                          | 入口                                                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 问题理解、系统边界            | 本 README、[设计说明](docs/design.md)                                                                                               |
+| 整体架构与核心设计            | [主架构](docs/architecture/architecture.md)                                                                                         |
+| 可靠性与失败处理              | 本 README、[设计说明](docs/design.md#可靠性与失败处理)                                                                              |
+| 关键取舍与演进                | 本 README、四份 ADR                                                                                                                 |
+| 中间件理由与替代方案          | [ADR-0001](docs/architecture/adr-0001-postgresql-outbox.md)                                                                         |
+| AI 帮助、未采纳建议、自主决策 | [AI 使用说明](docs/ai-usage.md)                                                                                                     |
+| MVP 代码与运行说明            | B1–B6 已落地；290+4 映射见 [AC 证据清单](docs/testing/ac-evidence.json)，运行证据见 [验收报告](docs/testing/acceptance-report.json) |
 
 ## 当前仓库边界
 

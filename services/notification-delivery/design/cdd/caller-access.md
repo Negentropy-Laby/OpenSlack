@@ -47,39 +47,39 @@ Caller Access 是外部请求进入通知服务的信任边界。它认证内部
 
 ### Authorization Matrix
 
-| Principal kind | Operation | Required capability | Scope |
-|---|---|---|---|
-| caller | submit notification | `submit_notification` | target `vendor_id` |
-| operator | query notifications | `read_notifications` | effective vendor scope |
-| operator | preview replay | `replay_preview` | effective vendor scope |
-| operator | execute replay | `replay_execute` | effective vendor scope |
-| operator | batch replay | `replay_execute` + `replay_batch` | effective vendor scope |
-| operator | key administration | `manage_access_keys` | target in `managed_principal_scope` |
+| Principal kind | Operation           | Required capability               | Scope                               |
+| -------------- | ------------------- | --------------------------------- | ----------------------------------- |
+| caller         | submit notification | `submit_notification`             | target `vendor_id`                  |
+| operator       | query notifications | `read_notifications`              | effective vendor scope              |
+| operator       | preview replay      | `replay_preview`                  | effective vendor scope              |
+| operator       | execute replay      | `replay_execute`                  | effective vendor scope              |
+| operator       | batch replay        | `replay_execute` + `replay_batch` | effective vendor scope              |
+| operator       | key administration  | `manage_access_keys`              | target in `managed_principal_scope` |
 
 未列出的 kind × operation × capability 组合一律拒绝。外部请求自报的 identity、kind、scope、
 capability 或“已验证”标记属于未知/禁止字段，不得覆盖服务端事实。
 
 ### States and Transitions
 
-| State | Allowed transition | Result |
-|---|---|---|
-| absent | `issue` | 新 key 进入 `active`；已确认提交后明文只返回一次 |
-| `active` | `rotate` | 新 key 进入 `active`；旧 key 保持 active，直至显式 revoke |
-| `active` | `revoke` | 进入终态 `revoked` |
-| `revoked` | any lifecycle command | 拒绝；不可恢复 |
+| State     | Allowed transition    | Result                                                    |
+| --------- | --------------------- | --------------------------------------------------------- |
+| absent    | `issue`               | 新 key 进入 `active`；已确认提交后明文只返回一次          |
+| `active`  | `rotate`              | 新 key 进入 `active`；旧 key 保持 active，直至显式 revoke |
+| `active`  | `revoke`              | 进入终态 `revoked`                                        |
+| `revoked` | any lifecycle command | 拒绝；不可恢复                                            |
 
 active-key 上限检查与 key 创建属于同一权威操作。rotation 不重置限流额度。已确认失败零写入；
 提交结果未知按 Core Specification 第 8 条收敛。
 
 ### Interactions with Other Modules
 
-| Consumer / provider | Contract | Boundary |
-|---|---|---|
-| ingress composition | `CallerPrincipal` + vendor authorization | 再调用 VR active 检查；CA 不判断 vendor 状态 |
-| Vendor Registry | `kind=ingress`、目标 singleton vendor scope、仅 `vendor:read-active` | 不透传 key id 或其他 capability |
-| Operations query / preview | Store `kind=operator`、收窄 vendor scope、仅 `read_notifications` | 每请求重新认证/授权 |
-| Operations single execute | Store `kind=operator`、收窄 vendor scope、仅 `replay` | 只由 `replay_execute` 衰减生成 |
-| Operations batch execute | 同上；每项仅 `replay` | 还须先通过 `replay_batch` |
+| Consumer / provider        | Contract                                                             | Boundary                                     |
+| -------------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
+| ingress composition        | `CallerPrincipal` + vendor authorization                             | 再调用 VR active 检查；CA 不判断 vendor 状态 |
+| Vendor Registry            | `kind=ingress`、目标 singleton vendor scope、仅 `vendor:read-active` | 不透传 key id 或其他 capability              |
+| Operations query / preview | Store `kind=operator`、收窄 vendor scope、仅 `read_notifications`    | 每请求重新认证/授权                          |
+| Operations single execute  | Store `kind=operator`、收窄 vendor scope、仅 `replay`                | 只由 `replay_execute` 衰减生成               |
+| Operations batch execute   | 同上；每项仅 `replay`                                                | 还须先通过 `replay_batch`                    |
 
 可信 composition 只能删除 capability、收窄 scope 和改变为目标模块规定的 context kind；不能把
 Caller/Operator principal 原样透传，也不能构造跨 VR/Store 的通用超级上下文。
@@ -88,23 +88,23 @@ Caller/Operator principal 原样透传，也不能构造跨 VR/Store 的通用�
 
 ### PrincipalRecord（持久逻辑实体）
 
-| Field | Type | Required | Constraint |
-|---|---|---|---|
-| `principal_id` | string | Yes | 全局唯一；永不跨 kind 复用 |
-| `principal_kind` | enum | Yes | `caller` / `operator`；创建后不可变 |
-| `vendor_scope` | set | Yes | 有界、服务端管理 |
-| `capabilities` | set | Yes | 闭合集、最小权限 |
-| `managed_principal_scope` | set | operator only | 仅 key administration 使用；不下传 |
+| Field                     | Type   | Required      | Constraint                          |
+| ------------------------- | ------ | ------------- | ----------------------------------- |
+| `principal_id`            | string | Yes           | 全局唯一；永不跨 kind 复用          |
+| `principal_kind`          | enum   | Yes           | `caller` / `operator`；创建后不可变 |
+| `vendor_scope`            | set    | Yes           | 有界、服务端管理                    |
+| `capabilities`            | set    | Yes           | 闭合集、最小权限                    |
+| `managed_principal_scope` | set    | operator only | 仅 key administration 使用；不下传  |
 
 ### AccessKeyRecord（持久逻辑实体）
 
-| Field | Type | Required | Constraint |
-|---|---|---|---|
-| `key_id` | string | Yes | 全局唯一、可记录 |
-| `secret_hash` | opaque verifier | Yes | 不可逆；明文不持久化 |
-| `principal_id` | string | Yes | rotation 前后稳定 |
-| `status` | enum | Yes | `active` / `revoked` |
-| `created_at` / `revoked_at` | datetime | Yes / No | 服务端时间 |
+| Field                       | Type            | Required | Constraint           |
+| --------------------------- | --------------- | -------- | -------------------- |
+| `key_id`                    | string          | Yes      | 全局唯一、可记录     |
+| `secret_hash`               | opaque verifier | Yes      | 不可逆；明文不持久化 |
+| `principal_id`              | string          | Yes      | rotation 前后稳定    |
+| `status`                    | enum            | Yes      | `active` / `revoked` |
+| `created_at` / `revoked_at` | datetime        | Yes / No | 服务端时间           |
 
 关系：key 只引用 principal；认证时从同一 `PrincipalRecord` 推导 kind/scope/capability，禁止每把
 key 复制出可漂移的授权事实。一个 principal 最多两条 active key。物理 schema、hash 算法、索引和
@@ -140,13 +140,13 @@ key 复制出可漂移的授权事实。一个 principal 最多两条 active key
 
 ## Configuration
 
-| Key | Default | Valid range / behavior |
-|---|---:|---|
-| `MAX_ACTIVE_KEYS_PER_PRINCIPAL` | `2` | 固定 MVP 上限；越界拒绝 |
-| `CALLER_RATE_PER_MINUTE` | `60` | `1..100000` |
-| `OPERATOR_READ_RATE_PER_MINUTE` | `60` | `1..10000` |
-| `OPERATOR_MUTATION_RATE_PER_MINUTE` | `10` | `1..1000` |
-| `RATE_LIMIT_RETRY_AFTER_MAX` | `60s` | `1s..300s` |
+| Key                                 | Default | Valid range / behavior  |
+| ----------------------------------- | ------: | ----------------------- |
+| `MAX_ACTIVE_KEYS_PER_PRINCIPAL`     |     `2` | 固定 MVP 上限；越界拒绝 |
+| `CALLER_RATE_PER_MINUTE`            |    `60` | `1..100000`             |
+| `OPERATOR_READ_RATE_PER_MINUTE`     |    `60` | `1..10000`              |
+| `OPERATOR_MUTATION_RATE_PER_MINUTE` |    `10` | `1..1000`               |
+| `RATE_LIMIT_RETRY_AFTER_MAX`        |   `60s` | `1s..300s`              |
 
 TLS、hash 算法、认证中间件、计数器实现和可信网络来源策略属于 Architecture。非法配置启动失败。
 
@@ -187,23 +187,23 @@ TLS、hash 算法、认证中间件、计数器实现和可信网络来源策略
 
 ### C1–C15 Applicability
 
-| ID | Disposition | Locus |
-|---|---|---|
-| C1 | Applied | operation order、lifecycle、error mapping |
-| C2 | Applied | security-event boundary |
-| C3 | Applied | Principal/Key/Principal projections |
-| C4 | N/A | 无多步数值 worked example |
-| C5 | Applied | auth/capability/scope/rate gates |
-| C6 | Applied | 401/403/404 去枚举 |
-| C7 | Applied | atomic active-key limit |
-| C8 | Applied | issuance outcome unknown |
-| C9 | Applied | caller/operator closed kinds |
-| C10 | Applied | server committed status/time |
-| C11 | Applied | authorization matrix |
-| C12 | N/A | 无 collection API |
-| C13 | Applied | immutable principal + terminal revoke |
-| C14 | Applied | vendor/key-admin scope |
-| C15 | N/A | 无 collection API |
+| ID  | Disposition | Locus                                     |
+| --- | ----------- | ----------------------------------------- |
+| C1  | Applied     | operation order、lifecycle、error mapping |
+| C2  | Applied     | security-event boundary                   |
+| C3  | Applied     | Principal/Key/Principal projections       |
+| C4  | N/A         | 无多步数值 worked example                 |
+| C5  | Applied     | auth/capability/scope/rate gates          |
+| C6  | Applied     | 401/403/404 去枚举                        |
+| C7  | Applied     | atomic active-key limit                   |
+| C8  | Applied     | issuance outcome unknown                  |
+| C9  | Applied     | caller/operator closed kinds              |
+| C10 | Applied     | server committed status/time              |
+| C11 | Applied     | authorization matrix                      |
+| C12 | N/A         | 无 collection API                         |
+| C13 | Applied     | immutable principal + terminal revoke     |
+| C14 | Applied     | vendor/key-admin scope                    |
+| C15 | N/A         | 无 collection API                         |
 
 ## Open Questions
 

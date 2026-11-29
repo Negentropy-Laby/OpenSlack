@@ -31,11 +31,11 @@ without operating several data systems.
 
 ## Alternatives
 
-| Alternative | Decision |
-|---|---|
-| Kafka/RabbitMQ as direct work queue | Rejected: database/queue dual write or extra relay and infrastructure |
-| PostgreSQL outbox plus broker relay | Deferred until measured database wake/throughput limits |
-| SQLite | Rejected as concurrent-worker production authority |
+| Alternative                          | Decision                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| Kafka/RabbitMQ as direct work queue  | Rejected: database/queue dual write or extra relay and infrastructure   |
+| PostgreSQL outbox plus broker relay  | Deferred until measured database wake/throughput limits                 |
+| SQLite                               | Rejected as concurrent-worker production authority                      |
 | PostgreSQL + MySQL portability layer | Rejected: duplicate behavior/locking implementation without MVP benefit |
 
 ## Consequences
@@ -60,4 +60,3 @@ atomicity, Reliability global query.
 ## Dependencies
 
 None. Enables ADR-0002 through ADR-0004 and the master architecture.
-

@@ -708,6 +708,7 @@ closed by weakening a check.
   `go version -m` on the result reports `go1.26.5`, `-trimpath=true`, `vcs=git`,
   `vcs.revision=<current head>`, `vcs.modified=false` and
   `build CGO_ENABLED=0`.
+
 - Assertion integrity: the required settings in `cleanup-handoff.ts` still
   demand `vcs.revision`, `vcs.modified=false`, `-trimpath=true`, `CGO_ENABLED=0`,
   `GOOS=linux`, `GOARCH=amd64` and `vcs=git`. A diff of this work against
@@ -727,17 +728,17 @@ comment or failure record was altered or removed.
 
 ### Source
 
-| Field | Value |
-| --- | --- |
-| Report | `/var/tmp/openslack-round18-acceptance-j68jq8k0/acceptance-result.json` |
-| SHA-256 | `a7794c359469d3034cde2786db98d36e9672e0f326d6941d882fd47f6ad855ad` |
-| Bytes | 10,466 |
-| Schema | `openslack.review_acceptance.v1` |
-| Reviewed head | `1fd9d81d34b433db8f4b3f33314608950ed94f47` |
-| Base | `94ca2d3f905bd06ca2e3b4156fce550b0ecdc40a` |
-| Commits reviewed | 19 |
-| Section 3 acceptance | `NEEDS_CHANGES` |
-| Approval | none |
+| Field                | Value                                                                   |
+| -------------------- | ----------------------------------------------------------------------- |
+| Report               | `/var/tmp/openslack-round18-acceptance-j68jq8k0/acceptance-result.json` |
+| SHA-256              | `a7794c359469d3034cde2786db98d36e9672e0f326d6941d882fd47f6ad855ad`      |
+| Bytes                | 10,466                                                                  |
+| Schema               | `openslack.review_acceptance.v1`                                        |
+| Reviewed head        | `1fd9d81d34b433db8f4b3f33314608950ed94f47`                              |
+| Base                 | `94ca2d3f905bd06ca2e3b4156fce550b0ecdc40a`                              |
+| Commits reviewed     | 19                                                                      |
+| Section 3 acceptance | `NEEDS_CHANGES`                                                         |
+| Approval             | none                                                                    |
 
 The digest was re-read from the live file and matched byte for byte. The report
 states that it performed no repository edits and read no credentials, and that
@@ -758,21 +759,21 @@ review host, not this session host; see the environment note below.
 
 ### Findings
 
-| ID | Pri | Confirmed issue | Closure standard |
-| --- | --- | --- | --- |
-| R18-01 | P1 | Upgrade destinations unrestricted; administrator commands not safely quoted (a manifest path can inject an executable shell separator) | Fixed artifact-to-installation mapping; safely rendered arguments; unexpected destinations rejected |
-| R18-02 | P1 | CLI record publication bypasses production path authorization | Denial yields zero directory creation, zero record writes and zero sends |
-| R18-03 | P1 | Same-binding reuse bypasses a previously failed fsync | Re-verify the complete record and establish durability before reuse |
-| R18-04 | P1 | Record mode prints intent instead of querying the Broker; explicit conflicts ignored | Query the Broker; reject binding conflicts before querying |
-| R18-05 | P1 | Standalone client never publishes a record before execute, while its documentation claims it does | Share the authorized, durable, pre-send publication path |
-| R18-06 | P1 | Standalone exit codes disagree with the production evaluator | Share `evaluateCleanupBrokerResult`; cover the full outcome matrix |
-| R18-07 | P1 | Link, file-replacement and read-boundary protections incomplete | Bounded FD reads plus ancestor and file-identity checks, proven by regression |
-| R18-08 | P2 | Short write still reports publication success | Write all bytes or refuse; zero sends on failure |
-| R18-09 | P2 | Upgrade actions derive only from the old manifest and omit the Broker | Candidate fixed layout including a Broker install-or-replace action |
-| R18-10 | P2 | Target evidence checked only for existence; freshness gate lost | Strict evidence and validity checks; unmet gates preserved |
-| R18-11 | P2 | Unactivated startup blocked by the activation gate that needs its nonce | Obtain the real nonce first, then prepare activation |
-| R18-12 | P2 | v2 profile lacks complete two-build tool proof | Both reports and the package agree byte-for-byte on verifier, client and adminTool |
-| R18-13 | P3 | Early-exit codepoint check became a full-string allocation | Restore the two-codepoint check and fix the same allocation in `getEmojiWidth` |
+| ID     | Pri | Confirmed issue                                                                                                                        | Closure standard                                                                                    |
+| ------ | --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| R18-01 | P1  | Upgrade destinations unrestricted; administrator commands not safely quoted (a manifest path can inject an executable shell separator) | Fixed artifact-to-installation mapping; safely rendered arguments; unexpected destinations rejected |
+| R18-02 | P1  | CLI record publication bypasses production path authorization                                                                          | Denial yields zero directory creation, zero record writes and zero sends                            |
+| R18-03 | P1  | Same-binding reuse bypasses a previously failed fsync                                                                                  | Re-verify the complete record and establish durability before reuse                                 |
+| R18-04 | P1  | Record mode prints intent instead of querying the Broker; explicit conflicts ignored                                                   | Query the Broker; reject binding conflicts before querying                                          |
+| R18-05 | P1  | Standalone client never publishes a record before execute, while its documentation claims it does                                      | Share the authorized, durable, pre-send publication path                                            |
+| R18-06 | P1  | Standalone exit codes disagree with the production evaluator                                                                           | Share `evaluateCleanupBrokerResult`; cover the full outcome matrix                                  |
+| R18-07 | P1  | Link, file-replacement and read-boundary protections incomplete                                                                        | Bounded FD reads plus ancestor and file-identity checks, proven by regression                       |
+| R18-08 | P2  | Short write still reports publication success                                                                                          | Write all bytes or refuse; zero sends on failure                                                    |
+| R18-09 | P2  | Upgrade actions derive only from the old manifest and omit the Broker                                                                  | Candidate fixed layout including a Broker install-or-replace action                                 |
+| R18-10 | P2  | Target evidence checked only for existence; freshness gate lost                                                                        | Strict evidence and validity checks; unmet gates preserved                                          |
+| R18-11 | P2  | Unactivated startup blocked by the activation gate that needs its nonce                                                                | Obtain the real nonce first, then prepare activation                                                |
+| R18-12 | P2  | v2 profile lacks complete two-build tool proof                                                                                         | Both reports and the package agree byte-for-byte on verifier, client and adminTool                  |
+| R18-13 | P3  | Early-exit codepoint check became a full-string allocation                                                                             | Restore the two-codepoint check and fix the same allocation in `getEmojiWidth`                      |
 
 ### Independently listed acceptance items
 
@@ -838,24 +839,24 @@ projections, three derived bindings).
 
 ### Results actually obtained
 
-| Check | Command | Result |
-|---|---|---|
-| Affected suites, pass 1 | `bunx vitest run <11 suites>` | 306 passed, 0 failed |
-| Affected suites, pass 2 | same | 306 passed, 0 failed |
-| Affected suites, pass 3 | same | 306 passed, 0 failed |
-| Typecheck | `bun run typecheck` | exit 0 |
-| Build | `bun run build` | exit 0 |
-| Lint | `bunx eslint . --format json` | 0 errors, 0 warnings |
-| Workspace | `openslack workspace validate` | PASS |
-| Golden evals | `openslack self eval --suite golden` | 7/7 passed |
-| Genesis | `bash scripts/genesis-validate.sh` | PASS (5/5) |
-| Go vet | `go vet ./...` (WSL2 Linux) | exit 0 |
-| Go race | `go test -race ./...` (WSL2 Linux) | exit 0, all packages ok |
-| Go contracts | `go test ./tests/contracts/` | ok |
-| Docs verify | `bun run docs:verify` | verified |
-| Docs migration | `bun run docs:migration-check` | 103 manifest entries passed |
-| Docs notification | `bun run docs:notification-verify` | passed |
-| Status | `openslack status verify` | no drift |
+| Check                   | Command                              | Result                      |
+| ----------------------- | ------------------------------------ | --------------------------- |
+| Affected suites, pass 1 | `bunx vitest run <11 suites>`        | 306 passed, 0 failed        |
+| Affected suites, pass 2 | same                                 | 306 passed, 0 failed        |
+| Affected suites, pass 3 | same                                 | 306 passed, 0 failed        |
+| Typecheck               | `bun run typecheck`                  | exit 0                      |
+| Build                   | `bun run build`                      | exit 0                      |
+| Lint                    | `bunx eslint . --format json`        | 0 errors, 0 warnings        |
+| Workspace               | `openslack workspace validate`       | PASS                        |
+| Golden evals            | `openslack self eval --suite golden` | 7/7 passed                  |
+| Genesis                 | `bash scripts/genesis-validate.sh`   | PASS (5/5)                  |
+| Go vet                  | `go vet ./...` (WSL2 Linux)          | exit 0                      |
+| Go race                 | `go test -race ./...` (WSL2 Linux)   | exit 0, all packages ok     |
+| Go contracts            | `go test ./tests/contracts/`         | ok                          |
+| Docs verify             | `bun run docs:verify`                | verified                    |
+| Docs migration          | `bun run docs:migration-check`       | 103 manifest entries passed |
+| Docs notification       | `bun run docs:notification-verify`   | passed                      |
+| Status                  | `openslack status verify`            | no drift                    |
 
 ### Go `-race` is not available on the Windows host
 
@@ -870,8 +871,8 @@ no Windows result is presented as a substitute for it.
 ### One environment-induced test failure, reproduced and explained
 
 The first complete Vitest run reported 7,405 passed and **1 failed**:
-`apps/mcp/src/__tests__/qoder-skill.test.ts` — *runs the PowerShell installer
-idempotently and rejects a relative override*.
+`apps/mcp/src/__tests__/qoder-skill.test.ts` — _runs the PowerShell installer
+idempotently and rejects a relative override_.
 
 Cause, established by direct measurement rather than assumption:
 
@@ -890,12 +891,12 @@ The installer itself is correct: run directly it exits 0 and reports
 Isolation, measured rather than inferred. Four spawns of
 `powershell -NoProfile -Command "Get-Command Get-FileHash"` from a Bun parent:
 
-| Child environment | `Get-FileHash` |
-|---|---|
-| full parent environment | MISSING |
-| parent minus **only** `PSModulePath` | FOUND |
-| `PATH` + `PATHEXT` only | FOUND |
-| `PATH` + `PATHEXT` + the parent `PSModulePath` | MISSING |
+| Child environment                              | `Get-FileHash` |
+| ---------------------------------------------- | -------------- |
+| full parent environment                        | MISSING        |
+| parent minus **only** `PSModulePath`           | FOUND          |
+| `PATH` + `PATHEXT` only                        | FOUND          |
+| `PATH` + `PATHEXT` + the parent `PSModulePath` | MISSING        |
 
 So `PSModulePath` alone decides it. A vitest worker was probed directly as well:
 it sees the inherited value when the parent has one, and `<ABSENT>` when the
@@ -939,10 +940,10 @@ required and the binding set, paths and scope are untouched.
 candidate. Both runs reported 7,486 declared cases in 536 files, and both
 generated files were byte-identical across runs:
 
-| File | SHA-256 after both runs |
-|---|---|
+| File                      | SHA-256 after both runs                                            |
+| ------------------------- | ------------------------------------------------------------------ |
 | `.openslack/modules.yaml` | `e2e467e6f6dcb38e0ff8ff31ab66d8bdb12e5cebb7860935f46bfbf7a49accc5` |
-| `docs/status/current.md` | `5049b39a9314dd5e3c91689993e9ff415ba86705be69c3343adbdDD333fcc564` |
+| `docs/status/current.md`  | `5049b39a9314dd5e3c91689993e9ff415ba86705be69c3343adbdDD333fcc564` |
 
 The worktree was clean after each run, so the counts are stable and there is no
 generation drift.
@@ -991,7 +992,7 @@ administrator after deployment.
 
 **Correction to the earlier environment note.** The prior entry recorded "no Node
 runtime is present anywhere on that filesystem" as the concern for this step.
-Measurement shows that is *not* the blocker: the driver is Bun, the pinned Node
+Measurement shows that is _not_ the blocker: the driver is Bun, the pinned Node
 24.18.1 is supplied as the `runtimeDirectory` input artifact, and the run reached
 the runtime-bytes check without any system Node. The real gate is the absent
 administrator-provisioned runtime and host evidence.
@@ -1007,14 +1008,14 @@ bot path (`scripts/bot-gh-pr-create.ps1` → `openslack delivery publish`), whic
 pushes the branch with the bot installation token and verifies the remote SHA
 equals the branch SHA before reporting.
 
-| Field | Value |
-|---|---|
-| PR | **#420** — https://github.com/Negentropy-Laby/OpenSlack/pull/420 |
-| Author | `app/openslack-agent-operator` (`is_bot: true`) |
-| Branch | `prms/pr418-followup-repair` |
-| Base | `main` (`94ca2d3f`) |
-| PRMS decision at creation | `BLOCKED_DRAFT`, owner agent |
-| After `pr ready` | `isDraft: false`, `reviewDecision: REVIEW_REQUIRED`, `mergeStateStatus: BLOCKED` |
+| Field                     | Value                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| PR                        | **#420** — https://github.com/Negentropy-Laby/OpenSlack/pull/420                 |
+| Author                    | `app/openslack-agent-operator` (`is_bot: true`)                                  |
+| Branch                    | `prms/pr418-followup-repair`                                                     |
+| Base                      | `main` (`94ca2d3f`)                                                              |
+| PRMS decision at creation | `BLOCKED_DRAFT`, owner agent                                                     |
+| After `pr ready`          | `isDraft: false`, `reviewDecision: REVIEW_REQUIRED`, `mergeStateStatus: BLOCKED` |
 
 The head is deliberately not pinned to one SHA here, because recording this
 section necessarily advanced the branch. The binding rule is that three values
@@ -1206,7 +1207,7 @@ This record is automated evidence, not approval, installation or qualification.
 | H2  | Expired packages and invalid current evidence lost their specific installation gates      | All validity issues remain visible. Invalid, expired, missing, unreadable or unknown evidence generates zero installation commands. The upgrade consumes the verifier's private immutable byte snapshot rather than rereading an unbound manifest.                                            |
 | H3  | Ordinary outstanding approvals made the standalone verifier permanently fail              | Integrity remains `valid`; `validityIssues` and `outstandingGates` are distinct, with combined `unmetGates` compatibility. Actual Node subprocesses exit 0 for fresh intact packages and 2 for expired, corrupt or unknown gates.                                                             |
 | H4  | A v2 profile could use tools not proven by both builds                                    | Both v2 reports and each build's verifier/client/adminTool inputs are mandatory. Top-level paths only cross-check; partial proofs, downgraded reports and inconsistent bytes refuse preparation. Genuine v1 packages retain their profile.                                                    |
-| H5  | A required empty verifier was accepted                                                    | Preparation and independent verification require nonempty tools. A v2 profile additionally binds their actual digest/size across both reports and package bytes; genuine v1 retains its original report requirements. Empty required-tool regressions refuse.                                                                                                                |
+| H5  | A required empty verifier was accepted                                                    | Preparation and independent verification require nonempty tools. A v2 profile additionally binds their actual digest/size across both reports and package bytes; genuine v1 retains its original report requirements. Empty required-tool regressions refuse.                                 |
 | H6  | Evidence could be unbounded, replaced or non-regular and block reads                      | Nonblocking, bounded FD reads reject FIFO, directory, symlink, hardlink, unsafe input permissions and replacement. Strict JSON rejects duplicate/unknown keys before evidence is trusted.                                                                                                     |
 | H7  | Activation planning depended on activation being complete                                 | Explicit prerequisite IDs are topologically ordered. Unactivated startup obtains the real nonce before governance preparation; graph tests reject cycles and later prerequisites.                                                                                                             |
 

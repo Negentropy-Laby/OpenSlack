@@ -142,6 +142,7 @@ ${
 }
 ### Validation
 - [ ] \`openslack workspace validate\`
+- [ ] \`bun run format:check\`
 - [ ] \`bun run typecheck\`
 - [ ] \`bun run test\`
 - [ ] \`openslack self eval --suite golden\`

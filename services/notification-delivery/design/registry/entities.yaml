@@ -6,7 +6,6 @@ purpose: >
   documents. Implementation evidence for B1-B4 is linked separately and does
   not change behavioral ownership.
 implementation_evidence: docs/testing/b1-b4-ac-evidence.json
-
 authority_rules:
   - Each identifier has exactly one behavioral authority.
   - OpenAPI owns public HTTP wire shapes; CDD owns behavior and internal contracts.
@@ -288,7 +287,7 @@ permission_map:
 
 config_map:
   NOTIFICATION_SERVICE_DEPLOYMENT_DIGEST:
-    value: "sha256:<64 lowercase hex from deployment-verified OCI image digest>"
+    value: 'sha256:<64 lowercase hex from deployment-verified OCI image digest>'
     required: true
     default: none
     persistence: process-only; never notification storage
@@ -302,7 +301,7 @@ config_map:
     value: 255
     authority: design/cdd/notification-store.md
   IDEMPOTENCY_KEY_CHARSET:
-    value: "^[A-Za-z0-9._-]{1,255}$"
+    value: '^[A-Za-z0-9._-]{1,255}$'
     authority: design/cdd/notification-store.md
   JUSTIFICATION_MIN_LEN:
     value: 20
@@ -326,7 +325,7 @@ config_map:
     authority: docs/architecture/architecture.md
   RECOVERY_INTERVAL:
     value: 5s
-    range: "(0, LEASE_TTL]"
+    range: '(0, LEASE_TTL]'
     authority: docs/architecture/architecture.md
   METRICS_COLLECTION_TIMEOUT:
     value: 2s
@@ -370,7 +369,7 @@ config_map:
     value: 60s
     authority: design/cdd/caller-access.md
   VENDOR_ID_CHARSET:
-    value: "^[a-z0-9-]{1,64}$"
+    value: '^[a-z0-9-]{1,64}$'
     authority: design/cdd/vendor-registry.md
   ENDPOINT_PORT_ALLOWLIST:
     value: [443]
@@ -412,7 +411,7 @@ config_map:
     value: 48
     authority: design/cdd/vendor-registry.md
   OWNING_SCOPE_CHARSET:
-    value: "^[a-z0-9._-]{1,128}$"
+    value: '^[a-z0-9._-]{1,128}$'
     authority: design/cdd/vendor-registry.md
   ACTOR_SCOPE_SET_MAX:
     value: 32
@@ -424,7 +423,7 @@ config_map:
     value: 32
     authority: design/cdd/vendor-registry.md
   ADMIN_IDEMPOTENCY_KEY_CHARSET:
-    value: "^[A-Za-z0-9._-]{1,255}$"
+    value: '^[A-Za-z0-9._-]{1,255}$'
     authority: design/cdd/vendor-registry.md
   DISABLE_REASON_MAX_BYTES:
     value: 1024
@@ -477,5 +476,5 @@ config_map:
     value: 1.26.5
     authority: standards/technical-preferences.md
   POSTGRESQL_SERVER:
-    value: "18.4"
+    value: '18.4'
     authority: standards/technical-preferences.md

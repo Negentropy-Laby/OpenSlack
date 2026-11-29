@@ -316,6 +316,7 @@ All non-trivial changes follow this path:
 Recommended validation before opening or updating a PR:
 
 ```bash
+bun run format:check
 bun run typecheck
 bun run test
 bun run -w run build

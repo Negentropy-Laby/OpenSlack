@@ -6,11 +6,7 @@ services:
       POSTGRES_DB: "${CANARY_POSTGRES_DB:?set CANARY_POSTGRES_DB}"
     ports: !reset []
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"',
-        ]
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 5s
       retries: 10

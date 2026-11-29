@@ -136,3 +136,24 @@ ADR-0003 当前 SHA 不再等于上文 pinned `1de7da07…`；其余 pinned arti
 - YAML registries parse with no duplicate keys;
 - local Markdown links resolve;
 - historical `ib4-r1-local-report.json` and `acceptance-report.json` remain byte-identical to `main`.
+
+## PR #443 independent artifact review (2026-11-29)
+
+The independent notification reviewer compared the following service-local bytes
+with commit `04e74637602e1324398ce9e1b0bf702f29bc54c3`. The eight changed
+artifacts referenced by earlier hash pins are recorded across the two archives;
+the design review archive also records the repaired vendor registry contract.
+
+| Artifact (service root)                                       | Baseline SHA-256                                                   | Reviewed SHA-256                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `docs/architecture/adr-0001-postgresql-outbox.md`             | `b30c07cf5adcd8a9ab57bbaf8b1fd094998f05c62718586bc30de0828ed263a6` | `a20e857277c73f8d8e5e551bdcb7a3017e261d20598bb863592ac38cff1f968a` |
+| `docs/architecture/adr-0004-ssrf-safe-http.md`                | `0bcfb2f88ca9182adaf57eadd0bf4f05ed45c6231004162a0ed2e5e2b6816543` | `e843b7f909e4193105e038e0f382beed4e784a64a816ec70dc1ba41476b0df2f` |
+| `docs/architecture/adr-0005-openslack-handoff-integration.md` | `1827b5337fbf1f11ee0e9f5d38866b03750d3d596c957b42460521db7c940bf8` | `289a97da9f95f3113f093f23928854bff326d74cce7648d6129efe33747cec06` |
+| `docs/operations/runbook.md`                                  | `2119418e3103d8c8d95c494fe4d7fd65dd10be5b26aea014e2843cb3761b9a6a` | `5852ef844836f4ea4ec148bb8315d63ad654ab0c98ab2662a99b25097547a52e` |
+
+The review verified the Go owning-scope rule, all six operation mappings, and
+the operations-control list boundaries against rendered Markdown. Vendor registry
+and notification store Go package tests passed. The dated pressure analysis now
+links the deferred-decisions section and the DELIVERY and VR-QUERY traceability
+families. Both frozen reports match the baseline bytes, and the current
+AC evidence index has the same JSON value as the baseline.

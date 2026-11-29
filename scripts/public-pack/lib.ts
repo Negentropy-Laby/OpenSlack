@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
@@ -11,7 +12,87 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { delimiter, isAbsolute, relative, resolve, sep } from 'node:path';
+
+/** Resolve the official or local npm.cmd layout, then let the caller pass argv directly to Node. */
+export function resolveWindowsNpmCli(cwd: string, childEnv: NodeJS.ProcessEnv): string {
+  const extensions = (childEnv.PATHEXT ?? childEnv.Pathext ?? '.COM;.EXE;.BAT;.CMD')
+    .toLowerCase()
+    .split(';')
+    .filter((ext) => /^\.[a-z0-9]+$/u.test(ext));
+  for (const entry of (childEnv.PATH ?? childEnv.Path ?? '').split(delimiter).filter(Boolean)) {
+    const directory = resolve(cwd, entry.replace(/^"(.*)"$/u, '$1'));
+    const extension = extensions.find((ext) => existsSync(resolve(directory, 'npm' + ext)));
+    if (!extension) continue;
+    if (extension !== '.cmd')
+      throw new Error(
+        'Unsupported npm' +
+          extension +
+          ' on PATH in ' +
+          directory +
+          '. Use official npm or its local .bin shim.',
+      );
+    const shim = readFileSync(resolve(directory, 'npm.cmd'), 'utf8')
+      .replaceAll('\\', '/')
+      .toLowerCase();
+    const local = /(?:%~dp0|%dp0%)\/?\.\.\/npm\/bin\/npm-cli\.js\b/u.test(shim);
+    const official = /(?:%~dp0|%dp0%)\/?node_modules\/npm\/bin\/npm-cli\.js\b/u.test(shim);
+    if ((!official && !local) || shim.includes('corepack')) {
+      throw new Error(
+        'Unsupported npm.cmd layout in ' + directory + '. Use official npm or its local .bin shim.',
+      );
+    }
+    if (local) {
+      const cli = resolve(directory, '../npm/bin/npm-cli.js');
+      if (existsSync(cli)) return cli;
+      throw new Error('Cannot locate npm-cli.js behind the local npm.cmd in ' + directory);
+    }
+    const bundled = resolve(directory, 'node_modules/npm/bin/npm-cli.js');
+    const prefixHelper = resolve(directory, 'node_modules/npm/bin/npm-prefix.js');
+    if (existsSync(prefixHelper)) {
+      // The official npm.cmd asks its bundled npm for the configured global prefix.
+      // Only this lookup needs the caller's prefix settings; pack/install stay isolated.
+      const env = { ...childEnv };
+      for (const key of [
+        'npm_config_prefix',
+        'npm_config_userconfig',
+        'npm_config_globalconfig',
+        'HOME',
+        'USERPROFILE',
+        'PREFIX',
+      ]) {
+        const value = process.env[key] ?? process.env[key.toUpperCase()];
+        if (value !== undefined) env[key] = value;
+      }
+      const adjacentNode = resolve(directory, 'node.exe');
+      const probe = spawnSync(existsSync(adjacentNode) ? adjacentNode : 'node', [prefixHelper], {
+        cwd,
+        env,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 15000,
+      });
+      const prefix = probe.stdout?.trim();
+      if (probe.status !== 0 || !prefix || !isAbsolute(prefix)) {
+        const reason =
+          (probe.error as NodeJS.ErrnoException | undefined)?.code ??
+          (probe.status === 0 ? 'invalid prefix output' : 'exit ' + (probe.status ?? probe.signal));
+        throw new Error(
+          'Cannot determine the global prefix selected by npm.cmd in ' +
+            directory +
+            ' (' +
+            reason +
+            ').',
+        );
+      }
+      const globalCli = resolve(prefix, 'node_modules/npm/bin/npm-cli.js');
+      if (existsSync(globalCli)) return globalCli;
+    }
+    if (existsSync(bundled)) return bundled;
+    throw new Error('Cannot locate npm-cli.js behind the official npm.cmd in ' + directory);
+  }
+  throw new Error('Cannot locate npm-cli.js behind npm.cmd on PATH.');
+}
 
 export const PUBLIC_VERSION = '0.2.0';
 export const PUBLIC_PACKAGES = Object.freeze([

@@ -1,6 +1,10 @@
+import { parse as parseYaml } from 'yaml';
+import { format, resolveConfig, type Config, type Options } from 'prettier';
+import { minimatch } from 'minimatch';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { inferWorkflowPatternId } from '@openslack/core';
 import { loadWorkflow } from './loader.js';
 import { ALWAYS_FORBIDDEN } from './manifest-validator.js';
@@ -132,6 +136,35 @@ export async function run(ctx, args) {
 `;
 }
 
+// Workspace configuration is data: never load its JavaScript configuration or plugins.
+async function draftFormatOptions(root: string, path: string): Promise<Options> {
+  const editor = await resolveConfig(path, {
+    config: fileURLToPath(new URL('../package.json', import.meta.url)),
+    editorconfig: true,
+  });
+  const raw = await readFile(join(root, '.prettierrc'), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '{}';
+      throw error;
+    },
+  );
+  const { overrides, ...defaults }: Config = parseYaml(raw) ?? {};
+  const layout = { ...editor, ...defaults };
+  const name = relative(root, path).split(sep).join('/');
+  const matches = (patterns: string | string[] = []) =>
+    [patterns]
+      .flat()
+      .some((pattern) =>
+        minimatch(name, pattern, { dot: true, matchBase: !pattern.includes('/') }),
+      );
+
+  for (const override of overrides ?? []) {
+    if (matches(override.files) && !matches(override.excludeFiles))
+      Object.assign(layout, override.options);
+  }
+  return { ...layout, plugins: [], parser: 'babel', filepath: path };
+}
+
 export async function generateWorkflowDraft(
   options: GenerateWorkflowDraftOptions,
 ): Promise<WorkflowDraft> {
@@ -141,11 +174,14 @@ export async function generateWorkflowDraft(
   const pattern = selectPattern(prompt, options.pattern);
   const createdAt = new Date().toISOString();
   const manifest = createManifest(prompt, pattern, createdAt);
-  const script = renderScript(manifest, prompt, pattern);
   const draftId = options.draftId ?? `${manifest.name}-${Date.now().toString(36)}`;
   const dir = resolve(rootDir, '.openslack', 'workflows', 'drafts');
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${draftId}.mjs`);
+  const script = await format(
+    renderScript(manifest, prompt, pattern),
+    await draftFormatOptions(rootDir, path),
+  );
   await writeFile(path, script, 'utf-8');
   return {
     draftId,

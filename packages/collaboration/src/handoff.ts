@@ -65,7 +65,7 @@ export function createHandoff(params: {
 
   const dir = getHandoffDir();
   const path = join(dir, `${handoff.id}.yaml`);
-  writeFileSync(path, stringifyYaml(handoff), 'utf-8');
+  writeFileSync(path, `# prettier-ignore\n${stringifyYaml(handoff)}`, 'utf-8');
 
   return handoff;
 }
@@ -121,7 +121,7 @@ export function acceptHandoff(id: string): Handoff | undefined {
 
   const dir = getHandoffDir();
   const path = join(dir, `${id}.yaml`);
-  writeFileSync(path, stringifyYaml(handoff), 'utf-8');
+  writeFileSync(path, `# prettier-ignore\n${stringifyYaml(handoff)}`, 'utf-8');
 
   return handoff;
 }
@@ -136,7 +136,7 @@ export function closeHandoff(id: string): Handoff | undefined {
 
   const dir = getHandoffDir();
   const path = join(dir, `${id}.yaml`);
-  writeFileSync(path, stringifyYaml(handoff), 'utf-8');
+  writeFileSync(path, `# prettier-ignore\n${stringifyYaml(handoff)}`, 'utf-8');
 
   return handoff;
 }
