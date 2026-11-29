@@ -716,80 +716,158 @@ describe('workflow effect D2 authorization', () => {
     expect(value.boundary.outcome).toHaveBeenCalledTimes(2);
   });
 
-  it('cancels before claim and after durable outcome at the closed D2 boundaries', async () => {
-    const before = await fixture();
-    const beforePending = await createPending(before.makePort());
-    await approve(before, beforePending.pending.approvalId);
-    const beforeController = new AbortController();
-    const beforeStore = {
-      appendAuditRecord: vi.fn(async () => undefined),
-      appendLog: vi.fn(async () => undefined),
-    } as unknown as RunStore;
-    const beforeRuntime = hostRuntime(before, beforeStore, {
-      signal: beforeController.signal,
-      onConfirm: async () => {
-        beforeController.abort(new Error('cancel before claim'));
-        return true;
-      },
-    });
-    await expect(beforeRuntime.openslack.governance.audit('bounded audit')).rejects.toMatchObject({
-      name: 'WorkflowExecutionCancelledError',
-      boundary: 'effect_execution',
-    });
-    expect(beforeStore.appendAuditRecord).not.toHaveBeenCalled();
+  describe('approved audit recovery', () => {
+    const timeout = platformTestTimeout(5_000);
 
-    const after = await fixture();
-    const afterPending = await createPending(after.makePort());
-    await approve(after, afterPending.pending.approvalId);
-    const afterController = new AbortController();
-    after.boundary.outcome.mockImplementation(async () => {
-      afterController.abort(new Error('cancel after durable outcome'));
-    });
-    const afterStore = {
-      appendAuditRecord: vi.fn(async () => undefined),
-      appendLog: vi.fn(async () => undefined),
-    } as unknown as RunStore;
-    const afterRuntime = hostRuntime(after, afterStore, { signal: afterController.signal });
-    await expect(afterRuntime.openslack.governance.audit('bounded audit')).rejects.toMatchObject({
-      name: 'WorkflowExecutionCancelledError',
-      boundary: 'effect_outcome',
-    });
-    expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
-    await expect(
-      hostRuntime(after, afterStore).openslack.governance.audit('bounded audit'),
-    ).resolves.toBeUndefined();
-    expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
-  });
+    function useApprovedAudit() {
+      let value: Awaited<ReturnType<typeof fixture>>;
+      let port: WorkflowEffectAuthorizationPort;
+      let approvalId: string;
+      beforeEach(
+        () =>
+          trackRevisionPhase(async (ownedRoots) => {
+            value = await fixture(undefined, undefined, ownedRoots);
+            port = value.makePort();
+            approvalId = (await createPending(port)).pending.approvalId;
+          }),
+        timeout,
+      );
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            await approve(value, approvalId);
+          }),
+        timeout,
+      );
+      return () => ({ value, port, approvalId });
+    }
 
-  it('requires an exact v2 decision, claims once, and replays after restart', async () => {
-    const value = await fixture();
-    const first = value.makePort();
-    const { pending } = await createPending(first);
-    await approve(value, pending.approvalId);
+    const firstAudit = useApprovedAudit();
+    describe('cancellation boundaries', () => {
+      const secondAudit = useApprovedAudit();
+      it('cancels before claim and after durable outcome at the closed D2 boundaries', () =>
+        trackRevisionPhase(async () => {
+          const { value: before } = firstAudit();
+          const beforeController = new AbortController();
+          const beforeStore = {
+            appendAuditRecord: vi.fn(async () => undefined),
+            appendLog: vi.fn(async () => undefined),
+          } as unknown as RunStore;
+          const beforeRuntime = hostRuntime(before, beforeStore, {
+            signal: beforeController.signal,
+            onConfirm: async () => {
+              beforeController.abort(new Error('cancel before claim'));
+              return true;
+            },
+          });
+          await expect(
+            beforeRuntime.openslack.governance.audit('bounded audit'),
+          ).rejects.toMatchObject({
+            name: 'WorkflowExecutionCancelledError',
+            boundary: 'effect_execution',
+          });
+          expect(beforeStore.appendAuditRecord).not.toHaveBeenCalled();
 
-    const resumed = value.makePort();
-    const prepared = await resumed.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
+          const { value: after } = secondAudit();
+          const afterController = new AbortController();
+          after.boundary.outcome.mockImplementation(async () => {
+            afterController.abort(new Error('cancel after durable outcome'));
+          });
+          const afterStore = {
+            appendAuditRecord: vi.fn(async () => undefined),
+            appendLog: vi.fn(async () => undefined),
+          } as unknown as RunStore;
+          const afterRuntime = hostRuntime(after, afterStore, { signal: afterController.signal });
+          await expect(
+            afterRuntime.openslack.governance.audit('bounded audit'),
+          ).rejects.toMatchObject({
+            name: 'WorkflowExecutionCancelledError',
+            boundary: 'effect_outcome',
+          });
+          expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
+          await expect(
+            hostRuntime(after, afterStore).openslack.governance.audit('bounded audit'),
+          ).resolves.toBeUndefined();
+          expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
+        }));
     });
-    const claim = await resumed.authorize(prepared);
-    expect(claim.disposition).toBe('claimed');
-    if (claim.disposition !== 'claimed') throw new Error('expected claim');
-    await resumed.complete(claim.authority, { ok: true });
 
-    const restarted = value.makePort();
-    const replayPrepared = await restarted.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    await expect(restarted.authorize(replayPrepared)).resolves.toMatchObject({
-      disposition: 'replay',
-      value: { ok: true },
-      executionId: claim.executionId,
+    it('requires an exact v2 decision, claims once, and replays after restart', () =>
+      trackRevisionPhase(async () => {
+        const { value } = firstAudit();
+
+        const resumed = value.makePort();
+        const prepared = await resumed.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        const claim = await resumed.authorize(prepared);
+        expect(claim.disposition).toBe('claimed');
+        if (claim.disposition !== 'claimed') throw new Error('expected claim');
+        await resumed.complete(claim.authority, { ok: true });
+
+        const restarted = value.makePort();
+        const replayPrepared = await restarted.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        await expect(restarted.authorize(replayPrepared)).resolves.toMatchObject({
+          disposition: 'replay',
+          value: { ok: true },
+          executionId: claim.executionId,
+        });
+      }));
+
+    describe('successive evaluations', () => {
+      let firstExecutionId: string;
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            const { value } = firstAudit();
+            const resumedFirst = value.makePort();
+            const firstPrepared = await resumedFirst.prepare({
+              runId: 'run-1',
+              evaluationIndex: 1,
+              operation: 'openslack.governance.audit',
+              detail: 'bounded audit',
+            });
+            const firstClaim = await resumedFirst.authorize(firstPrepared);
+            expect(firstClaim.disposition).toBe('claimed');
+            if (firstClaim.disposition !== 'claimed') throw new Error('expected first claim');
+            await resumedFirst.complete(firstClaim.authority, undefined);
+            firstExecutionId = firstClaim.executionId;
+          }),
+        timeout,
+      );
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            const { value, port, approvalId } = firstAudit();
+            const { pending } = await createPending(port, 2);
+            expect(pending.approvalId).not.toBe(approvalId);
+            await approve(value, pending.approvalId);
+          }),
+        timeout,
+      );
+      it('keeps identical effect contents distinct by deterministic evaluation occurrence', () =>
+        trackRevisionPhase(async () => {
+          const { value } = firstAudit();
+          const secondPort = value.makePort();
+          const resumedSecond = await secondPort.prepare({
+            runId: 'run-1',
+            evaluationIndex: 2,
+            operation: 'openslack.governance.audit',
+            detail: 'bounded audit',
+          });
+          const secondClaim = await secondPort.authorize(resumedSecond);
+          expect(secondClaim.disposition).toBe('claimed');
+          if (secondClaim.disposition !== 'claimed') throw new Error('expected second claim');
+          expect(secondClaim.executionId).not.toBe(firstExecutionId);
+        }));
     });
   });
 
@@ -1260,56 +1338,6 @@ describe('workflow effect D2 authorization', () => {
         ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_LIMIT_EXCEEDED' });
       }));
   });
-
-  it('keeps identical effect contents distinct by deterministic evaluation occurrence', () =>
-    trackRevisionPhase(async (ownedRoots) => {
-      const value = await measureFixturePhase('preparation', () =>
-        fixture(undefined, undefined, ownedRoots),
-      );
-      await measureFixturePhase('protocol', async () => {
-        const port = value.makePort();
-        const first = await createPending(port);
-        await approve(value, first.pending.approvalId);
-        const resumedFirst = value.makePort();
-        const firstPrepared = await resumedFirst.prepare({
-          runId: 'run-1',
-          evaluationIndex: 1,
-          operation: 'openslack.governance.audit',
-          detail: 'bounded audit',
-        });
-        const firstClaim = await resumedFirst.authorize(firstPrepared);
-        expect(firstClaim.disposition).toBe('claimed');
-        if (firstClaim.disposition !== 'claimed') throw new Error('expected first claim');
-        await resumedFirst.complete(firstClaim.authority, undefined);
-
-        const secondPrepared = await port.prepare({
-          runId: 'run-1',
-          evaluationIndex: 2,
-          operation: 'openslack.governance.audit',
-          detail: 'bounded audit',
-        });
-        let secondPending: WorkflowEffectApprovalPendingError | undefined;
-        try {
-          await port.authorize(secondPrepared);
-        } catch (error) {
-          if (error instanceof WorkflowEffectApprovalPendingError) secondPending = error;
-          else throw error;
-        }
-        expect(secondPending?.approvalId).not.toBe(first.pending.approvalId);
-        await approve(value, secondPending!.approvalId);
-        const secondPort = value.makePort();
-        const resumedSecond = await secondPort.prepare({
-          runId: 'run-1',
-          evaluationIndex: 2,
-          operation: 'openslack.governance.audit',
-          detail: 'bounded audit',
-        });
-        const secondClaim = await secondPort.authorize(resumedSecond);
-        expect(secondClaim.disposition).toBe('claimed');
-        if (secondClaim.disposition !== 'claimed') throw new Error('expected second claim');
-        expect(secondClaim.executionId).not.toBe(firstClaim.executionId);
-      });
-    }));
 
   it('recovers a committed v2 decision from the prepared decision journal after restart', async () => {
     const value = await fixture('2026-10-01T00:00:00.000Z');

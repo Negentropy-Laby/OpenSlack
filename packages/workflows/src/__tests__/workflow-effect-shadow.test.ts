@@ -646,7 +646,10 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     contendWithExecutionClaim: boolean,
     cancelClaim: boolean,
     lifetime: ObservationLifetime,
-  ): AsyncGenerator<'approval_created' | 'resume_prepared', void> {
+  ): AsyncGenerator<
+    'approval_created' | 'resume_prepared' | 'decision_observed' | 'audit_recorded',
+    void
+  > {
     const approvalRoot = join(workspaceRoot, '.openslack.local', 'workflows', 'effect-approvals');
     let now = new Date().toISOString();
     let sequence = 2;
@@ -1030,6 +1033,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
         expect(recoveredWhileClaimHeld).toBe(true);
         expect(observerLockWaits).toBeLessThanOrEqual(1);
       }
+      yield 'decision_observed';
 
       now = new Date(Date.parse(now) + 1).toISOString();
       await approvals.markAuditProjected({
@@ -1063,6 +1067,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       expect(beforeReplay).toEqual([
         { executionId: claim.executionId, claimStatus: 'executed', ownerPid: null },
       ]);
+      yield 'audit_recorded';
       const replayPort = makePort();
       const replayPrepared = await replayPort.prepare({
         runId: 'run-1',
@@ -1167,6 +1172,15 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       activePhase = scenario.next();
       expect(await activePhase).toEqual({ done: false, value: 'resume_prepared' });
     }, timeout);
+
+    if (variant === 'approved' || variant === 'contended') {
+      for (const checkpoint of ['decision_observed', 'audit_recorded'] as const) {
+        beforeEach(async () => {
+          activePhase = scenario.next();
+          expect(await activePhase).toEqual({ done: false, value: checkpoint });
+        }, timeout);
+      }
+    }
 
     it(
       name,
