@@ -52,7 +52,10 @@ describe('native release workflow integrity', () => {
       ['npm-stage-publish.yml', ['publish']],
       ['openslack-issue-done.yml', ['on-pr-merged']],
       ['openslack-release.yml', ['build', 'node22-core']],
-      ['openslack-reusable-validate.yml', ['validate', 'node22-core', 'macos-read-paths']],
+      [
+        'openslack-reusable-validate.yml',
+        ['public-pack', 'validate', 'node22-core', 'macos-read-paths'],
+      ],
       ['openslack-self-canary.yml', ['canary']],
       ['openslack-self-observe.yml', ['observe']],
       ['openslack-self-validate.yml', ['classify']],
@@ -150,6 +153,36 @@ describe('native release workflow integrity', () => {
       'the required Harness project must have a fresh witness before Vitest loads any project',
     ).toBeGreaterThanOrEqual(0);
     expect(release.jobs.build.steps.indexOf(isolation)).toBeGreaterThan(pluginIndex);
+  });
+
+  it('fails required PR validation for package build, digest comparison or formatting failures', () => {
+    const { jobs } = parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../../../.github/workflows/openslack-reusable-validate.yml'),
+        'utf8',
+      ),
+    );
+    const pack = jobs['public-pack'];
+    expect(pack.strategy.matrix.runner).toEqual(['ubuntu-24.04', 'windows-2022']);
+    expect(pack.permissions).toEqual({ contents: 'read' });
+    expect(pack.steps).toContainEqual({ run: 'bun run public:verify' });
+
+    const required = jobs.validate;
+    expect(required.needs).toBe('public-pack');
+    expect(required.if).toBe('${{ always() }}');
+    expect(required.steps[0]).toMatchObject({
+      if: "needs.public-pack.result != 'success'",
+      run: 'exit 1',
+    });
+    for (const command of [
+      'diff -u public-pack-digests-Linux/public-pack.json public-pack-digests-Windows/public-pack.json',
+      'bun run format:check',
+    ]) {
+      const step = required.steps.find((entry: { run?: string }) => entry.run === command);
+      expect(step).toBeDefined();
+      expect(step.if).toBeUndefined();
+      expect(step['continue-on-error']).toBeUndefined();
+    }
   });
 
   it('prepares pinned Go before plugin build and verifies its private module without service scaffolding', () => {
