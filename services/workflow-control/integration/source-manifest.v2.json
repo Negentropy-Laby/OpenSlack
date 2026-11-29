@@ -442,7 +442,7 @@
     },
     "budgetCompatibilityRegression": {
       "path": "packages/workflows/src/__tests__/workflow-budget-manifest-compatibility.test.ts",
-      "sha256": "00ac9079251ad945d86299ae78cc96aff5b695d7851f492035eeac316ac45f47"
+      "sha256": "3bcefb9d159ee787956170c21fe79ff264f02d65644acc452fb74ce32b9f276c"
     },
     "bindingSchemaFieldRules": {
       "path": "scripts/workflow-runner-authority-binding-contracts/schema-fields.ts",

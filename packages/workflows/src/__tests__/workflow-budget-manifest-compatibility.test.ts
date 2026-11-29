@@ -57,7 +57,7 @@ describe('append-only budget manifest compatibility', () => {
   it('projects a rotation into all consumers, detects drift, and refuses dropped compatibility', async () => {
     const temporary = await mkdtemp(resolve(tmpdir(), 'openslack-compatibility-'));
     try {
-      for (const path of [ledgerPath, historyPath, tsPath, apiPath]) {
+      for (const path of ['.prettierrc', ledgerPath, historyPath, tsPath, apiPath]) {
         await mkdir(resolve(temporary, path, '..'), { recursive: true });
         await writeFile(resolve(temporary, path), await readFile(resolve(root, path)));
       }

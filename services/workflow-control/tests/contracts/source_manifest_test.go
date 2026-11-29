@@ -604,7 +604,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"budgetCompatibilityRegression": {
 			Path:   "packages/workflows/src/__tests__/workflow-budget-manifest-compatibility.test.ts",
-			SHA256: "00ac9079251ad945d86299ae78cc96aff5b695d7851f492035eeac316ac45f47",
+			SHA256: "3bcefb9d159ee787956170c21fe79ff264f02d65644acc452fb74ce32b9f276c",
 		},
 		"bindingControlSequenceRules": {
 			Path:   "packages/workflows/contracts/workflow-runner-authority-binding/control-sequences.json",
