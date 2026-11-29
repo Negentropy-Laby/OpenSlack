@@ -31,6 +31,10 @@ import { productionJournalSecurity, writeExclusive } from '../workflow-control-s
 import * as journalOperations from '../workflow-control-shadow.js';
 import * as effectAuthorityOperations from '../workflow-effect-authority-store.js';
 import {
+  registerWorkflowEffectShadowObservationPort,
+  type WorkflowEffectShadowObservationScope,
+} from '../internal/workflow-effect-shadow-port.js';
+import {
   createWorkflowEffectLeaseAuthority,
   type WorkflowEffectLeaseBinding,
 } from '../internal/workflow-effect-lease-authority.js';
@@ -698,7 +702,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     let releaseExecutionClaim: (() => void) | undefined;
     let releasedExecutionClaim = false;
     let witnessedClaimLock = false;
-    let recoveredWhileClaimHeld = false;
+    let recoveryRequestedWhileClaimHeld = false;
     let observerLockWaits = 0;
     const seen = new Set<string>();
     let failFirstDelivery = true;
@@ -768,7 +772,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           diagnostics,
           journal,
           witnessedClaimLock,
-          recoveredWhileClaimHeld,
+          recoveryRequestedWhileClaimHeld,
           observerLockWaits,
         });
       } catch (error) {
@@ -776,18 +780,18 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           diagnostics,
           ...evidenceFailure(error),
           witnessedClaimLock,
-          recoveredWhileClaimHeld,
+          recoveryRequestedWhileClaimHeld,
           observerLockWaits,
         });
       }
     };
-    const makePort = () =>
+    const makePort = (effectShadowObservationPort = observer) =>
       createWorkflowEffectAuthorizationPort({
         workspaceRoot,
         effectBoundary: Object.freeze({ intent: vi.fn(), outcome: vi.fn() }),
         leaseAuthority: createWorkflowEffectLeaseAuthority(binding),
         now: () => now,
-        effectShadowObservationPort: observer,
+        effectShadowObservationPort,
       });
     const first = makePort();
     const prepared = await first.prepare({
@@ -844,7 +848,24 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       reasonHash: REASON_HASH,
       binding: decisionBinding,
     });
-    const resumed = makePort();
+    let claimCompleted = false;
+    const decisionNotifications: Array<{
+      scope: WorkflowEffectShadowObservationScope;
+      claimCompleted: boolean;
+    }> = [];
+    const resumed = makePort(
+      contendWithExecutionClaim
+        ? registerWorkflowEffectShadowObservationPort({
+            flush: () => observer.flush(),
+            replay: () => observer.replay(),
+            synchronize: () => observer.synchronize(),
+            observeAuthority(scope) {
+              decisionNotifications.push({ scope, claimCompleted });
+              observer.observeAuthority(scope);
+            },
+          })
+        : observer,
+    );
     const resumedPrepared = await resumed.prepare({
       runId: 'run-1',
       evaluationIndex: 1,
@@ -859,8 +880,18 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     let primaryError: unknown;
     try {
       let claimWriteStarted: Promise<void> | undefined;
-      let recoveryRequested = false;
       if (contendWithExecutionClaim) {
+        const store = effectAuthorityOperations.LocalWorkflowEffectAuthorityStore.prototype;
+        const claim = store.claim;
+        const claimSpy = vi.spyOn(store, 'claim').mockImplementation(async function (
+          this: typeof store,
+          ...args
+        ) {
+          const result = await claim.apply(this, args);
+          claimCompleted = true;
+          return result;
+        });
+        restoreSpies.push(() => claimSpy.mockRestore());
         let reportClaimWriteStarted!: () => void;
         claimWriteStarted = new Promise<void>((resolve, reject) => {
           reportClaimWriteStarted = resolve;
@@ -919,14 +950,12 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           .spyOn(effectAuthorityOperations, 'recoverWorkflowEffectAuthorityObservationPrefix')
           .mockImplementation(async (...args) => {
             expect(args.slice(1)).toEqual(['run-1', pending.approvalId, 1]);
-            recoveryRequested = true;
             await claimWriteStarted;
-            recoveredWhileClaimHeld ||= !releasedExecutionClaim;
+            recoveryRequestedWhileClaimHeld ||= !releasedExecutionClaim;
             recovering = true;
             try {
               const recovery = recover(...args);
-              // Recovery queues behind the same-process authority writer.
-              // Release once requested so the writer can commit and wake it.
+              // Let the writer finish once the independent recovery has been requested.
               releaseExecutionClaim?.();
               return await recovery;
             } finally {
@@ -1010,13 +1039,11 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           }),
         ]);
         // Exercise the independent observer while the claim writer still owns the lock.
-        if (!recoveryRequested) {
-          observer.observeAuthority({
-            runId: 'run-1',
-            approvalId: pending.approvalId,
-            evaluationIndex: 1,
-          });
-        }
+        observer.observeAuthority({
+          runId: 'run-1',
+          approvalId: pending.approvalId,
+          evaluationIndex: 1,
+        });
       }
       const claim = await authorizing;
       expect(claim).toMatchObject({ disposition: 'claimed' });
@@ -1030,7 +1057,13 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       ).toBe('approval_decided');
       if (contendWithExecutionClaim) {
         expect(witnessedClaimLock).toBe(true);
-        expect(recoveredWhileClaimHeld).toBe(true);
+        expect(recoveryRequestedWhileClaimHeld).toBe(true);
+        expect(decisionNotifications).toEqual([
+          {
+            scope: { runId: 'run-1', approvalId: pending.approvalId, evaluationIndex: 1 },
+            claimCompleted: true,
+          },
+        ]);
         expect(observerLockWaits).toBeLessThanOrEqual(1);
       }
       yield 'decision_observed';
