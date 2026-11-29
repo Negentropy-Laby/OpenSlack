@@ -222,7 +222,7 @@
     },
     "workflowPackageSurface": {
       "path": "packages/workflows/package.json",
-      "sha256": "80857380d97aa42eac6d585a646937f047e1a9ecb6bdd582736270afe17489a3"
+      "sha256": "442f04ee3da9ad85a38b283641d68569d452fd919431be0a469a8075b89d074d"
     },
     "workflowRunStoreSource": {
       "path": "packages/workflows/src/run-store.ts",

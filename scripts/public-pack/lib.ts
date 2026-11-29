@@ -16,12 +16,22 @@ import { delimiter, isAbsolute, relative, resolve, sep } from 'node:path';
 
 /** Resolve the official or local npm.cmd layout, then let the caller pass argv directly to Node. */
 export function resolveWindowsNpmCli(cwd: string, childEnv: NodeJS.ProcessEnv): string {
-  const directory = (childEnv.PATH ?? childEnv.Path ?? '')
-    .split(delimiter)
-    .filter(Boolean)
-    .map((entry) => resolve(cwd, entry.replace(/^"(.*)"$/u, '$1')))
-    .find((entry) => existsSync(resolve(entry, 'npm.cmd')));
-  if (directory) {
+  const extensions = (childEnv.PATHEXT ?? childEnv.Pathext ?? '.COM;.EXE;.BAT;.CMD')
+    .toLowerCase()
+    .split(';')
+    .filter((ext) => /^\.[a-z0-9]+$/u.test(ext));
+  for (const entry of (childEnv.PATH ?? childEnv.Path ?? '').split(delimiter).filter(Boolean)) {
+    const directory = resolve(cwd, entry.replace(/^"(.*)"$/u, '$1'));
+    const extension = extensions.find((ext) => existsSync(resolve(directory, 'npm' + ext)));
+    if (!extension) continue;
+    if (extension !== '.cmd')
+      throw new Error(
+        'Unsupported npm' +
+          extension +
+          ' on PATH in ' +
+          directory +
+          '. Use official npm or its local .bin shim.',
+      );
     const shim = readFileSync(resolve(directory, 'npm.cmd'), 'utf8')
       .replaceAll('\\', '/')
       .toLowerCase();

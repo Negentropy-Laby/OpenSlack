@@ -86,6 +86,10 @@ describe('Windows npm selection', () => {
     writeFileSync(cli, '');
     expect(resolveWindowsNpmCli(root, env)).toBe(cli);
     expect(resolveWindowsNpmCli(root, { ...env, PATH: '"shim"' })).toBe(cli);
+    writeFileSync(join(shim, 'npm.exe'), '');
+    expect(() => resolveWindowsNpmCli(root, env)).toThrow(/Unsupported npm.exe/);
+    expect(resolveWindowsNpmCli(root, { ...env, PATHEXT: '.CMD;.EXE' })).toBe(cli);
+    rmSync(join(shim, 'npm.exe'));
     writeFileSync(join(shim, 'npm.cmd'), '%dp0%/node_modules/corepack/dist/npm.js');
     expect(() => resolveWindowsNpmCli(root, env)).toThrow(/Unsupported npm.cmd/);
   });

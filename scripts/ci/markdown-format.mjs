@@ -57,7 +57,54 @@ export function assertMarkdownContent(source, formatted, path) {
   }
 }
 
-// A PR can contain both intentional edits and a mechanically rewritten Markdown block.
+// Count short rendered sequences so an unrelated edit to the same paragraph or
+// list cannot hide a formatter-introduced change. Inline code and link targets
+// are also tracked as individual values even if their surrounding prose changes.
+function contentWindows(source) {
+  const counts = new Map();
+  const parents = [];
+  const last = ['document-start', 'document-start'];
+  function count(key) {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  function emit(atom) {
+    count(JSON.stringify([...last, atom]));
+    last.shift();
+    last.push(atom);
+  }
+  function walk(tokens) {
+    for (const token of tokens) {
+      if (token.type === 'inline') {
+        walk(token.children ?? []);
+        continue;
+      }
+      if (token.nesting < 0) parents.pop();
+      if (token.type === 'text' || token.type === 'softbreak') {
+        const value = token.type === 'softbreak' ? ' ' : token.content;
+        for (const word of value.match(/[\p{L}\p{M}\p{N}_]+|\s+|[^\s]/gu) ?? []) {
+          emit(parents.join('/') + ':text:' + (/^\s+$/u.test(word) ? ' ' : word));
+        }
+        continue;
+      }
+      const atom = JSON.stringify([
+        parents.join('/'),
+        token.type,
+        token.attrs,
+        token.info.trim(),
+        token.content,
+        token.hidden,
+      ]);
+      emit(atom);
+      if (token.nesting > 0) parents.push(token.tag);
+      if (token.type === 'code_inline' || token.type === 'link_open') count(atom);
+    }
+  }
+  walk(markdown.parse(source, {}));
+  emit('document-end');
+  emit('document-end');
+  return counts;
+}
+
 export async function checkFormattedChanges(original, candidate, options, path) {
   if (original === candidate) return;
   const printed = await format(original, options);
@@ -65,22 +112,12 @@ export async function checkFormattedChanges(original, candidate, options, path) 
   if (printed === candidate) return assertMarkdownContent(original, candidate, path);
   try {
     assertMarkdownContent(original, printed, path);
-    return;
-  } catch (error) {
-    // Check only introduced formatter output. An author can repair the affected block.
-    const lines = original.split('\n');
-    const candidateBlocks = new Set(candidate.split(/\r?\n\s*\r?\n/u).map((part) => part.trim()));
-    for (const token of markdown.parse(original, {})) {
-      if (token.level !== 0 || !token.map) continue;
-      const block = lines.slice(token.map[0], token.map[1]).join('\n');
-      const rewritten = (await format(block, options)).trim();
-      if (
-        rewritten !== block.trim() &&
-        printed.includes(rewritten) &&
-        (candidateBlocks.has(rewritten) || candidate.includes('\n' + rewritten + '\n'))
-      ) {
-        assertMarkdownContent(block, rewritten, path + ' (base line ' + (token.map[0] + 1) + ')');
-      }
+  } catch (change) {
+    const before = contentWindows(original);
+    const after = contentWindows(candidate);
+    for (const [sequence, occurrences] of contentWindows(printed)) {
+      const baseline = before.get(sequence) ?? 0;
+      if (occurrences > baseline && (after.get(sequence) ?? 0) > baseline) throw change;
     }
   }
 }

@@ -35,6 +35,7 @@
     "@openslack/workspace": "workspace:*",
     "@openslack/agent-runtime": "workspace:*",
     "yaml": "^2.7.0",
-    "prettier": "^3.4.0"
+    "prettier": "^3.4.0",
+    "minimatch": "10.2.5"
   }
 }

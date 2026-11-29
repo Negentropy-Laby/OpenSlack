@@ -409,7 +409,7 @@ if ((bun --version).Trim() -ne "1.4.0") {
 }
 ```
 
-On Windows, use the official Node/npm installation or the local npm shim in `node_modules/.bin`. The verifier follows the first `npm.cmd` on PATH and reports an unsupported layout. Use the same npm installation for the version check and package verification.
+On Windows, use the official Node/npm installation or the local npm shim in `node_modules/.bin`. The verifier follows PATH and PATHEXT order. If an unsupported launcher takes precedence, it reports the selected layout. Use the same npm installation for the version check and package verification.
 
 Run from the clean source checkout:
 

@@ -29,6 +29,23 @@ describe('repository formatting and release evidence', () => {
       ),
     ).rejects.toThrow(/contract.md/);
     expect(() => assertMarkdownContent('turn', 'turr', 'meaning.md')).toThrow();
+    for (const original of ['- ' + text + '\n- Existing item\n', text + '. Existing tail.\n']) {
+      const candidate = (await format(original, { parser: 'markdown' })).replace(
+        'Existing',
+        'Revised',
+      );
+      await expect(
+        checkFormattedChanges(original, candidate, { parser: 'markdown' }, 'mixed.md'),
+      ).rejects.toThrow(/mixed.md/);
+      await expect(
+        checkFormattedChanges(
+          original,
+          original.replace('Existing', 'Revised'),
+          { parser: 'markdown' },
+          'edited.md',
+        ),
+      ).resolves.toBeUndefined();
+    }
     const table =
       '| Operation | Kind | Capability |\n| --- | --- | --- |\n| `transition(a | b | c)` | worker | record |\n';
     expect(() =>

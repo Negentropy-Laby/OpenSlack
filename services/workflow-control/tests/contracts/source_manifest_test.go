@@ -369,7 +369,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowPackageSurface": {
 			Path:   "packages/workflows/package.json",
-			SHA256: "80857380d97aa42eac6d585a646937f047e1a9ecb6bdd582736270afe17489a3",
+			SHA256: "442f04ee3da9ad85a38b283641d68569d452fd919431be0a469a8075b89d074d",
 		},
 		"workflowRunStoreSource": {
 			Path:   "packages/workflows/src/run-store.ts",
