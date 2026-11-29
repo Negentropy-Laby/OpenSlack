@@ -55,6 +55,24 @@ describe('repository formatting and release evidence', () => {
         'ops.md',
       ),
     ).toThrow(/ops.md:1/);
+    const brokenTable = await format(table, { parser: 'markdown' });
+    const repairedTable = table.replace('a | b | c', 'a\\\\|b\\\\|c');
+    await expect(
+      checkFormattedChanges(
+        table,
+        repairedTable + '\nMore details.\n',
+        { parser: 'markdown' },
+        'ops.md',
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      checkFormattedChanges(
+        table,
+        brokenTable + '\nMore details.\n',
+        { parser: 'markdown' },
+        'ops.md',
+      ),
+    ).rejects.toThrow();
     const safe = '| Field | Value |\n| --- | --- |\n| abc | **value** |\n';
     const printed = await format(safe, { parser: 'markdown' });
     expect(() => assertMarkdownContent(safe, printed, 'safe.md')).not.toThrow();
