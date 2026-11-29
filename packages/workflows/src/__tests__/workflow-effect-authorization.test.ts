@@ -276,12 +276,16 @@ async function fixture(
   };
 }
 
-async function createPending(port: WorkflowEffectAuthorizationPort) {
+async function createPending(
+  port: WorkflowEffectAuthorizationPort,
+  evaluationIndex = 1,
+  detail = 'bounded audit',
+) {
   const prepared = await port.prepare({
     runId: 'run-1',
-    evaluationIndex: 1,
+    evaluationIndex,
     operation: 'openslack.governance.audit',
-    detail: 'bounded audit',
+    detail,
   });
   let pending: WorkflowEffectApprovalPendingError | undefined;
   try {
@@ -873,75 +877,84 @@ describe('workflow effect D2 authorization', () => {
     ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH' });
   });
 
-  it('rejects a valid D1 artifact copied across two durable occurrences', async () => {
-    const value = await fixture();
-    const first = await createPending(value.makePort());
-    await approve(value, first.pending.approvalId);
-    const secondPort = value.makePort();
-    const secondPrepared = await secondPort.prepare({
-      runId: 'run-1',
-      evaluationIndex: 2,
-      operation: 'openslack.governance.audit',
-      detail: 'second audit',
-    });
-    let secondPending: WorkflowEffectApprovalPendingError | undefined;
-    try {
-      await secondPort.authorize(secondPrepared);
-    } catch (error) {
-      if (error instanceof WorkflowEffectApprovalPendingError) secondPending = error;
-      else throw error;
-    }
-    await approve(value, secondPending!.approvalId);
-    const records = await recordFiles(value);
-    const firstRecord = records.find((entry) => entry.value.evaluationIndex === 1)!;
-    const secondRecord = records.find((entry) => entry.value.evaluationIndex === 2)!;
-    firstRecord.value.artifact = secondRecord.value.artifact;
-    await writeCanonical(firstRecord.path, firstRecord.value);
+  describe('distinct durable occurrences', () => {
+    let value: Awaited<ReturnType<typeof fixture>>;
+    let approvalIds: Set<string>;
+    const timeout = platformTestTimeout(5_000);
 
-    await expect(
-      value.makePort().prepare({
-        runId: 'run-1',
-        evaluationIndex: 1,
-        operation: 'openslack.governance.audit',
-        detail: 'bounded audit',
-      }),
-    ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH' });
-  });
-
-  it('rechecks the host-minted occurrence identity inside the claim lock', async () => {
-    const value = await fixture();
-    const first = await createPending(value.makePort());
-    await approve(value, first.pending.approvalId);
-    const secondPort = value.makePort();
-    const secondPrepared = await secondPort.prepare({
-      runId: 'run-1',
-      evaluationIndex: 2,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    let secondPending: WorkflowEffectApprovalPendingError | undefined;
-    try {
-      await secondPort.authorize(secondPrepared);
-    } catch (error) {
-      if (error instanceof WorkflowEffectApprovalPendingError) secondPending = error;
-      else throw error;
-    }
-    await approve(value, secondPending!.approvalId);
-
-    const files = await recordFiles(value);
-    const firstFile = files.find((entry) => entry.value.evaluationIndex === 1)!;
-    const secondFile = files.find((entry) => entry.value.evaluationIndex === 2)!;
-    const store = new LocalWorkflowEffectAuthorityStore(value.approvalRoot, value.getNow);
-    const preparedOccurrence = await store.find(
-      value.binding,
-      1,
-      firstFile.value.effectKind as string,
-      firstFile.value.effectId as string,
-      firstFile.value.effectHash as string,
+    beforeEach(
+      () =>
+        trackRevisionPhase(async (ownedRoots) => {
+          value = await fixture(undefined, undefined, ownedRoots);
+          approvalIds = new Set();
+        }),
+      timeout,
     );
-    await writeFile(firstFile.path, await readFile(secondFile.path));
-    await expect(store.claim(preparedOccurrence!)).rejects.toMatchObject({
-      code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH',
+
+    function prepareApprovedOccurrence(evaluationIndex: number, detail: string) {
+      let approvalId: string;
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            const { pending } = await createPending(value.makePort(), evaluationIndex, detail);
+            approvalId = pending.approvalId;
+            expect(approvalIds.has(approvalId)).toBe(false);
+            approvalIds.add(approvalId);
+          }),
+        timeout,
+      );
+      beforeEach(
+        () => trackRevisionPhase(() => approve(value, approvalId).then(() => undefined)),
+        timeout,
+      );
+    }
+
+    prepareApprovedOccurrence(1, 'bounded audit');
+
+    describe('different audit details', () => {
+      prepareApprovedOccurrence(2, 'second audit');
+      it('rejects a valid D1 artifact copied across two durable occurrences', () =>
+        trackRevisionPhase(async () => {
+          const records = await recordFiles(value);
+          const firstRecord = records.find((entry) => entry.value.evaluationIndex === 1)!;
+          const secondRecord = records.find((entry) => entry.value.evaluationIndex === 2)!;
+          firstRecord.value.artifact = secondRecord.value.artifact;
+          await writeCanonical(firstRecord.path, firstRecord.value);
+          expect(JSON.parse(await readFile(firstRecord.path, 'utf8')).artifact).toEqual(
+            secondRecord.value.artifact,
+          );
+
+          await expect(
+            value.makePort().prepare({
+              runId: 'run-1',
+              evaluationIndex: 1,
+              operation: 'openslack.governance.audit',
+              detail: 'bounded audit',
+            }),
+          ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH' });
+        }));
+    });
+
+    describe('identical audit details', () => {
+      prepareApprovedOccurrence(2, 'bounded audit');
+      it('rechecks the host-minted occurrence identity inside the claim lock', () =>
+        trackRevisionPhase(async () => {
+          const files = await recordFiles(value);
+          const firstFile = files.find((entry) => entry.value.evaluationIndex === 1)!;
+          const secondFile = files.find((entry) => entry.value.evaluationIndex === 2)!;
+          const store = new LocalWorkflowEffectAuthorityStore(value.approvalRoot, value.getNow);
+          const preparedOccurrence = await store.find(
+            value.binding,
+            1,
+            firstFile.value.effectKind as string,
+            firstFile.value.effectId as string,
+            firstFile.value.effectHash as string,
+          );
+          await writeFile(firstFile.path, await readFile(secondFile.path));
+          await expect(store.claim(preparedOccurrence!)).rejects.toMatchObject({
+            code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH',
+          });
+        }));
     });
   });
 
