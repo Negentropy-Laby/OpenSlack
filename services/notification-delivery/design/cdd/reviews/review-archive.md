@@ -126,3 +126,25 @@ Run 03 reviewed SHA-256 基线：module-index `73520aa4…`、NS `20368484…`�
 Caller `94433bee…`、Delivery `dc8708fd…`、OC `4900107f…`、RO `976b2cb7…`、
 entities.yaml `b197e7ea…`、openapi.yaml `1ab4b4cf…`、tr-registry.yaml `3e0e36df…`、
 adr-registry.yaml `601b5459…`。
+
+## PR #443 independent artifact review (2026-11-29)
+
+The independent notification reviewer compared the following service-local bytes
+with commit `04e74637602e1324398ce9e1b0bf702f29bc54c3`. The eight changed
+artifacts referenced by earlier hash pins are recorded across the two archives;
+the vendor registry contract is included here as an additional reviewed repair.
+
+| Artifact (service root)                   | Baseline SHA-256                                                   | Reviewed SHA-256                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `design/cdd/delivery.md`                  | `dc8708fd485ba0ebbb20067701a8741f31cc235d66eab933ef146f26358f1910` | `c27c1833064f884d074da9925188b3e17d4f1247f104bf929b6d5a802d99eb79` |
+| `design/cdd/notification-store.md`        | `2036848471c027bcd6adfe8b48dccfff3b641b7eca7d049f062696177bf7d780` | `811e27783b9dd4aee9ee8f547e5ab6e16210b06bb1e1d38017c0b6814f0f23e0` |
+| `design/cdd/operations-control.md`        | `4900107f18113f44b54e4c5712e1d48df69356497a4b38a23eb7827dc7405895` | `a267390f975b911261a3a963bd3a29a8179df6c1497ca892b89bbec5d34b2d0d` |
+| `design/cdd/reliability-observability.md` | `976b2cb704b702bfc88e7ef07ebe91016bb94ac68791f53f218262e12dae1bdb` | `4dcc1140246b10909dfd445e72f5a0de6543b950906ace0f00db27d69fcb762a` |
+| `design/cdd/vendor-registry.md`           | `1e13e0b7b772a8c2fc4e1f6af8ea34051605a09e332be64bdb84b01f560d6a98` | `e4337f2c6016bb2757f341fb4dd437ca58fb8a2bf92d07710e7d97c333ffb035` |
+
+The review verified the Go owning-scope rule, all six operation mappings, and
+the operations-control list boundaries against rendered Markdown. Vendor registry
+and notification store Go package tests passed. The dated pressure analysis now
+links the deferred-decisions section and the DELIVERY and VR-QUERY traceability
+families. Both frozen reports match the baseline bytes, and the current
+AC evidence index has the same JSON value as the baseline.

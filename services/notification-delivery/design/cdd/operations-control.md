@@ -39,18 +39,18 @@ HTTP 行为契约；它组合 Caller Access 的操作员认证/授权与 Notific
 | `list_attempt_history` | `{items: AttemptProjection[],next_cursor?}`；item=`{attempt_seq,event_kind,result_kind?,outcome_class?,http_status?,error_code?,reason?,recorded_at}`                      |
 
 payload、幂等材料、指纹、凭证、lease/holder、actor、error summary、replay reason/justification 与原始
-供应商响应均不在 allowlist；请求不能通过字段选择器绕过。4. `preview_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
+供应商响应均不在 allowlist；请求不能通过字段选择器绕过。 4. `preview_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
 notification id。闭合响应为 `{items: ReplayPreviewResult[]}`，每项携带
 `input_index,notification_id`，且只能是
 `{outcome=eligible,current_state=dead,expected_version}` 或
 `{outcome=skipped,reason=not_found|not_dead,current_state?}`；`not_found` 不带 state/version，
 `not_dead` 只对已确认 scope 内既有通知返回 `current_state`。preview 零 Store/领域写入、零业务
-状态保留，允许去敏运行事件，返回值不是授权 token。5. `execute_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
+状态保留，允许去敏运行事件，返回值不是授权 token。 5. `execute_replay(items, justification, operator_principal)` 接受 1..100 个显式且唯一的
 `{notification_id, expected_version}`。每条仅调用 Store canonical
 `transition_request(replay, expected_state=dead, expected_version, justification,
    actor_context={kind=operator,actor_id=operator_principal.actor_id,
    vendor_scope=narrowed_vendor_scope,capabilities={replay}})`；不下传 key id、
-`managed_principal_scope` 或其他 capability。6. execute 按输入顺序逐条 best-effort，闭合响应为
+`managed_principal_scope` 或其他 capability。 6. execute 按输入顺序逐条 best-effort，闭合响应为
 `{succeeded: ReplaySucceeded[],skipped: ReplaySkipped[],failed: ReplayFailed[]}`：
 
 - succeeded item=`{input_index,notification_id,state=pending,version}`；

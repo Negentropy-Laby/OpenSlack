@@ -1,3 +1,4 @@
+import { format, resolveConfig } from 'prettier';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -180,13 +181,32 @@ describe('cleanup administrator Python tools', () => {
       }),
     );
   });
-  it('keeps generated Python and TS contracts synchronized on every platform without regeneration', () => {
+  it('keeps generated Python and TS contracts synchronized on every platform without regeneration', async () => {
     const result = run([
       join(repositoryRoot, 'scripts/cleanup-broker/generate-administration-contract.py'),
       '--check',
     ]);
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
+    const tsPath = join(
+      repositoryRoot,
+      'packages/pr/src/internal/cleanup-administration-contract.ts',
+    );
+    const reviewed = readFileSync(tsPath.replace(/\.ts$/u, '.json'), 'utf8').trim();
+    const source = readFileSync(tsPath, 'utf8');
+    const extended = JSON.stringify(
+      { ...JSON.parse(reviewed), note: 'say "hi" ' + 'long value '.repeat(25) },
+      null,
+      2,
+    );
+    const candidate = source.replace(reviewed, () => extended);
+    expect(candidate).not.toBe(source);
+    expect(
+      await format(candidate, {
+        ...(await resolveConfig(tsPath, { editorconfig: true })),
+        filepath: tsPath,
+      }),
+    ).toBe(candidate);
   });
   it('keeps the reviewed registry and actual helper bytes pinned on every platform', () => {
     const contract = JSON.parse(

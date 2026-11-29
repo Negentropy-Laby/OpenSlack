@@ -163,26 +163,38 @@ describe('native release workflow integrity', () => {
       ),
     );
     const pack = jobs['public-pack'];
-    expect(pack.strategy.matrix.runner).toEqual(['ubuntu-24.04', 'windows-2022']);
+    expect(jobs.platforms.steps[0].run).toContain('runners=["ubuntu-24.04","windows-2022"]');
+    expect(pack.strategy.matrix.runner).toBe('${{ fromJSON(needs.platforms.outputs.runners) }}');
+    expect(pack['timeout-minutes']).toBe(15);
     expect(pack.permissions).toEqual({ contents: 'read' });
     expect(pack.steps).toContainEqual({ run: 'bun run public:verify' });
-
-    const required = jobs.validate;
-    expect(required.needs).toBe('public-pack');
-    expect(required.if).toBe('${{ always() }}');
-    expect(required.steps[0]).toMatchObject({
-      if: "needs.public-pack.result != 'success'",
-      run: 'exit 1',
-    });
-    for (const command of [
-      'diff -u public-pack-digests-Linux/public-pack.json public-pack-digests-Windows/public-pack.json',
-      'bun run format:check',
-    ]) {
-      const step = required.steps.find((entry: { run?: string }) => entry.run === command);
-      expect(step).toBeDefined();
-      expect(step.if).toBeUndefined();
-      expect(step['continue-on-error']).toBeUndefined();
+    const publish = parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../../../.github/workflows/npm-stage-publish.yml'),
+        'utf8',
+      ),
+    ).jobs.publish;
+    for (const tool of ['node', 'bun']) {
+      const key = tool + '-version';
+      const pin = (job: typeof pack) =>
+        job.steps.find((step: { with?: Record<string, unknown> }) => step.with?.[key])?.with[key];
+      expect(pin(pack)).toBeTruthy();
+      expect(pin(pack)).toBe(pin(publish));
     }
+    for (const job of [pack, publish])
+      expect(job.steps).toContainEqual(expect.objectContaining({ run: 'npm run p6:npm:install' }));
+    expect(jobs.validate['timeout-minutes']).toBe(60);
+    expect(jobs.validate.steps).toContainEqual(
+      expect.objectContaining({ run: 'bun run format:check' }),
+    );
+    const required = jobs.result;
+    expect(required.name).toBe('validate');
+    expect(required.needs).toEqual(['platforms', 'public-pack', 'validate']);
+    expect(required.if).toBe('${{ always() }}');
+    for (const upstream of required.needs)
+      expect(required.steps[0].if).toContain('needs.' + upstream + ".result != 'success'");
+    expect(required.steps[0].run).toBe('exit 1');
+    expect(required.steps.at(-1).run).toContain('node scripts/ci/compare-public-manifests.mjs');
   });
 
   it('prepares pinned Go before plugin build and verifies its private module without service scaffolding', () => {

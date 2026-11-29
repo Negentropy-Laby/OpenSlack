@@ -3677,7 +3677,10 @@ async function projectedRunnerOpenAPI(map: ReadonlyMap<string, Buffer>): Promise
   }
   const after = end + openAPIBindingSchemaEnd.length;
   const projected = `${current.slice(0, start)}${openAPIBindingSchemaBlock(map)}${current.slice(after)}`;
-  return format(projected, { ...(await resolveConfig(filepath)), filepath });
+  return format(projected, {
+    ...(await resolveConfig(filepath, { editorconfig: true })),
+    filepath,
+  });
 }
 
 export async function generate(): Promise<void> {

@@ -182,9 +182,9 @@ context、JWT、mTLS 等）由 Architecture 决定。`actor_id` 来自全局唯�
 kind、scope 与 capability，不接受外部调用方在业务请求中自报 ActorContext。
 
 | 操作                                                                                | 必须的 `kind`          | 必须的 capability        |
-| ----------------------------------------------------------------------------------- | ---------------------- | ------------------------ | -------- | ------------------------ |
+| ----------------------------------------------------------------------------------- | ---------------------- | ------------------------ |
 | `claim`                                                                             | `worker`               | `claim_delivery`         |
-| `transition_request(succeed                                                         | retry                  | die)`                    | `worker` | `record_delivery_result` |
+| `transition_request(succeed \| retry \| die)`                                       | `worker`               | `record_delivery_result` |
 | `transition_request(replay)`                                                        | `operator`             | `replay`                 |
 | `recover_expired_leases`                                                            | `system`               | `recover_expired_leases` |
 | scoped `query_outbox` / `query_notification` / `list_dead` / `list_attempt_history` | `operator` 或 `system` | `read_notifications`     |

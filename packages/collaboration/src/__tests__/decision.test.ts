@@ -1,5 +1,6 @@
+import { check } from 'prettier';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -26,7 +27,7 @@ describe('decision', () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('records a decision', () => {
+  it('records a decision', async () => {
     const d = recordDecision({
       topic: 'Use TypeScript',
       decision: 'Migrate to TypeScript',
@@ -35,6 +36,8 @@ describe('decision', () => {
       tags: ['typescript', 'migration'],
     });
 
+    const generated = join(tmpDir, '.openslack', 'collaboration', 'decisions', d.id + '.yaml');
+    expect(await check(readFileSync(generated, 'utf8'), { filepath: generated })).toBe(true);
     expect(d.schema).toBe('openslack.decision.v1');
     expect(d.id.startsWith('DEC-')).toBe(true);
     expect(d.status).toBe('active');

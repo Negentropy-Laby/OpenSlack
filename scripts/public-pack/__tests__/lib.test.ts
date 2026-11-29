@@ -45,7 +45,7 @@ describe('Windows npm selection', () => {
     roots.push(root);
     const shim = join(root, 'shim');
     mkdirSync(shim);
-    writeFileSync(join(shim, 'npm.cmd'), '');
+    writeFileSync(join(shim, 'npm.cmd'), String.raw`%~dp0\node_modules\npm\bin\npm-cli.js`);
     return {
       root,
       shim,
@@ -80,10 +80,14 @@ describe('Windows npm selection', () => {
   it('resolves a package-manager bin shim and rejects an incomplete installation', () => {
     const { root, shim, env } = fixture();
     expect(() => resolveWindowsNpmCli(root, env)).toThrow(/Cannot locate npm-cli/);
+    writeFileSync(join(shim, 'npm.cmd'), '%dp0%/../npm/bin/npm-cli.js');
     const cli = join(shim, '../npm/bin/npm-cli.js');
     mkdirSync(dirname(cli), { recursive: true });
     writeFileSync(cli, '');
     expect(resolveWindowsNpmCli(root, env)).toBe(cli);
+    expect(resolveWindowsNpmCli(root, { ...env, PATH: '"shim"' })).toBe(cli);
+    writeFileSync(join(shim, 'npm.cmd'), '%dp0%/node_modules/corepack/dist/npm.js');
+    expect(() => resolveWindowsNpmCli(root, env)).toThrow(/Unsupported npm.cmd/);
   });
 });
 

@@ -36,6 +36,8 @@ publishing credentials to its child process.
 
 ## Local process and storage tests
 
+Run `bun run format:check` before opening or updating a PR.
+
 Run the repository tests under Node after `bun run typecheck`. Process fixtures
 use `scripts/testing/process-fixture.mjs` to normalize Windows `Path`/`PATH` and
 `PATHEXT`, verify Node/Bun executables, and select Git Bash on native Windows.

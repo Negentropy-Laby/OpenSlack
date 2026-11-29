@@ -232,3 +232,11 @@ CDD (`AC-STATE-04a, AC-ATT-04`), CTRL-006/007/008/018/024, `test-strategy.md` sc
 (Notification Store fields/indexes 21-22,28; ## Transaction Time and OCC),
 `delivery.md:103-108,165-166,181-189,193`, `reliability-observability.md`, `runbook.md:5-13,17-24`. Adds NO new AC ⇒
 Change Rule satisfied vacuously ⇒ NO `tr-registry.yaml` change.
+
+## Reference crosswalk for PR #443
+
+The earlier line numbers refer to the reviewed baseline. The schedule and
+metric-triggered decisions are in [Open Questions / Deferred Implementation Decisions](../notification-store.md#open-questions--deferred-implementation-decisions).
+For the comparison of planned test types, look up the `DELIVERY` and
+`VR-QUERY` families in the [traceability registry](../../../docs/architecture/tr-registry.yaml).
+The July decision and its evidence remain dated to the original review.

@@ -97,15 +97,16 @@ export async function synchronizeBudgetCompatibility(
     throw new Error(
       'Budget manifest changed; explicitly append its reviewed digest to compatibility.json before generating.',
     );
+  const sourceTs = resolve(root, tsRelative);
   const ts = await format(
     `// Generated from workflow-budget-authority/compatibility.json. Do not edit.\nexport const WORKFLOW_BUDGET_CURRENT_MANIFEST_SHA256 = ${JSON.stringify(ledger.current)} as const;\n// Original pre-source-lock manifest retained for historical fixtures and callers.\nexport const WORKFLOW_BUDGET_ORIGINAL_MANIFEST_SHA256 = ${JSON.stringify(ledger.accepted[0])} as const;\nexport const WORKFLOW_BUDGET_PREVIOUS_MANIFEST_SHA256 = ${JSON.stringify(ledger.accepted.at(-2))} as const;\nexport const WORKFLOW_BUDGET_ACCEPTED_MANIFEST_SHA256 = Object.freeze(${JSON.stringify(ledger.accepted)} as const);\nexport function isAcceptedWorkflowBudgetManifest(value: unknown): value is string { return typeof value === 'string' && (WORKFLOW_BUDGET_ACCEPTED_MANIFEST_SHA256 as readonly string[]).includes(value); }\n`,
-    { parser: 'typescript', singleQuote: true, printWidth: 96 },
+    { ...(await resolveConfig(sourceTs, { editorconfig: true })), filepath: sourceTs },
   );
   const go = `// Code generated from workflow-budget-authority/compatibility.json; DO NOT EDIT.\npackage budgetcontract\n\nconst CurrentManifestSHA256 = ${JSON.stringify(ledger.current)}\nconst OriginalManifestSHA256 = ${JSON.stringify(ledger.accepted[0])}\nconst PreviousManifestSHA256 = ${JSON.stringify(ledger.accepted.at(-2))}\n\nfunc AcceptedManifestSHA256() []string {\n\treturn []string{${ledger.accepted.map((hash) => JSON.stringify(hash)).join(', ')}}\n}\n\nfunc AcceptsManifestSHA256(value string) bool {\n\tswitch value {\n\tcase ${ledger.accepted.map((hash) => JSON.stringify(hash)).join(', ')}:\n\t\treturn true\n\tdefault:\n\t\treturn false\n\t}\n}\n`;
   const filepath = resolve(root, apiRelative);
   const openAPI = await readFile(filepath, 'utf8');
   const projected = await format(projectBudgetManifestEnums(openAPI, ledger.accepted), {
-    ...(await resolveConfig(filepath)),
+    ...(await resolveConfig(filepath, { editorconfig: true })),
     filepath,
   });
   for (const [path, expected] of [

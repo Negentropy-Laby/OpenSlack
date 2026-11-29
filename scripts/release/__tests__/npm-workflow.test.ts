@@ -16,7 +16,7 @@ describe('npm staged publishing workflow', () => {
     expect(workflow).toContain('contents: read');
     expect(workflow).toContain('id-token: write');
     expect(workflow).toContain('node-version: 22.14.0');
-    expect(workflow).toContain('npm@11.15.0');
+    expect(workflow).toContain('npm run p6:npm:install');
     expect(workflow).toContain('test "$(npm --version)" = "11.15.0"');
     expect(workflow).toContain('persist-credentials: false');
     const actions = [...workflow.matchAll(/^\s*-\s+uses:\s+(\S+)$/gmu)].map((match) => match[1]);

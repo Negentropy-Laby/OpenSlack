@@ -222,7 +222,7 @@
     },
     "workflowPackageSurface": {
       "path": "packages/workflows/package.json",
-      "sha256": "26bd49eb73586ddce636f900b0c5cc63a317bad3ea9226f447fc638126d4cc0d"
+      "sha256": "80857380d97aa42eac6d585a646937f047e1a9ecb6bdd582736270afe17489a3"
     },
     "workflowRunStoreSource": {
       "path": "packages/workflows/src/run-store.ts",
@@ -430,7 +430,7 @@
     },
     "budgetCompatibilityGenerator": {
       "path": "scripts/workflow-budget-authority-contracts/compatibility.ts",
-      "sha256": "16b94370a37c51185df7517a9157437b9f88b06ac0df8b13a862074b0f3ffd42"
+      "sha256": "03bcdf942caaad0c86d87181aa5f1ff98a4983aeb5b17e0d400b4f53ba26df90"
     },
     "budgetCompatibilityTS": {
       "path": "packages/workflows/src/internal/workflow-budget-compatibility.generated.ts",
@@ -626,7 +626,7 @@
     },
     "workflowRecoveryContractGenerator": {
       "path": "scripts/workflow-recovery-contracts/index.ts",
-      "sha256": "fb858c07beb124bd6cf6b34b42c43305f5216cb6cf4a0d94c4eb37155291c79c"
+      "sha256": "fa3ba0d03ddc707d4ba6b259f415c8a7e2657413b982561ba45b51712b4deed4"
     },
     "workflowRecoveryContractGeneratorConfig": {
       "path": "scripts/workflow-recovery-contracts/tsconfig.json",
@@ -818,7 +818,7 @@
     },
     "bindingControlGeneratorBody": {
       "path": "scripts/workflow-runner-authority-binding-contracts/generator.mts",
-      "sha256": "ed042805bc6b5819d9786838815d17bf9a705e478ee1d81e87b50ebe205749e3"
+      "sha256": "14d655c4305ad69ec421bfa2a73c8a2b76286492dc6110538c45605d9bde54e3"
     },
     "bindingControlGeneratorBootstrap": {
       "path": "scripts/workflow-runner-authority-binding-contracts/bootstrap.mjs",

@@ -1,3 +1,5 @@
+import { parse as parseYaml } from 'yaml';
+import { format, type Options } from 'prettier';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -141,11 +143,29 @@ export async function generateWorkflowDraft(
   const pattern = selectPattern(prompt, options.pattern);
   const createdAt = new Date().toISOString();
   const manifest = createManifest(prompt, pattern, createdAt);
-  const script = renderScript(manifest, prompt, pattern);
   const draftId = options.draftId ?? `${manifest.name}-${Date.now().toString(36)}`;
   const dir = resolve(rootDir, '.openslack', 'workflows', 'drafts');
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${draftId}.mjs`);
+  // A draft can target an untrusted checkout. Read only passive layout options.
+  const config = await readFile(join(rootDir, '.prettierrc'), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '{}';
+      throw error;
+    },
+  );
+  const layout: Options = parseYaml(config) ?? {};
+  const { singleQuote, printWidth, tabWidth, useTabs, semi, trailingComma, endOfLine } = layout;
+  const script = await format(renderScript(manifest, prompt, pattern), {
+    parser: 'babel',
+    singleQuote,
+    printWidth,
+    tabWidth,
+    useTabs,
+    semi,
+    trailingComma,
+    endOfLine,
+  });
   await writeFile(path, script, 'utf-8');
   return {
     draftId,

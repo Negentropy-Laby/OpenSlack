@@ -1,3 +1,4 @@
+import { check } from 'prettier';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -91,6 +92,7 @@ describe('dynamic workflow drafts and policy', () => {
       draftId: 'draft-test',
     });
     expect(existsSync(draft.path)).toBe(true);
+    expect(await check(readFileSync(draft.path, 'utf8'), { filepath: draft.path })).toBe(true);
     expect(draft.pattern).toBe('fanout-synthesize');
 
     const preview = await previewWorkflowDraft({ draftIdOrPath: 'draft-test', rootDir: root });

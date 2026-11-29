@@ -369,7 +369,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowPackageSurface": {
 			Path:   "packages/workflows/package.json",
-			SHA256: "26bd49eb73586ddce636f900b0c5cc63a317bad3ea9226f447fc638126d4cc0d",
+			SHA256: "80857380d97aa42eac6d585a646937f047e1a9ecb6bdd582736270afe17489a3",
 		},
 		"workflowRunStoreSource": {
 			Path:   "packages/workflows/src/run-store.ts",
@@ -592,7 +592,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"budgetCompatibilityGenerator": {
 			Path:   "scripts/workflow-budget-authority-contracts/compatibility.ts",
-			SHA256: "16b94370a37c51185df7517a9157437b9f88b06ac0df8b13a862074b0f3ffd42",
+			SHA256: "03bcdf942caaad0c86d87181aa5f1ff98a4983aeb5b17e0d400b4f53ba26df90",
 		},
 		"budgetCompatibilityTS": {
 			Path:   "packages/workflows/src/internal/workflow-budget-compatibility.generated.ts",
@@ -636,7 +636,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"bindingControlGeneratorBody": {
 			Path:   "scripts/workflow-runner-authority-binding-contracts/generator.mts",
-			SHA256: "ed042805bc6b5819d9786838815d17bf9a705e478ee1d81e87b50ebe205749e3",
+			SHA256: "14d655c4305ad69ec421bfa2a73c8a2b76286492dc6110538c45605d9bde54e3",
 		},
 		"bindingControlGeneratorBootstrap": {
 			Path:   "scripts/workflow-runner-authority-binding-contracts/bootstrap.mjs",
@@ -831,7 +831,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRecoveryContractGenerator": {
 			Path:   "scripts/workflow-recovery-contracts/index.ts",
-			SHA256: "fb858c07beb124bd6cf6b34b42c43305f5216cb6cf4a0d94c4eb37155291c79c",
+			SHA256: "fa3ba0d03ddc707d4ba6b259f415c8a7e2657413b982561ba45b51712b4deed4",
 		},
 		"workflowRecoveryContractGeneratorConfig": {
 			Path:   "scripts/workflow-recovery-contracts/tsconfig.json",

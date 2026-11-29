@@ -409,10 +409,13 @@ if ((bun --version).Trim() -ne "1.4.0") {
 }
 ```
 
+On Windows, use the official Node/npm installation or the local npm shim in `node_modules/.bin`. The verifier follows the first `npm.cmd` on PATH and reports an unsupported layout. Use the same npm installation for the version check and package verification.
+
 Run from the clean source checkout:
 
 ```bash
-bun install --frozen-lockfile
+node scripts/ci/install-dependencies.mjs --check
+node scripts/ci/install-dependencies.mjs
 bun run format:check
 bun run typecheck
 bun run test

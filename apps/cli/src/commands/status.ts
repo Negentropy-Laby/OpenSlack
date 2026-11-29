@@ -91,7 +91,12 @@ export function renderMarkdownTable(headers: string[], rows: string[][]): string
   const renderRow = (row: string[]): string =>
     `| ${row.map((cell, index) => cell.padEnd(widths[index])).join(' | ')} |`;
   const separator = widths.map((width) => '-'.repeat(width));
-  return [renderRow(headers), renderRow(separator), ...rows.map(renderRow)].join('\n');
+  return [
+    '<!-- prettier-ignore -->',
+    renderRow(headers),
+    renderRow(separator),
+    ...rows.map(renderRow),
+  ].join('\n');
 }
 
 function operatorLabel(configured: boolean): string {

@@ -832,7 +832,7 @@ write-once / 永不编辑 / 脱敏在写入时。**删除** `last_audit_event_id
 - **VR-QUERY-13**〔API Contract〕**GIVEN** `list_endpoint_versions` 首次固定 `snapshot_max_config_version=V`，中途新增 `config_version=V+1` **WHEN** 继续翻页 **THEN** `V+1` 不进入当前遍历（只读 `≤ V`）。
 - **VR-QUERY-14**〔API Contract〕**GIVEN** `list_admin_audit_events` 首次固定 `snapshot_max_audit_seq=S`，中途新增 `audit_seq>S` 事件 **WHEN** 用绑定 `(audit_seq,event_id)` 的 cursor 继续翻页 **THEN** 新事件只在下一次遍历出现。
 - **VR-QUERY-15**〔Security Negative〕**GIVEN** cursor 跨 operation / scope / filter / direction / snapshot-cap **WHEN** 重放 **THEN** `INVALID_CURSOR`。
-- **VR-QUERY-16**〔Security Negative〕**GIVEN** `scope_filter` 与 actor scope **WHEN** 校验 **THEN** `vendor_ids` actor 仅可给其 vendor*ids 子集（duplicate-free、≤32、成员符合 `^[a-z0-9-]{1,64}$`）、`owning_scopes` actor 仅可给其 owning_scopes 子集（duplicate-free、≤32、成员符合 `[a-z0-9.*-]{1,128}`，uppercase 拒绝）、`all`可省略或给任一闭合 filter；非 all actor 跨 kind filter →`FORBIDDEN_SCOPE_FILTER`。
+- **VR-QUERY-16**〔Security Negative〕**GIVEN** `scope_filter` 与 actor scope **WHEN** 校验 **THEN** `vendor_ids` actor 仅可给其 `vendor_ids` 子集（duplicate-free、≤32、成员符合 `^[a-z0-9-]{1,64}$`）、`owning_scopes` actor 仅可给其 `owning_scopes` 子集（duplicate-free、≤32、成员符合 `[a-z0-9._-]{1,128}`，uppercase 拒绝）、`all` 可省略或给任一闭合 filter；非 all actor 跨 kind filter → `FORBIDDEN_SCOPE_FILTER`。
 - **VR-QUERY-17**〔API Contract〕**GIVEN** `list_endpoint_versions` **WHEN** 调用 **THEN** 经目标 `vendor_id` 授权且不接受 `scope_filter`；提交 filter → `INVALID_COMMAND`。
 - **VR-QUERY-18**〔API Contract〕**GIVEN** 任一集合查询成功 **WHEN** 装配结果 **THEN** item 分别为闭合 `VendorListItem`、`EndpointVersionListItem` 或 `AdminAuditListItem`，无未定义字段。
 - **VR-QUERY-19**〔API Contract〕**GIVEN** `describe_vendor_state` 成功 **WHEN** 返回 **THEN** 使用固定字段集 `VendorStateSummary`，不嵌入 endpoint/audit 无界数组。
