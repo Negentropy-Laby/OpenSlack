@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import {
@@ -1321,10 +1321,14 @@ describe('owned RunStore transactions and full evidence quota', () => {
     if (bytes) expect(readFileSync(path).equals(bytes)).toBe(true);
   });
 
-  it('never loses acknowledged report fields to an independent recorder process', async () => {
-    const { store, root, runId } = runningFixture();
-    const module = new URL('../../dist/run-store.js', import.meta.url).href;
-    const source = `import { createRunStore, withRunTransactionWhenAvailable } from ${JSON.stringify(module)};
+  describe('independent recorder processes', () => {
+    let fixture: ReturnType<typeof startRecorderWriters>;
+    function startRecorderWriters() {
+      const { store, root, runId } = runningFixture();
+      const module = new URL('../../dist/run-store.js', import.meta.url).href;
+      const witnessModule = new URL('../../dist/run-process-witness.js', import.meta.url).href;
+      const source = `import { createRunStore, withRunTransactionWhenAvailable } from ${JSON.stringify(module)};
+      import { ownRunWriterWitness } from ${JSON.stringify(witnessModule)};
       const store=createRunStore(process.argv[1],{sweepOrphans:false}), id=process.argv[2], role=process.argv[3];
       let next=0;
       process.on('message', async request => {
@@ -1334,120 +1338,131 @@ describe('owned RunStore transactions and full evidence quota', () => {
         const final=next===20;
         process.send({role,round:i}, error=>{if(error)throw error;if(final)process.disconnect();});
       });
+      // Complete cold process identification before the parent opens the first timed round.
+      ownRunWriterWitness();
       process.send({role,ready:true});`;
-    const child = (role: string) => {
-      const process = spawn(
-        globalThis.process.execPath,
-        ['--input-type=module', '-e', source, root, runId, role],
-        { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-      );
-      const ready = Promise.withResolvers<void>(),
-        finished = Promise.withResolvers<void>(),
-        failed = Promise.withResolvers<never>();
-      let pending: { round: number; resolve(): void; reject(error: Error): void } | undefined;
-      const acknowledged = new Set<number>();
-      let error = '',
-        failure: Error | undefined,
-        isReady = false;
-      const fail = (cause: Error) => {
-        failure ??= cause;
-        ready.reject(cause);
-        failed.reject(cause);
-        pending?.reject(cause);
-      };
-      process.stderr!.on('data', (bytes) => {
-        error = (error + bytes).slice(-8192);
-      });
-      process.once('error', fail);
-      process.on('message', (message) => {
-        if (!message || typeof message !== 'object' || Array.isArray(message)) {
-          fail(new Error('Invalid fixture acknowledgement'));
-          return;
-        }
-        const value = message as { role?: unknown; ready?: unknown; round?: unknown };
-        if (value.role !== role) {
-          fail(new Error('Unexpected fixture writer'));
-          return;
-        }
-        if (value.ready === true) {
-          if (isReady) {
-            fail(new Error('Duplicate fixture readiness'));
+      const child = (role: string) => {
+        const process = spawn(
+          globalThis.process.execPath,
+          ['--input-type=module', '-e', source, root, runId, role],
+          { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
+        );
+        const ready = Promise.withResolvers<void>(),
+          finished = Promise.withResolvers<void>(),
+          failed = Promise.withResolvers<never>();
+        let pending: { round: number; resolve(): void; reject(error: Error): void } | undefined;
+        const acknowledged = new Set<number>();
+        let error = '',
+          failure: Error | undefined,
+          isReady = false;
+        const fail = (cause: Error) => {
+          failure ??= cause;
+          ready.reject(cause);
+          failed.reject(cause);
+          pending?.reject(cause);
+        };
+        process.stderr!.on('data', (bytes) => {
+          error = (error + bytes).slice(-8192);
+        });
+        process.once('error', fail);
+        process.on('message', (message) => {
+          if (!message || typeof message !== 'object' || Array.isArray(message)) {
+            fail(new Error('Invalid fixture acknowledgement'));
             return;
           }
-          isReady = true;
-          ready.resolve();
-          return;
-        }
-        if (!pending || value.round !== pending.round || acknowledged.has(pending.round)) {
-          fail(new Error('Unexpected fixture acknowledgement'));
-          return;
-        }
-        acknowledged.add(pending.round);
-        pending.resolve();
-        pending = undefined;
-      });
-      process.once('close', (code) => {
-        if (code !== 0 || acknowledged.size !== 20)
-          fail(new Error(error || 'Fixture writer closed before all durable acknowledgements'));
-        finished.resolve();
-      });
-      recorderWriters.add({ process, finished: finished.promise });
-      void ready.promise.catch(() => {});
-      void failed.promise.catch(() => {});
-      return {
-        process,
-        ready: ready.promise,
-        finished: finished.promise,
-        failed: failed.promise,
-        round: (round: number) =>
-          new Promise<void>((resolve, reject) => {
-            if (failure) {
-              reject(failure);
+          const value = message as { role?: unknown; ready?: unknown; round?: unknown };
+          if (value.role !== role) {
+            fail(new Error('Unexpected fixture writer'));
+            return;
+          }
+          if (value.ready === true) {
+            if (isReady) {
+              fail(new Error('Duplicate fixture readiness'));
               return;
             }
-            pending = { round, resolve, reject };
-            process.send({ round }, (cause) => {
-              if (cause) fail(cause);
-            });
-          }),
-        assertComplete: () => {
-          if (failure) throw failure;
-          expect(acknowledged.size).toBe(20);
-        },
+            isReady = true;
+            ready.resolve();
+            return;
+          }
+          if (!pending || value.round !== pending.round || acknowledged.has(pending.round)) {
+            fail(new Error('Unexpected fixture acknowledgement'));
+            return;
+          }
+          acknowledged.add(pending.round);
+          pending.resolve();
+          pending = undefined;
+        });
+        process.once('close', (code) => {
+          if (code !== 0 || acknowledged.size !== 20)
+            fail(new Error(error || 'Fixture writer closed before all durable acknowledgements'));
+          finished.resolve();
+        });
+        recorderWriters.add({ process, finished: finished.promise });
+        void ready.promise.catch(() => {});
+        void failed.promise.catch(() => {});
+        return {
+          process,
+          ready: ready.promise,
+          finished: finished.promise,
+          failed: failed.promise,
+          round: (round: number) =>
+            new Promise<void>((resolve, reject) => {
+              if (failure) {
+                reject(failure);
+                return;
+              }
+              pending = { round, resolve, reject };
+              process.send({ round }, (cause) => {
+                if (cause) fail(cause);
+              });
+            }),
+          assertComplete: () => {
+            if (failure) throw failure;
+            expect(acknowledged.size).toBe(20);
+          },
+        };
       };
-    };
-    const writers = [child('host'), child('worker')];
-    const failure = Promise.race(writers.map((writer) => writer.failed));
-    void failure.catch(() => {});
-    try {
-      await Promise.race([Promise.all(writers.map((writer) => writer.ready)), failure]);
-      // Race both real processes once per round, then wait for both durable
-      // acknowledgements. No greedy re-acquisition, retry or callback replay.
-      for (let round = 0; round < 20; round++)
-        await Promise.race([Promise.all(writers.map((writer) => writer.round(round))), failure]);
-      await Promise.race([Promise.all(writers.map((writer) => writer.finished)), failure]);
-      for (const writer of writers) writer.assertComplete();
-    } finally {
-      for (const writer of writers)
-        if (writer.process.exitCode === null && writer.process.signalCode === null)
-          writer.process.kill();
-      await Promise.all(writers.map((writer) => writer.finished));
+      const writers = [child('host'), child('worker')];
+      const failure = Promise.race(writers.map((writer) => writer.failed));
+      void failure.catch(() => {});
+      return { store, runId, writers, failure };
     }
-    expect(store.getRun(runId)?.toolCalls).toBe(20);
-    expect(Object.keys(store.getRun(runId)!.harnessExecution!.reports)).toHaveLength(20);
-    let count = 0;
-    const events = new Set<string>();
-    visitStrictTranscript(store.getRun(runId)!.transcriptPath, (event) => {
-      count++;
-      events.add(`${event.data.role}:${event.data.i}`);
+    beforeEach(async () => {
+      fixture = startRecorderWriters();
+      const { writers, failure } = fixture;
+      await Promise.race([Promise.all(writers.map((writer) => writer.ready)), failure]);
     });
-    expect(count).toBe(40);
-    expect(events).toEqual(
-      new Set(
-        ['host', 'worker'].flatMap((role) =>
-          Array.from({ length: 20 }, (_, round) => `${role}:${round}`),
+    it('never loses acknowledged report fields to an independent recorder process', async () => {
+      const { store, runId, writers, failure } = fixture;
+      try {
+        // Race both real processes once per round, then wait for both durable
+        // acknowledgements. No greedy re-acquisition, retry or callback replay.
+        for (let round = 0; round < 20; round++)
+          await Promise.race([Promise.all(writers.map((writer) => writer.round(round))), failure]);
+        await Promise.race([Promise.all(writers.map((writer) => writer.finished)), failure]);
+        for (const writer of writers) writer.assertComplete();
+      } finally {
+        for (const writer of writers)
+          if (writer.process.exitCode === null && writer.process.signalCode === null)
+            writer.process.kill();
+        await Promise.all(writers.map((writer) => writer.finished));
+      }
+      expect(store.getRun(runId)?.toolCalls).toBe(20);
+      expect(Object.keys(store.getRun(runId)!.harnessExecution!.reports)).toHaveLength(20);
+      let count = 0;
+      const events = new Set<string>();
+      visitStrictTranscript(store.getRun(runId)!.transcriptPath, (event) => {
+        count++;
+        events.add(`${event.data.role}:${event.data.i}`);
+      });
+      expect(count).toBe(40);
+      expect(events).toEqual(
+        new Set(
+          ['host', 'worker'].flatMap((role) =>
+            Array.from({ length: 20 }, (_, round) => `${role}:${round}`),
+          ),
         ),
-      ),
-    );
+      );
+    });
   });
 });
