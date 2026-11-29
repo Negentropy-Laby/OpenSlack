@@ -13,8 +13,6 @@ import {
   authorizeRunRepair,
   applyRunRepair,
   createRunRepairAuthorityPort,
-  type RunRepairInspection,
-  type RunRepairAuthorityPort,
 } from '../run-repair.js';
 import type { RunStorageIntent } from '../run-ownership.js';
 import type { AgentRunRequest } from '../types.js';
@@ -40,10 +38,8 @@ function request(runId: string): AgentRunRequest {
 }
 
 describe('38-02: recoverability beyond the old member limit', () => {
-  let root: string, inspection: RunRepairInspection, authority: RunRepairAuthorityPort;
-  // Keep setup under its existing hook bound. Recovery correctness uses the
-  // shared platform test watchdog; elapsed repair time is reported separately.
-  // Neither watchdog changes production deadlines or durability requirements.
+  const runId = 'RUN-LONG-INTENT-HISTORY';
+  let root: string;
   beforeAll(() => {
     // This is a membership/process-crash proof, not a power-loss or filesystem
     // latency benchmark. Keep real fsync calls and every independent readback;
@@ -53,7 +49,6 @@ describe('38-02: recoverability beyond the old member limit', () => {
     const temporaryRoot =
       process.platform === 'linux' && fs.existsSync('/dev/shm') ? '/dev/shm' : tmpdir();
     root = fs.mkdtempSync(join(temporaryRoot, 'long-run-repair-'));
-    const runId = 'RUN-LONG-INTENT-HISTORY';
     const store = createRunStore(root, { sweepOrphans: false });
     let state = store.createRun(request(runId));
     const dir = join(root, '.openslack.local/agents/runs', runId);
@@ -102,24 +97,6 @@ describe('38-02: recoverability beyond the old member limit', () => {
       names.reduce((sum, name) => sum + fs.statSync(join(dir, name)).size, 0) < 94 * 1024 * 1024,
     );
     assert.equal(store.readRun(runId)!.tokensUsed, 4096);
-    assert.equal(inspectRunRepair(root, runId).plan, 'not_needed');
-    const source = `import fs from 'node:fs';import{syncBuiltinESMExports}from'node:module';
-      import{createRunStore}from${JSON.stringify(pathToFileURL(join(checkout, 'packages/agent-runtime/src/run-store.ts')).href)};
-      const store=createRunStore(${JSON.stringify(root)},{sweepOrphans:false}),unlink=fs.unlinkSync;
-      fs.unlinkSync=path=>{if(String(path).endsWith('run.transaction.lock'))process.exit(73);return unlink(path)};syncBuiltinESMExports();
-      store.withRunTransaction(${JSON.stringify(runId)},()=>({patch:{status:'completed',completedAt:new Date().toISOString()},events:[{type:'complete',timestamp:new Date().toISOString(),data:{isolatedFixture:true}}]}));`;
-    const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-'], {
-      cwd: checkout,
-      input: source,
-      encoding: 'utf8',
-      timeout: 15000,
-    });
-    assert.equal(child.status, 73, child.stderr);
-    inspection = inspectRunRepair(root, runId);
-    assert.equal(inspection.plan, 'preserve_committed');
-    authority = createRunRepairAuthorityPort(
-      (scope) => scope.runId === runId && scope.inspectionSha256 === inspection.inspectionSha256,
-    );
   });
   afterAll(() => {
     if (root) fs.rmSync(root, { recursive: true, force: true });
@@ -127,7 +104,25 @@ describe('38-02: recoverability beyond the old member limit', () => {
   test(
     'archives a real abandoned chain without replay, with every immutable intent retained',
     () => {
-      const runId = 'RUN-LONG-INTENT-HISTORY';
+      // Exercise and inspect the actual crash after the synthetic history has been written.
+      assert.equal(inspectRunRepair(root, runId).plan, 'not_needed');
+      const source = `import fs from 'node:fs';import{syncBuiltinESMExports}from'node:module';
+      import{createRunStore}from${JSON.stringify(pathToFileURL(join(checkout, 'packages/agent-runtime/src/run-store.ts')).href)};
+      const store=createRunStore(${JSON.stringify(root)},{sweepOrphans:false}),unlink=fs.unlinkSync;
+      fs.unlinkSync=path=>{if(String(path).endsWith('run.transaction.lock'))process.exit(73);return unlink(path)};syncBuiltinESMExports();
+      store.withRunTransaction(${JSON.stringify(runId)},()=>({patch:{status:'completed',completedAt:new Date().toISOString()},events:[{type:'complete',timestamp:new Date().toISOString(),data:{isolatedFixture:true}}]}));`;
+      const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-'], {
+        cwd: checkout,
+        input: source,
+        encoding: 'utf8',
+        timeout: 15000,
+      });
+      assert.equal(child.status, 73, child.stderr);
+      const inspection = inspectRunRepair(root, runId);
+      assert.equal(inspection.plan, 'preserve_committed');
+      const authority = createRunRepairAuthorityPort(
+        (scope) => scope.runId === runId && scope.inspectionSha256 === inspection.inspectionSha256,
+      );
       const directory = join(root, '.openslack.local/agents/runs', runId);
       const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
       // Independently capture fixture bytes in the test body, not the setup hook

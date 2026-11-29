@@ -1554,79 +1554,105 @@ describe('workflow effect D2 authorization', () => {
     });
   });
 
-  it('rejects the runner descriptor expiry independently of approval expiry', async () => {
-    const value = await fixture(new Date().toISOString(), 60_000);
-    const { pending } = await createPending(value.makePort());
-    await approve(value, pending.approvalId);
-    value.setNow(new Date(Date.parse(value.getNow()) + 61_000).toISOString());
-    const port = value.makePort();
-    const prepared = await port.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    await expect(port.authorize(prepared)).rejects.toMatchObject({
-      code: 'WORKFLOW_EFFECT_AUTHORITY_EXPIRED',
-      message: expect.stringContaining('descriptor'),
-    });
+  describe('runner descriptor expiry', () => {
+    let value: Awaited<ReturnType<typeof fixture>>;
 
-    const renewedLease = value.makePort({
-      descriptorExpiresAt: new Date(Date.parse(value.getNow()) + 60_000).toISOString(),
-    });
-    const renewedPrepared = await renewedLease.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    await expect(renewedLease.authorize(renewedPrepared)).resolves.toMatchObject({
-      disposition: 'claimed',
-    });
+    beforeEach(
+      () =>
+        trackRevisionPhase(async (ownedRoots) => {
+          value = await fixture(undefined, 60_000, ownedRoots);
+          const { pending } = await createPending(value.makePort());
+          await approve(value, pending.approvalId);
+        }),
+      platformTestTimeout(5_000),
+    );
+
+    it('rejects the runner descriptor expiry independently of approval expiry', () =>
+      trackRevisionPhase(async () => {
+        value.setNow(new Date(Date.parse(value.getNow()) + 61_000).toISOString());
+        const port = value.makePort();
+        const prepared = await port.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        await expect(port.authorize(prepared)).rejects.toMatchObject({
+          code: 'WORKFLOW_EFFECT_AUTHORITY_EXPIRED',
+          message: expect.stringContaining('descriptor'),
+        });
+
+        const renewedLease = value.makePort({
+          descriptorExpiresAt: new Date(Date.parse(value.getNow()) + 60_000).toISOString(),
+        });
+        const renewedPrepared = await renewedLease.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        await expect(renewedLease.authorize(renewedPrepared)).resolves.toMatchObject({
+          disposition: 'claimed',
+        });
+      }));
   });
 
-  it('renews an expired pending approval with a monotonic generation', async () => {
-    const value = await fixture();
-    const first = await createPending(value.makePort());
-    const firstRecord = await value.approvals.read('run-1', first.pending.approvalId);
-    expect(firstRecord?.status).toBe('pending');
-    const staleBinding = value.decisionAuthority.issueHumanDecisionBinding({
-      principalId: 'wsman',
-      capability: 'workflow.effect.decide',
-      runId: 'run-1',
-      approvalId: first.pending.approvalId,
-      correlationId: 'correlation-1',
-      approvalExpiresAt: firstRecord!.expiresAt,
-      decision: 'approved',
-      reasonHash: REASON_HASH,
-      expiresAt: new Date(Date.now() + 30_000).toISOString(),
-    });
-    value.setNow(new Date(Date.parse(value.getNow()) + 16 * 60_000).toISOString());
-    const port = value.makePort();
-    const prepared = await port.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    const renewedError = await port.authorize(prepared).catch((error: unknown) => error);
-    expect(renewedError).toBeInstanceOf(WorkflowEffectApprovalPendingError);
-    const renewedApprovalId = (renewedError as WorkflowEffectApprovalPendingError).approvalId;
-    expect(renewedApprovalId).not.toBe(first.pending.approvalId);
-    await expect(
-      value.approvals.decide({
-        runId: 'run-1',
-        approvalId: first.pending.approvalId,
-        expectedRevision: 0,
-        decision: 'approved',
-        reasonHash: REASON_HASH,
-        binding: staleBinding,
-      }),
-    ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_APPROVAL_EXPIRED' });
-    await expect(value.approvals.read('run-1', renewedApprovalId)).resolves.toMatchObject({
-      status: 'pending',
-      revision: 0,
-    });
+  describe('pending approval expiry', () => {
+    let value: Awaited<ReturnType<typeof fixture>>;
+    let approvalId: string;
+
+    beforeEach(
+      () =>
+        trackRevisionPhase(async (ownedRoots) => {
+          value = await fixture(undefined, undefined, ownedRoots);
+          const { pending } = await createPending(value.makePort());
+          approvalId = pending.approvalId;
+        }),
+      platformTestTimeout(5_000),
+    );
+
+    it('renews an expired pending approval with a monotonic generation', () =>
+      trackRevisionPhase(async () => {
+        const firstRecord = await value.approvals.read('run-1', approvalId);
+        expect(firstRecord?.status).toBe('pending');
+        const staleBinding = issueFixtureDecisionBinding(value, {
+          principalId: 'wsman',
+          capability: 'workflow.effect.decide',
+          runId: 'run-1',
+          approvalId,
+          correlationId: 'correlation-1',
+          approvalExpiresAt: firstRecord!.expiresAt,
+          decision: 'approved',
+          reasonHash: REASON_HASH,
+          expiresAt: new Date(Date.parse(value.getNow()) + 30_000).toISOString(),
+        });
+        value.setNow(new Date(Date.parse(value.getNow()) + 16 * 60_000).toISOString());
+        const port = value.makePort();
+        const prepared = await port.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        const renewedError = await port.authorize(prepared).catch((error: unknown) => error);
+        expect(renewedError).toBeInstanceOf(WorkflowEffectApprovalPendingError);
+        const renewedApprovalId = (renewedError as WorkflowEffectApprovalPendingError).approvalId;
+        expect(renewedApprovalId).not.toBe(approvalId);
+        await expect(
+          value.approvals.decide({
+            runId: 'run-1',
+            approvalId,
+            expectedRevision: 0,
+            decision: 'approved',
+            reasonHash: REASON_HASH,
+            binding: staleBinding,
+          }),
+        ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_APPROVAL_EXPIRED' });
+        await expect(value.approvals.read('run-1', renewedApprovalId)).resolves.toMatchObject({
+          status: 'pending',
+          revision: 0,
+        });
+      }));
   });
 
   it('recovers a persisted approval generation after the authority-head write is lost', async () => {
