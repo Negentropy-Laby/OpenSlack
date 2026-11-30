@@ -277,11 +277,10 @@ describe('R36 shared run ownership and isolated observations', () => {
         id = 'RUN-ORDERED-WRITERS';
       const script = fileURLToPath(new URL('./fixtures/run-ordered-writer.mjs', import.meta.url));
       const release = join(root, 'release-owner'),
-        firstMarker = join(root, 'first'),
-        secondMarker = join(root, 'second');
+        acquired = join(root, 'first.acquired');
       const children: ReturnType<typeof spawn>[] = [];
       const closed: Promise<void>[] = [];
-      const run = (operation: string, marker: string, held: boolean) => {
+      const run = (operation: string, held: boolean) => {
         const child = spawn(
           process.execPath,
           [
@@ -289,8 +288,9 @@ describe('R36 shared run ownership and isolated observations', () => {
             root,
             id,
             operation,
-            marker,
-            ...(held ? [release] : ['--release-owner-on-contention', release]),
+            ...(held
+              ? ['--signal-acquired', acquired, '--hold-until', release]
+              : ['--release-owner-on-contention', release]),
           ],
           { stdio: ['ignore', 'pipe', 'pipe'] },
         );
@@ -314,12 +314,12 @@ describe('R36 shared run ownership and isolated observations', () => {
         });
       };
       try {
-        const first = run(firstOperation, firstMarker, true);
-        await vi.waitFor(() => expect(existsSync(`${firstMarker}.acquired`)).toBe(true), {
+        const first = run(firstOperation, true);
+        await vi.waitFor(() => expect(existsSync(acquired)).toBe(true), {
           timeout: 10_000,
           interval: 5,
         });
-        const second = run(firstOperation === 'create' ? 'append' : 'create', secondMarker, false);
+        const second = run(firstOperation === 'create' ? 'append' : 'create', false);
         const results = await Promise.all([first, second]);
         const diagnostic = JSON.stringify(results);
         expect(results[0], diagnostic).toMatchObject({

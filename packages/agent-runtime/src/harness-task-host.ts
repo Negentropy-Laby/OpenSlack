@@ -33,6 +33,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { types as utilTypes } from 'node:util';
+import { ownRunWriterWitness } from './run-process-witness.js';
 import { isCode } from './io-errors.js';
 import { assertHarnessTaskReport, HARNESS_STATE_EVIDENCE_LIMIT } from './harness-task-contracts.js';
 
@@ -554,6 +555,9 @@ export class HarnessTaskHost {
     this.assertReportCurrent(before, task);
     const eligibility = await this.options.authorize(structuredClone(task), 'report');
     const checkEligibility = this.eligibility(eligibility, task, 'report');
+    // A new callback worker identifies its writer before starting the lock wait.
+    // The absolute execution deadline below still includes this lookup.
+    ownRunWriterWitness();
     await withRunTransactionWhenAvailable(
       this.options.store,
       report.runId,

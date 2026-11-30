@@ -20,6 +20,7 @@ import {
   lstatSync as FsModuleLstat,
 } from 'node:fs';
 import type * as FsModule from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -579,6 +580,109 @@ describe('governed admission and shared canonical state repair', () => {
     expect(await host.close(100)).toEqual({ stopped: false, unknownRunIds: [runId] });
   });
 
+  it.each(['eligible', 'expired'] as const)(
+    'keeps the first cold worker report within its %s task deadline during lock contention',
+    async (mode) => {
+      const { root, host, task, execute, options } = fixture();
+      task.timeoutMs = 30_000;
+      const gate = deferred();
+      execute.mockImplementation(async () => {
+        await gate.promise;
+        return { data: { answer: 'fixture' }, exitConfirmed: true };
+      });
+      const { runId } = await host.dispatch(task.taskId, 'cold-report');
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+      // The fixture host has written the run. Load the worker with a fresh identity cache.
+      vi.resetModules();
+      const witness = await import('../run-process-witness.js');
+      const { HarnessTaskHost: WorkerHost } = await import('../harness-task-host.js');
+      const { createRunStore: workerStore } = await import('../run-store.js');
+      const { isRunPreAcquisitionContention } = await import('../run-ownership.js');
+      const store = workerStore(root, { sweepOrphans: false });
+      const state = host.read(runId)!;
+      const lock = join(root, '.openslack.local/agents/runs', runId, 'run.transaction.lock');
+      let held: number | undefined;
+      const release = () => {
+        if (held === undefined) return;
+        closeSync(held);
+        held = undefined;
+        unlinkSync(lock);
+      };
+      const worker = new WorkerHost({
+        ...options,
+        store,
+        callbackRunId: runId,
+        authorize: async () => {
+          held = openSync(lock, 'wx');
+        },
+      });
+      const monotonicNow = performance.now.bind(performance);
+      let offset = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => monotonicNow() + offset);
+      const wallClock = vi.spyOn(Date, 'now');
+      const identify = witness.ownRunWriterWitness;
+      const cold = vi.spyOn(witness, 'ownRunWriterWitness').mockImplementationOnce(() => {
+        offset += 1_100;
+        if (mode === 'expired') {
+          const lifecycle = state.harnessExecution!.lifecycle!;
+          wallClock.mockReturnValue(
+            Date.parse(lifecycle.executionDeadlineAt ?? lifecycle.deadlineAt),
+          );
+        }
+        return identify();
+      });
+      const transact = store.withRunTransaction;
+      let contentions = 0;
+      const attempts = vi.spyOn(store, 'withRunTransaction').mockImplementation((id, update) => {
+        try {
+          return transact(id, update);
+        } catch (error) {
+          if (isRunPreAcquisitionContention(error)) {
+            contentions++;
+            release();
+          }
+          throw error;
+        }
+      });
+      try {
+        const result = worker.report({
+          runId,
+          reportId: 'cold',
+          summary: 'first',
+          evidenceRefs: [],
+        });
+        if (mode === 'eligible') {
+          await expect(result).resolves.toMatchObject({ recorded: true });
+          expect(contentions).toBe(1);
+          expect(attempts).toHaveBeenCalledTimes(2);
+        } else {
+          await expect(result).rejects.toThrow(/deadline expired/);
+          expect(attempts).not.toHaveBeenCalled();
+        }
+        expect(cold).toHaveBeenCalled();
+        release();
+        expect(Object.keys(host.read(runId)!.harnessExecution!.reports)).toEqual(
+          mode === 'eligible' ? ['cold'] : [],
+        );
+        const events = readFileSync(state.transcriptPath, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line));
+        expect(events.filter((event) => event.data?.reportId === 'cold')).toHaveLength(
+          mode === 'eligible' ? 1 : 0,
+        );
+      } finally {
+        release();
+        cold.mockRestore();
+        clock.mockRestore();
+        wallClock.mockRestore();
+        gate.resolve();
+        await worker.close(100);
+      }
+    },
+    30_000,
+  );
+
   it('denies reports for awaiting, merely authorized and legacy pending runs', async () => {
     const { host, options, store } = fixture();
     const { runId } = await host.dispatch('TASK-FIXTURE', 'not-started', true);
@@ -613,18 +717,22 @@ describe('governed admission and shared canonical state repair', () => {
     expect(revalidateAccepted).toHaveBeenCalledTimes(2);
   });
 
-  it('revalidates accepted file bytes after the final completion CAS obtains its genuine process lock', async () => {
-    const { host, root, options, store } = fixture();
-    const path = join(root, 'fixture.txt');
-    const release = join(root, 'release-writer');
-    writeFileSync(path, 'before');
+  describe('final completion CAS', () => {
+    function startWriter() {
+      const { host, root, options, store } = fixture();
+      const path = join(root, 'fixture.txt');
+      const release = join(root, 'release-writer');
+      writeFileSync(path, 'before');
 
-    const module = new URL('../../dist/run-store.js', import.meta.url).href;
-    const script = `
+      const witnessModule = new URL('../../dist/run-process-witness.js', import.meta.url).href;
+      const module = new URL('../../dist/run-store.js', import.meta.url).href;
+      const script = `
+      import { ownRunWriterWitness } from ${JSON.stringify(witnessModule)};
       import { createRunStore } from ${JSON.stringify(module)};
       import { existsSync, writeFileSync, writeSync } from 'node:fs';
       import { text } from 'node:stream/consumers';
       const [root, target, release] = process.argv.slice(1);
+      ownRunWriterWitness();
       writeSync(1, 'ready\\n');
       const runId = await text(process.stdin);
       if (runId) {
@@ -639,123 +747,168 @@ describe('governed admission and shared canonical state repair', () => {
           return { patch: { toolCalls: state.toolCalls + 1 } };
         });
       }`;
-    const child = spawn(
-      process.execPath,
-      ['--input-type=module', '-e', script, root, path, release],
-      {
-        stdio: ['pipe', 'pipe', 'pipe'],
-      },
-    );
-    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-    let stderr = '';
-    child.stderr.on('data', (bytes) => {
-      stderr += bytes;
-    });
-    const closed = new Promise<void>((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', (code) =>
-        code === 0 ? resolve() : reject(new Error(`Writer exited ${code}: ${stderr}`)),
+      const child = spawn(
+        process.execPath,
+        ['--input-type=module', '-e', script, root, path, release],
+        {
+          stdio: ['pipe', 'pipe', 'pipe'],
+        },
       );
-    });
-    const failure = Promise.withResolvers<never>();
-    const deadline = setTimeout(
-      () => failure.reject(new Error('Writer or terminal signal missing')),
-      5_000,
-    );
-    child.stdin.once('error', failure.reject);
-    const expectWriterSignal = async (signal: string) => {
-      const line = await Promise.race([
-        lines.next(),
-        failure.promise,
-        closed.then(() => {
-          throw new Error(`Writer closed before ${signal}`);
-        }),
-      ]);
-      expect(line).toMatchObject({ value: signal, done: false });
-    };
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      let stderr = '';
+      child.stderr.on('data', (bytes) => {
+        stderr += bytes;
+      });
 
-    const terminal = Promise.withResolvers<string>();
-    let targetRun: string | undefined;
-    let accepted = false,
-      finalCas = false,
-      requested = false,
-      contended = false,
-      driftRejected = false;
-    const readTask = vi.mocked(options.readTask).getMockImplementation()!;
-    vi.mocked(options.authorize).mockImplementation(async (_task, phase) => {
-      if (phase === 'accept' && accepted) finalCas = true;
-    });
-    vi.mocked(options.readTask).mockImplementation(async (taskId) => {
-      const task = await readTask(taskId);
-      // The final rebind has read its snapshot. Hold the independent lock across the ensuing CAS.
-      if (finalCas && !requested) {
-        requested = true;
-        child.stdin.end(targetRun);
-        await expectWriterSignal('locked');
-      }
-      return task;
-    });
-    vi.mocked(options.prepare).mockImplementation(async (_task, runId) => {
-      targetRun = runId;
+      const failure = Promise.withResolvers<never>();
+      void failure.promise.catch(() => undefined);
+      child.once('error', failure.reject);
+      child.stdin.once('error', failure.reject);
+      const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+
+      // Relative to the start of this phase, independently of child process setup.
+      let waitingFor = 'ready';
+      const withWatchdog = async <T>(start: () => Promise<T>, timeoutMs: number) => {
+        const timer = setTimeout(
+          () => failure.reject(new Error(`Final CAS missing ${waitingFor} signal`)),
+          timeoutMs,
+        );
+        try {
+          return await Promise.race([start(), failure.promise]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const waitForSignal = async (signal: 'ready' | 'locked') => {
+        waitingFor = signal;
+        const line = await Promise.race([
+          lines.next(),
+          failure.promise,
+          closed.then((code) => {
+            throw new Error(`Writer closed before ${signal} (${code}): ${stderr}`);
+          }),
+        ]);
+        expect(line).toMatchObject({ value: signal, done: false });
+        waitingFor = 'terminal';
+      };
       return {
-        execute: async () => {
-          writeFileSync(path, 'after');
-          return { data: {}, exitConfirmed: true };
-        },
-        accept: async () => {
-          accepted = true;
-          return { outcome: 'verified', summary: 'fixture', evidenceRefs: [] };
-        },
-        revalidateAccepted: () => {
-          if (readFileSync(path, 'utf8') !== 'after') {
-            driftRejected = true;
-            throw new Error('Accepted bytes changed');
-          }
+        host,
+        options,
+        store,
+        path,
+        release,
+        child,
+        closed,
+        waitForSignal,
+        ready: () => withWatchdog(() => waitForSignal('ready'), 8_000),
+        run: (work: () => Promise<void>) => {
+          waitingFor = 'terminal';
+          return withWatchdog(work, 4_000);
         },
       };
-    });
-    const transaction = store.withRunTransaction;
-    vi.spyOn(store, 'withRunTransaction').mockImplementation((runId, update) => {
+    }
+    let writer: ReturnType<typeof startWriter> | undefined;
+    beforeEach(async () => {
+      writer = startWriter();
+      await writer.ready();
+    }, 10_000);
+    afterEach(async () => {
+      if (!writer) return;
+      const { child, closed, release } = writer;
+      writer = undefined;
+      const forceClose = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }, 1_000);
       try {
-        const state = transaction(runId, update);
-        if (
-          state.status === 'completed' ||
-          state.status === 'failed' ||
-          state.status === 'cancelled'
-        )
-          terminal.resolve(state.runId);
-        return state;
-      } catch (error) {
-        if (
-          requested &&
-          runId === targetRun &&
-          !contended &&
-          isRunPreAcquisitionContention(error)
-        ) {
-          contended = true;
-          writeFileSync(release, 'release after real contention');
+        writeFileSync(release, 'cleanup');
+        if (!child.stdin.writableEnded) child.stdin.end();
+      } finally {
+        try {
+          await closed;
+        } finally {
+          clearTimeout(forceClose);
         }
-        throw error;
       }
     });
+    it('revalidates accepted file bytes after the final completion CAS obtains its genuine process lock', async () => {
+      const { host, options, store, path, release, child, closed, waitForSignal, run } = writer!;
+      const terminal = Promise.withResolvers<string>();
+      let targetRun: string | undefined;
+      let accepted = false,
+        finalCas = false,
+        requested = false,
+        contended = false,
+        driftRejected = false;
+      const readTask = vi.mocked(options.readTask).getMockImplementation()!;
+      vi.mocked(options.authorize).mockImplementation(async (_task, phase) => {
+        if (phase === 'accept' && accepted) finalCas = true;
+      });
+      vi.mocked(options.readTask).mockImplementation(async (taskId) => {
+        const task = await readTask(taskId);
+        // The final rebind has read its snapshot. Hold the independent lock across the ensuing CAS.
+        if (finalCas && !requested) {
+          requested = true;
+          child.stdin.end(targetRun);
+          await waitForSignal('locked');
+        }
+        return task;
+      });
+      vi.mocked(options.prepare).mockImplementation(async (_task, runId) => {
+        targetRun = runId;
+        return {
+          execute: async () => {
+            writeFileSync(path, 'after');
+            return { data: {}, exitConfirmed: true };
+          },
+          accept: async () => {
+            accepted = true;
+            return { outcome: 'verified', summary: 'fixture', evidenceRefs: [] };
+          },
+          revalidateAccepted: () => {
+            if (readFileSync(path, 'utf8') !== 'after') {
+              driftRejected = true;
+              throw new Error('Accepted bytes changed');
+            }
+          },
+        };
+      });
+      const transaction = store.withRunTransaction;
+      vi.spyOn(store, 'withRunTransaction').mockImplementation((runId, update) => {
+        try {
+          const state = transaction(runId, update);
+          if (
+            state.status === 'completed' ||
+            state.status === 'failed' ||
+            state.status === 'cancelled'
+          )
+            terminal.resolve(state.runId);
+          return state;
+        } catch (error) {
+          if (
+            requested &&
+            runId === targetRun &&
+            !contended &&
+            isRunPreAcquisitionContention(error)
+          ) {
+            contended = true;
+            writeFileSync(release, 'release after real contention');
+          }
+          throw error;
+        }
+      });
 
-    try {
-      await expectWriterSignal('ready');
-      const { runId } = await host.dispatch('TASK-FIXTURE', 'completion-drift');
-      await expect(Promise.race([terminal.promise, failure.promise])).resolves.toBe(runId);
-      expect(contended).toBe(true);
-      expect(driftRejected).toBe(true);
-      await closed;
-      const state = host.read(runId);
-      expect(state?.status).toBe('failed');
-      expect(state?.harnessExecution?.acceptance).not.toBe('verified');
-      expect(readFileSync(path, 'utf8')).toBe('drift');
-    } finally {
-      clearTimeout(deadline);
-      if (!child.stdin.writableEnded) child.stdin.end();
-      writeFileSync(release, 'cleanup');
-      await closed;
-    }
+      await run(async () => {
+        const { runId } = await host.dispatch('TASK-FIXTURE', 'completion-drift');
+        await expect(terminal.promise).resolves.toBe(runId);
+        expect(contended).toBe(true);
+        expect(driftRejected).toBe(true);
+        await expect(closed).resolves.toBe(0);
+        const state = host.read(runId);
+        expect(state?.status).toBe('failed');
+        expect(state?.harnessExecution?.acceptance).not.toBe('verified');
+        expect(readFileSync(path, 'utf8')).toBe('drift');
+      });
+    });
   });
 
   it('keeps historical verified evidence observable after the execution lease expires', async () => {

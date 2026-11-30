@@ -464,7 +464,7 @@ describe('real worker recorder contention', () => {
       deadlineExceeded: field(error, 'deadlineExceeded') === true,
     };
   };
-  let control: string, ready: string, send: string, release: string, marker: string, source: string;
+  let control: string, ready: string, send: string, release: string, source: string;
   let fixture: ReturnType<typeof setup> | undefined;
   let outcome: Promise<{ value: unknown } | { error: unknown }> | undefined;
   let exited: Promise<{ output: string; stderr: string }> | undefined;
@@ -513,7 +513,7 @@ describe('real worker recorder contention', () => {
   }
 
   beforeEach(() => {
-    control = ready = send = release = marker = source = '';
+    control = ready = send = release = source = '';
     began = performance.now();
     phases = {};
     fixture = undefined;
@@ -530,7 +530,6 @@ describe('real worker recorder contention', () => {
       ready = join(control, 'ready');
       send = join(control, 'send');
       release = join(control, 'release');
-      marker = join(control, 'writer');
       source = `import{existsSync,writeFileSync}from'node:fs';\n${prefix}
         writeFileSync(${JSON.stringify(ready)},'ready');
         const timer=setInterval(()=>{if(existsSync(${JSON.stringify(send)})){clearInterval(timer);reply(frame,'progress',{step:'peer-during-worker-report'});reply(frame,'complete',{data:{ok:true}});lines.close();process.stdin.pause();setImmediate(()=>process.exit(0));}},5);
@@ -603,10 +602,21 @@ describe('real worker recorder contention', () => {
     if (!primaryFailed && cleanupErrors.length > 0) throw new Error('H38_06_CLEANUP_FAILED');
   });
 
-  it('38-06: yields for a real worker writer while persisting a peer frame exactly once', async () => {
-    const { root, adapter, context } = fixture!;
+  beforeEach(async () => {
+    const { root, context } = fixture!;
     const script = fileURLToPath(new URL('./fixtures/run-ordered-writer.mjs', import.meta.url));
-    const writerArgs = [script, root, context.runId, 'append', marker, release, ready, send];
+    const writerArgs = [
+      script,
+      root,
+      context.runId,
+      'append',
+      '--hold-until',
+      release,
+      '--wait-for-peer',
+      ready,
+      '--signal-peer',
+      send,
+    ];
     const diagnostic = channel('child_process');
     const pending = new Map<ChildProcess, () => void>();
     const capture = (value: unknown) => {
@@ -651,6 +661,7 @@ describe('real worker recorder contention', () => {
     };
     try {
       mark('writer_start');
+      const readyDeadline = performance.now() + 5_000;
       const child = spawn(process.execPath, writerArgs, {
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       });
@@ -676,11 +687,20 @@ describe('real worker recorder contention', () => {
             throw new Error('Writer closed before readiness');
           }),
         ]),
-        began + 5_000,
+        readyDeadline,
       );
       expect(message).toBe('writer-ready');
       mark('writer_ready');
+    } catch (error) {
+      recordFirstError(error);
+      throw error;
+    }
+  });
 
+  it('38-06: yields for a real worker writer while persisting a peer frame exactly once', async () => {
+    const { root, adapter, context } = fixture!;
+    const executionDeadline = performance.now() + 5_000;
+    try {
       // Keep the independent lock held until the real write of this peer frame contends.
       const progress = context.recorder.progress.bind(context.recorder);
       let contended = false;
@@ -720,10 +740,13 @@ describe('real worker recorder contention', () => {
         JSON.stringify({ phase: 'peer_result', ...failureFacts(firstError), phases }),
       ).toMatchObject({ value: { data: { ok: true } } });
       expect(contended).toBe(true);
-      const writer = await exited;
+      const writer = await exited!;
       expect(writer.stderr).toBe('');
       expect(JSON.parse(writer.output)).toEqual({ operation: 'append', outcome: 'committed' });
-      await bounded(Promise.all([...children.values()].map((value) => value.ended)), began + 5_000);
+      await bounded(
+        Promise.all([...children.values()].map((value) => value.ended)),
+        executionDeadline,
+      );
       expect([...children.values()].map((value) => value.kind).sort()).toEqual(['peer', 'writer']);
       expect(
         [...children.values()].every((value) => value.close?.code === 0 && value.exit?.code === 0),

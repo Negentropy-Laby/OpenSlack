@@ -10,11 +10,23 @@ import { waitForRunObservation } from '../../../dist/run-wait.js';
 import { isRunPreAcquisitionContention } from '../../../dist/run-ownership.js';
 import { ownRunWriterWitness } from '../../../dist/run-process-witness.js';
 const {
-  positionals: [root, runId, operation, marker, release, peerReady, peerSend],
-  values: { 'release-owner-on-contention': ownerRelease },
+  positionals: [root, runId, operation],
+  values: {
+    'hold-until': release,
+    'signal-acquired': acquired,
+    'wait-for-peer': peerReady,
+    'signal-peer': peerSend,
+    'release-owner-on-contention': ownerRelease,
+  },
 } = parseArgs({
   allowPositionals: true,
-  options: { 'release-owner-on-contention': { type: 'string' } },
+  options: {
+    'hold-until': { type: 'string' },
+    'signal-acquired': { type: 'string' },
+    'wait-for-peer': { type: 'string' },
+    'signal-peer': { type: 'string' },
+    'release-owner-on-contention': { type: 'string' },
+  },
 });
 let contended = false;
 const nativeOpen = fs.openSync;
@@ -22,7 +34,7 @@ fs.openSync = (path, flags, ...args) => {
   const target = String(path).endsWith('run.transaction.lock') && flags === 'wx';
   const fd = nativeOpen(path, flags, ...args);
   if (target && release) {
-    fs.writeFileSync(`${marker}.acquired`, 'acquired');
+    if (acquired) fs.writeFileSync(acquired, 'acquired');
     if (peerSend) fs.writeFileSync(peerSend, 'send while writer owns the lock');
     const deadline = performance.now() + 15_000;
     while (!fs.existsSync(release)) {
@@ -35,6 +47,7 @@ fs.openSync = (path, flags, ...args) => {
 };
 syncBuiltinESMExports();
 try {
+  ownRunWriterWitness();
   if (peerReady) {
     process.send('writer-ready');
     const deadline = performance.now() + 15_000;
@@ -46,8 +59,6 @@ try {
   }
   // Match the async host's pre-acquisition wait. Only an unopened lock can
   // retry; no touched transaction, callback or uncertain result is replayed.
-  // The cold Windows identity query precedes the contending writer's retry budget.
-  if (ownerRelease) ownRunWriterWitness();
   await waitForRunObservation(
     () => {
       if (operation === 'create')

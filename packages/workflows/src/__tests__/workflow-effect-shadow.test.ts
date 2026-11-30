@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import {
   createWorkflowEffectDecisionAuthority,
@@ -1179,54 +1179,107 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     },
   ] as const;
 
+  async function runPhase<T>(
+    phase: string,
+    start: () => Promise<T>,
+    deadline: number,
+    phaseLimit: number,
+  ): Promise<T> {
+    const phaseDeadline = Math.min(deadline, performance.now() + phaseLimit);
+    const remaining = phaseDeadline - performance.now();
+    const expired = () => new Error(`Effect observation timed out during ${phase}`);
+    if (remaining <= 0) throw expired();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(expired()), remaining);
+      });
+      const result = await Promise.race([start(), timeout]);
+      if (performance.now() >= phaseDeadline) throw expired();
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  it('enforces a single deadline across observation phases', async () => {
+    vi.useFakeTimers();
+    try {
+      const deadline = performance.now() + 100;
+      await runPhase(
+        'first',
+        async () => {
+          await vi.advanceTimersByTimeAsync(70);
+        },
+        deadline,
+        80,
+      );
+      const stalled = runPhase('second', () => new Promise<void>(() => {}), deadline, 80);
+      const failed = expect(stalled).rejects.toThrow('timed out during second');
+      await vi.advanceTimersByTimeAsync(30);
+      await failed;
+      const unexpected = vi.fn(async () => {});
+      await expect(runPhase('third', unexpected, deadline, 80)).rejects.toThrow(
+        'timed out during third',
+      );
+      expect(unexpected).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe.each(scenarios)('$variant decision observation', ({ variant, decision, name }) => {
-    const timeout = process.platform === 'win32' ? 120_000 : 30_000;
+    const phaseLimit = process.platform === 'win32' ? 120_000 : 30_000;
+    const executionLimit = 2 * phaseLimit;
+    const cleanupLimit = process.platform === 'win32' ? 30_000 : 10_000;
     const ownedRoots: string[] = [];
     let lifetime: ObservationLifetime;
-    let scenario: ReturnType<typeof observeDurableDecision>;
+    let scenario: ReturnType<typeof scenarioSteps>;
     let activePhase: Promise<unknown>;
 
-    beforeEach(async () => {
-      lifetime = { stop: Promise.withResolvers<void>() };
-      activePhase = temporaryRoot(ownedRoots).then(async (root) => {
-        scenario = observeDurableDecision(
-          root,
-          decision,
-          variant === 'contended',
-          variant === 'cancelled',
-          lifetime,
-        );
-        expect(await scenario.next()).toEqual({ done: false, value: 'approval_created' });
-      });
-      await activePhase;
-    }, timeout);
-
-    beforeEach(async () => {
-      activePhase = scenario.next();
-      expect(await activePhase).toEqual({ done: false, value: 'resume_prepared' });
-    }, timeout);
-
-    if (variant === 'approved' || variant === 'contended') {
-      for (const checkpoint of ['decision_observed', 'audit_recorded'] as const) {
-        beforeEach(async () => {
-          activePhase = scenario.next();
-          expect(await activePhase).toEqual({ done: false, value: checkpoint });
-        }, timeout);
-      }
+    async function* scenarioSteps() {
+      const root = await temporaryRoot(ownedRoots);
+      yield* observeDurableDecision(
+        root,
+        decision,
+        variant === 'contended',
+        variant === 'cancelled',
+        lifetime,
+      );
     }
 
     it(
       name,
       async () => {
-        activePhase = scenario.next();
-        expect(await activePhase).toEqual({ done: true, value: undefined });
+        const deadline = performance.now() + executionLimit;
+        lifetime = { stop: Promise.withResolvers<void>() };
+        scenario = scenarioSteps();
+        const advance = (phase: string) =>
+          runPhase(
+            phase,
+            () => {
+              const current = scenario.next();
+              activePhase = current;
+              return current;
+            },
+            deadline,
+            phaseLimit,
+          );
+        const checkpoints = ['approval_created', 'resume_prepared'];
+        if (variant === 'approved' || variant === 'contended') {
+          checkpoints.push('decision_observed', 'audit_recorded');
+        }
+        for (const checkpoint of checkpoints) {
+          expect(await advance(checkpoint)).toEqual({ done: false, value: checkpoint });
+        }
+        expect(await advance('finish')).toEqual({ done: true, value: undefined });
       },
-      timeout,
+      executionLimit + 1_000,
     );
 
     afterEach(async () => {
       lifetime.stop.resolve();
-      // Vitest can report a timeout while filesystem work is still in flight.
+      // Join the actual filesystem operation before restoring spies and removing its root.
       await Promise.allSettled([activePhase]);
       try {
         await scenario?.return();
@@ -1236,7 +1289,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           ownedRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
         );
       }
-    }, timeout);
+    }, cleanupLimit);
   });
 });
 
