@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import {
   existsSync,
   mkdtempSync,
@@ -19,6 +20,7 @@ import {
   lstatSync as FsModuleLstat,
 } from 'node:fs';
 import type * as FsModule from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -37,6 +39,8 @@ import {
 import { createRunRecorder, type ToolEvidenceReservation } from '../recorder.js';
 import { buildPermissionProfile } from '../permissions.js';
 import { readHarnessStopIntent } from '../harness-stop.js';
+import { isRunPreAcquisitionContention } from '../run-ownership.js';
+import { ownRunWriterWitness } from '../run-process-witness.js';
 import { visitStrictTranscript } from '../transcript.js';
 import { reconcileHarnessTask } from '../harness-reconciliation.js';
 import { HarnessAdmissionStore } from '../harness-admission.js';
@@ -577,6 +581,109 @@ describe('governed admission and shared canonical state repair', () => {
     expect(await host.close(100)).toEqual({ stopped: false, unknownRunIds: [runId] });
   });
 
+  it.each(['eligible', 'expired'] as const)(
+    'keeps the first cold worker report within its %s task deadline during lock contention',
+    async (mode) => {
+      const { root, host, task, execute, options } = fixture();
+      task.timeoutMs = 30_000;
+      const gate = deferred();
+      execute.mockImplementation(async () => {
+        await gate.promise;
+        return { data: { answer: 'fixture' }, exitConfirmed: true };
+      });
+      const { runId } = await host.dispatch(task.taskId, 'cold-report');
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+      // The fixture host has written the run. Load the worker with a fresh identity cache.
+      vi.resetModules();
+      const witness = await import('../run-process-witness.js');
+      const { HarnessTaskHost: WorkerHost } = await import('../harness-task-host.js');
+      const { createRunStore: workerStore } = await import('../run-store.js');
+      const { isRunPreAcquisitionContention } = await import('../run-ownership.js');
+      const store = workerStore(root, { sweepOrphans: false });
+      const state = host.read(runId)!;
+      const lock = join(root, '.openslack.local/agents/runs', runId, 'run.transaction.lock');
+      let held: number | undefined;
+      const release = () => {
+        if (held === undefined) return;
+        closeSync(held);
+        held = undefined;
+        unlinkSync(lock);
+      };
+      const worker = new WorkerHost({
+        ...options,
+        store,
+        callbackRunId: runId,
+        authorize: async () => {
+          held = openSync(lock, 'wx');
+        },
+      });
+      const monotonicNow = performance.now.bind(performance);
+      let offset = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => monotonicNow() + offset);
+      const wallClock = vi.spyOn(Date, 'now');
+      const identify = witness.ownRunWriterWitness;
+      const cold = vi.spyOn(witness, 'ownRunWriterWitness').mockImplementationOnce(() => {
+        offset += 1_100;
+        if (mode === 'expired') {
+          const lifecycle = state.harnessExecution!.lifecycle!;
+          wallClock.mockReturnValue(
+            Date.parse(lifecycle.executionDeadlineAt ?? lifecycle.deadlineAt),
+          );
+        }
+        return identify();
+      });
+      const transact = store.withRunTransaction;
+      let contentions = 0;
+      const attempts = vi.spyOn(store, 'withRunTransaction').mockImplementation((id, update) => {
+        try {
+          return transact(id, update);
+        } catch (error) {
+          if (isRunPreAcquisitionContention(error)) {
+            contentions++;
+            release();
+          }
+          throw error;
+        }
+      });
+      try {
+        const result = worker.report({
+          runId,
+          reportId: 'cold',
+          summary: 'first',
+          evidenceRefs: [],
+        });
+        if (mode === 'eligible') {
+          await expect(result).resolves.toMatchObject({ recorded: true });
+          expect(contentions).toBe(1);
+          expect(attempts).toHaveBeenCalledTimes(2);
+        } else {
+          await expect(result).rejects.toThrow(/deadline expired/);
+          expect(attempts).not.toHaveBeenCalled();
+        }
+        expect(cold).toHaveBeenCalled();
+        release();
+        expect(Object.keys(host.read(runId)!.harnessExecution!.reports)).toEqual(
+          mode === 'eligible' ? ['cold'] : [],
+        );
+        const events = readFileSync(state.transcriptPath, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line));
+        expect(events.filter((event) => event.data?.reportId === 'cold')).toHaveLength(
+          mode === 'eligible' ? 1 : 0,
+        );
+      } finally {
+        release();
+        cold.mockRestore();
+        clock.mockRestore();
+        wallClock.mockRestore();
+        gate.resolve();
+        await worker.close(100);
+      }
+    },
+    30_000,
+  );
+
   it('denies reports for awaiting, merely authorized and legacy pending runs', async () => {
     const { host, options, store } = fixture();
     const { runId } = await host.dispatch('TASK-FIXTURE', 'not-started', true);
@@ -611,84 +718,202 @@ describe('governed admission and shared canonical state repair', () => {
     expect(revalidateAccepted).toHaveBeenCalledTimes(2);
   });
 
-  it('revalidates accepted file bytes after the final completion CAS obtains its genuine process lock', async () => {
-    const { host, root, options, store } = fixture();
-    const path = join(root, 'fixture.txt'),
-      control = join(root, 'acceptance-control');
-    mkdirSync(control);
-    writeFileSync(path, 'before');
-    let accepted = false,
-      finalCas = false,
-      gated = false;
-    let closed: Promise<void> = Promise.resolve();
-    const prepared = Promise.withResolvers<void>();
-    vi.mocked(options.authorize).mockImplementation(async (_task, phase) => {
-      if (phase === 'accept' && accepted) finalCas = true;
-    });
-    vi.mocked(options.prepare).mockImplementation(async (_task, runId) => {
+  describe('final completion CAS', () => {
+    function startWriter() {
+      const { host, root, options, store } = fixture();
+      const path = join(root, 'fixture.txt');
+      const release = join(root, 'release-writer');
+      writeFileSync(path, 'before');
+
+      const witnessModule = new URL('../../dist/run-process-witness.js', import.meta.url).href;
       const module = new URL('../../dist/run-store.js', import.meta.url).href;
-      const script = `import{createRunStore}from${JSON.stringify(module)};import{existsSync,writeFileSync,writeSync}from'node:fs';import{join}from'node:path';
-        const[root,id,control,target]=process.argv.slice(1);writeSync(1,'ready\\n');while(!existsSync(join(control,'start')))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
-        createRunStore(root,{sweepOrphans:false}).withRunTransaction(id,s=>{writeFileSync(join(control,'locked'),'1');while(!existsSync(join(control,'release')))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);writeFileSync(target,'drift');return{patch:{toolCalls:s.toolCalls+1}};});`;
+      const script = `
+      import { ownRunWriterWitness } from ${JSON.stringify(witnessModule)};
+      import { createRunStore } from ${JSON.stringify(module)};
+      import { existsSync, writeFileSync, writeSync } from 'node:fs';
+      import { text } from 'node:stream/consumers';
+      const [root, target, release] = process.argv.slice(1);
+      ownRunWriterWitness();
+      writeSync(1, 'ready\\n');
+      const runId = await text(process.stdin);
+      if (runId) {
+        createRunStore(root, { sweepOrphans: false }).withRunTransaction(runId, state => {
+          writeSync(1, 'locked\\n');
+          const until = performance.now() + 5_000;
+          while (!existsSync(release)) {
+            if (performance.now() >= until) throw new Error('Writer was not released');
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+          }
+          writeFileSync(target, 'drift');
+          return { patch: { toolCalls: state.toolCalls + 1 } };
+        });
+      }`;
       const child = spawn(
         process.execPath,
-        ['--input-type=module', '-e', script, root, runId, control, path],
-        { stdio: ['ignore', 'pipe', 'pipe'] },
+        ['--input-type=module', '-e', script, root, path, release],
+        {
+          stdio: ['pipe', 'pipe', 'pipe'],
+        },
       );
-      let error = '';
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      let stderr = '';
       child.stderr.on('data', (bytes) => {
-        error += bytes;
+        stderr += bytes;
       });
-      closed = new Promise<void>((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', (code) => (code === 0 ? resolve() : reject(new Error(error))));
-      });
-      await new Promise<void>((resolve, reject) => {
-        child.stdout.once('data', () => resolve());
-        child.once('error', reject);
-      });
-      prepared.resolve();
+
+      const failure = Promise.withResolvers<never>();
+      void failure.promise.catch(() => undefined);
+      child.once('error', failure.reject);
+      child.stdin.once('error', failure.reject);
+      const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+
+      // Relative to the start of this phase, independently of child process setup.
+      let waitingFor = 'ready';
+      const withWatchdog = async <T>(start: () => Promise<T>, timeoutMs: number) => {
+        const timer = setTimeout(
+          () => failure.reject(new Error(`Final CAS missing ${waitingFor} signal`)),
+          timeoutMs,
+        );
+        try {
+          return await Promise.race([start(), failure.promise]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const waitForSignal = async (signal: 'ready' | 'locked') => {
+        waitingFor = signal;
+        const line = await Promise.race([
+          lines.next(),
+          failure.promise,
+          closed.then((code) => {
+            throw new Error(`Writer closed before ${signal} (${code}): ${stderr}`);
+          }),
+        ]);
+        expect(line).toMatchObject({ value: signal, done: false });
+        waitingFor = 'terminal';
+      };
       return {
-        execute: async () => {
-          writeFileSync(path, 'after');
-          return { data: {}, exitConfirmed: true };
-        },
-        accept: async () => {
-          accepted = true;
-          return { outcome: 'verified', summary: 'fixture', evidenceRefs: [] };
-        },
-        revalidateAccepted: () => {
-          if (readFileSync(path, 'utf8') !== 'after') throw new Error('Accepted bytes changed');
+        host,
+        options,
+        store,
+        path,
+        release,
+        child,
+        closed,
+        waitForSignal,
+        ready: () => withWatchdog(() => waitForSignal('ready'), 8_000),
+        run: (work: () => Promise<void>) => {
+          waitingFor = 'terminal';
+          return withWatchdog(work, 4_000);
         },
       };
-    });
-    const transaction = store.withRunTransaction;
-    vi.spyOn(store, 'withRunTransaction').mockImplementation((runId, update) => {
-      if (finalCas && !gated) {
-        gated = true;
-        writeFileSync(join(control, 'start'), '1');
-        const until = Date.now() + 1000;
-        while (!existsSync(join(control, 'locked'))) {
-          if (Date.now() >= until) throw new Error('Fixture process did not acquire its lock');
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-        }
-        writeFileSync(join(control, 'release'), '1');
-      }
-      return transaction(runId, update);
-    });
-    try {
-      const { runId } = await host.dispatch('TASK-FIXTURE', 'completion-drift');
-      await prepared.promise;
-      await vi.waitFor(() => expect(['completed', 'failed']).toContain(host.read(runId)?.status));
-      expect(host.read(runId)?.status).toBe('failed');
-      expect(host.read(runId)?.harnessExecution?.acceptance).not.toBe('verified');
-      expect(readFileSync(path, 'utf8')).toBe('drift');
-    } finally {
-      writeFileSync(join(control, 'start'), '1');
-      writeFileSync(join(control, 'release'), '1');
-      await closed;
     }
+    let writer: ReturnType<typeof startWriter> | undefined;
+    beforeEach(() => {
+      // A filtered run also starts with a cold parent process.
+      ownRunWriterWitness();
+    }, 8_000);
+    beforeEach(async () => {
+      writer = startWriter();
+      await writer.ready();
+    }, 10_000);
+    afterEach(async () => {
+      if (!writer) return;
+      const { child, closed, release } = writer;
+      writer = undefined;
+      const forceClose = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }, 1_000);
+      try {
+        writeFileSync(release, 'cleanup');
+        if (!child.stdin.writableEnded) child.stdin.end();
+      } finally {
+        try {
+          await closed;
+        } finally {
+          clearTimeout(forceClose);
+        }
+      }
+    });
+    it('revalidates accepted file bytes after the final completion CAS obtains its genuine process lock', async () => {
+      const { host, options, store, path, release, child, closed, waitForSignal, run } = writer!;
+      const terminal = Promise.withResolvers<string>();
+      let targetRun: string | undefined;
+      let accepted = false,
+        finalCas = false,
+        requested = false,
+        contended = false,
+        driftRejected = false;
+      const readTask = vi.mocked(options.readTask).getMockImplementation()!;
+      vi.mocked(options.authorize).mockImplementation(async (_task, phase) => {
+        if (phase === 'accept' && accepted) finalCas = true;
+      });
+      vi.mocked(options.readTask).mockImplementation(async (taskId) => {
+        const task = await readTask(taskId);
+        // The final rebind has read its snapshot. Hold the independent lock across the ensuing CAS.
+        if (finalCas && !requested) {
+          requested = true;
+          child.stdin.end(targetRun);
+          await waitForSignal('locked');
+        }
+        return task;
+      });
+      vi.mocked(options.prepare).mockImplementation(async (_task, runId) => {
+        targetRun = runId;
+        return {
+          execute: async () => {
+            writeFileSync(path, 'after');
+            return { data: {}, exitConfirmed: true };
+          },
+          accept: async () => {
+            accepted = true;
+            return { outcome: 'verified', summary: 'fixture', evidenceRefs: [] };
+          },
+          revalidateAccepted: () => {
+            if (readFileSync(path, 'utf8') !== 'after') {
+              driftRejected = true;
+              throw new Error('Accepted bytes changed');
+            }
+          },
+        };
+      });
+      const transaction = store.withRunTransaction;
+      vi.spyOn(store, 'withRunTransaction').mockImplementation((runId, update) => {
+        try {
+          const state = transaction(runId, update);
+          if (
+            state.status === 'completed' ||
+            state.status === 'failed' ||
+            state.status === 'cancelled'
+          )
+            terminal.resolve(state.runId);
+          return state;
+        } catch (error) {
+          if (
+            requested &&
+            runId === targetRun &&
+            !contended &&
+            isRunPreAcquisitionContention(error)
+          ) {
+            contended = true;
+            writeFileSync(release, 'release after real contention');
+          }
+          throw error;
+        }
+      });
+
+      await run(async () => {
+        const { runId } = await host.dispatch('TASK-FIXTURE', 'completion-drift');
+        await expect(terminal.promise).resolves.toBe(runId);
+        expect(contended).toBe(true);
+        expect(driftRejected).toBe(true);
+        await expect(closed).resolves.toBe(0);
+        const state = host.read(runId);
+        expect(state?.status).toBe('failed');
+        expect(state?.harnessExecution?.acceptance).not.toBe('verified');
+        expect(readFileSync(path, 'utf8')).toBe('drift');
+      });
+    });
   });
 
   it('keeps historical verified evidence observable after the execution lease expires', async () => {
@@ -1254,10 +1479,14 @@ describe('owned RunStore transactions and full evidence quota', () => {
     if (bytes) expect(readFileSync(path).equals(bytes)).toBe(true);
   });
 
-  it('never loses acknowledged report fields to an independent recorder process', async () => {
-    const { store, root, runId } = runningFixture();
-    const module = new URL('../../dist/run-store.js', import.meta.url).href;
-    const source = `import { createRunStore, withRunTransactionWhenAvailable } from ${JSON.stringify(module)};
+  describe('independent recorder processes', () => {
+    let fixture: ReturnType<typeof startRecorderWriters>;
+    function startRecorderWriters() {
+      const { store, root, runId } = runningFixture();
+      const module = new URL('../../dist/run-store.js', import.meta.url).href;
+      const witnessModule = new URL('../../dist/run-process-witness.js', import.meta.url).href;
+      const source = `import { createRunStore, withRunTransactionWhenAvailable } from ${JSON.stringify(module)};
+      import { ownRunWriterWitness } from ${JSON.stringify(witnessModule)};
       const store=createRunStore(process.argv[1],{sweepOrphans:false}), id=process.argv[2], role=process.argv[3];
       let next=0;
       process.on('message', async request => {
@@ -1267,120 +1496,131 @@ describe('owned RunStore transactions and full evidence quota', () => {
         const final=next===20;
         process.send({role,round:i}, error=>{if(error)throw error;if(final)process.disconnect();});
       });
+      // Complete cold process identification before the parent opens the first timed round.
+      ownRunWriterWitness();
       process.send({role,ready:true});`;
-    const child = (role: string) => {
-      const process = spawn(
-        globalThis.process.execPath,
-        ['--input-type=module', '-e', source, root, runId, role],
-        { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-      );
-      const ready = Promise.withResolvers<void>(),
-        finished = Promise.withResolvers<void>(),
-        failed = Promise.withResolvers<never>();
-      let pending: { round: number; resolve(): void; reject(error: Error): void } | undefined;
-      const acknowledged = new Set<number>();
-      let error = '',
-        failure: Error | undefined,
-        isReady = false;
-      const fail = (cause: Error) => {
-        failure ??= cause;
-        ready.reject(cause);
-        failed.reject(cause);
-        pending?.reject(cause);
-      };
-      process.stderr!.on('data', (bytes) => {
-        error = (error + bytes).slice(-8192);
-      });
-      process.once('error', fail);
-      process.on('message', (message) => {
-        if (!message || typeof message !== 'object' || Array.isArray(message)) {
-          fail(new Error('Invalid fixture acknowledgement'));
-          return;
-        }
-        const value = message as { role?: unknown; ready?: unknown; round?: unknown };
-        if (value.role !== role) {
-          fail(new Error('Unexpected fixture writer'));
-          return;
-        }
-        if (value.ready === true) {
-          if (isReady) {
-            fail(new Error('Duplicate fixture readiness'));
+      const child = (role: string) => {
+        const process = spawn(
+          globalThis.process.execPath,
+          ['--input-type=module', '-e', source, root, runId, role],
+          { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
+        );
+        const ready = Promise.withResolvers<void>(),
+          finished = Promise.withResolvers<void>(),
+          failed = Promise.withResolvers<never>();
+        let pending: { round: number; resolve(): void; reject(error: Error): void } | undefined;
+        const acknowledged = new Set<number>();
+        let error = '',
+          failure: Error | undefined,
+          isReady = false;
+        const fail = (cause: Error) => {
+          failure ??= cause;
+          ready.reject(cause);
+          failed.reject(cause);
+          pending?.reject(cause);
+        };
+        process.stderr!.on('data', (bytes) => {
+          error = (error + bytes).slice(-8192);
+        });
+        process.once('error', fail);
+        process.on('message', (message) => {
+          if (!message || typeof message !== 'object' || Array.isArray(message)) {
+            fail(new Error('Invalid fixture acknowledgement'));
             return;
           }
-          isReady = true;
-          ready.resolve();
-          return;
-        }
-        if (!pending || value.round !== pending.round || acknowledged.has(pending.round)) {
-          fail(new Error('Unexpected fixture acknowledgement'));
-          return;
-        }
-        acknowledged.add(pending.round);
-        pending.resolve();
-        pending = undefined;
-      });
-      process.once('close', (code) => {
-        if (code !== 0 || acknowledged.size !== 20)
-          fail(new Error(error || 'Fixture writer closed before all durable acknowledgements'));
-        finished.resolve();
-      });
-      recorderWriters.add({ process, finished: finished.promise });
-      void ready.promise.catch(() => {});
-      void failed.promise.catch(() => {});
-      return {
-        process,
-        ready: ready.promise,
-        finished: finished.promise,
-        failed: failed.promise,
-        round: (round: number) =>
-          new Promise<void>((resolve, reject) => {
-            if (failure) {
-              reject(failure);
+          const value = message as { role?: unknown; ready?: unknown; round?: unknown };
+          if (value.role !== role) {
+            fail(new Error('Unexpected fixture writer'));
+            return;
+          }
+          if (value.ready === true) {
+            if (isReady) {
+              fail(new Error('Duplicate fixture readiness'));
               return;
             }
-            pending = { round, resolve, reject };
-            process.send({ round }, (cause) => {
-              if (cause) fail(cause);
-            });
-          }),
-        assertComplete: () => {
-          if (failure) throw failure;
-          expect(acknowledged.size).toBe(20);
-        },
+            isReady = true;
+            ready.resolve();
+            return;
+          }
+          if (!pending || value.round !== pending.round || acknowledged.has(pending.round)) {
+            fail(new Error('Unexpected fixture acknowledgement'));
+            return;
+          }
+          acknowledged.add(pending.round);
+          pending.resolve();
+          pending = undefined;
+        });
+        process.once('close', (code) => {
+          if (code !== 0 || acknowledged.size !== 20)
+            fail(new Error(error || 'Fixture writer closed before all durable acknowledgements'));
+          finished.resolve();
+        });
+        recorderWriters.add({ process, finished: finished.promise });
+        void ready.promise.catch(() => {});
+        void failed.promise.catch(() => {});
+        return {
+          process,
+          ready: ready.promise,
+          finished: finished.promise,
+          failed: failed.promise,
+          round: (round: number) =>
+            new Promise<void>((resolve, reject) => {
+              if (failure) {
+                reject(failure);
+                return;
+              }
+              pending = { round, resolve, reject };
+              process.send({ round }, (cause) => {
+                if (cause) fail(cause);
+              });
+            }),
+          assertComplete: () => {
+            if (failure) throw failure;
+            expect(acknowledged.size).toBe(20);
+          },
+        };
       };
-    };
-    const writers = [child('host'), child('worker')];
-    const failure = Promise.race(writers.map((writer) => writer.failed));
-    void failure.catch(() => {});
-    try {
-      await Promise.race([Promise.all(writers.map((writer) => writer.ready)), failure]);
-      // Race both real processes once per round, then wait for both durable
-      // acknowledgements. No greedy re-acquisition, retry or callback replay.
-      for (let round = 0; round < 20; round++)
-        await Promise.race([Promise.all(writers.map((writer) => writer.round(round))), failure]);
-      await Promise.race([Promise.all(writers.map((writer) => writer.finished)), failure]);
-      for (const writer of writers) writer.assertComplete();
-    } finally {
-      for (const writer of writers)
-        if (writer.process.exitCode === null && writer.process.signalCode === null)
-          writer.process.kill();
-      await Promise.all(writers.map((writer) => writer.finished));
+      const writers = [child('host'), child('worker')];
+      const failure = Promise.race(writers.map((writer) => writer.failed));
+      void failure.catch(() => {});
+      return { store, runId, writers, failure };
     }
-    expect(store.getRun(runId)?.toolCalls).toBe(20);
-    expect(Object.keys(store.getRun(runId)!.harnessExecution!.reports)).toHaveLength(20);
-    let count = 0;
-    const events = new Set<string>();
-    visitStrictTranscript(store.getRun(runId)!.transcriptPath, (event) => {
-      count++;
-      events.add(`${event.data.role}:${event.data.i}`);
+    beforeEach(async () => {
+      fixture = startRecorderWriters();
+      const { writers, failure } = fixture;
+      await Promise.race([Promise.all(writers.map((writer) => writer.ready)), failure]);
     });
-    expect(count).toBe(40);
-    expect(events).toEqual(
-      new Set(
-        ['host', 'worker'].flatMap((role) =>
-          Array.from({ length: 20 }, (_, round) => `${role}:${round}`),
+    it('never loses acknowledged report fields to an independent recorder process', async () => {
+      const { store, runId, writers, failure } = fixture;
+      try {
+        // Race both real processes once per round, then wait for both durable
+        // acknowledgements. No greedy re-acquisition, retry or callback replay.
+        for (let round = 0; round < 20; round++)
+          await Promise.race([Promise.all(writers.map((writer) => writer.round(round))), failure]);
+        await Promise.race([Promise.all(writers.map((writer) => writer.finished)), failure]);
+        for (const writer of writers) writer.assertComplete();
+      } finally {
+        for (const writer of writers)
+          if (writer.process.exitCode === null && writer.process.signalCode === null)
+            writer.process.kill();
+        await Promise.all(writers.map((writer) => writer.finished));
+      }
+      expect(store.getRun(runId)?.toolCalls).toBe(20);
+      expect(Object.keys(store.getRun(runId)!.harnessExecution!.reports)).toHaveLength(20);
+      let count = 0;
+      const events = new Set<string>();
+      visitStrictTranscript(store.getRun(runId)!.transcriptPath, (event) => {
+        count++;
+        events.add(`${event.data.role}:${event.data.i}`);
+      });
+      expect(count).toBe(40);
+      expect(events).toEqual(
+        new Set(
+          ['host', 'worker'].flatMap((role) =>
+            Array.from({ length: 20 }, (_, round) => `${role}:${round}`),
+          ),
         ),
-      ),
-    );
+      );
+    });
   });
 });

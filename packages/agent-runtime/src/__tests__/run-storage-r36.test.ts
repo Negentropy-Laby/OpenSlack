@@ -277,14 +277,21 @@ describe('R36 shared run ownership and isolated observations', () => {
         id = 'RUN-ORDERED-WRITERS';
       const script = fileURLToPath(new URL('./fixtures/run-ordered-writer.mjs', import.meta.url));
       const release = join(root, 'release-owner'),
-        firstMarker = join(root, 'first'),
-        secondMarker = join(root, 'second');
+        acquired = join(root, 'first.acquired');
       const children: ReturnType<typeof spawn>[] = [];
       const closed: Promise<void>[] = [];
-      const run = (operation: string, marker: string, held: boolean) => {
+      const run = (operation: string, held: boolean) => {
         const child = spawn(
           process.execPath,
-          [script, root, id, operation, marker, ...(held ? [release] : [])],
+          [
+            script,
+            root,
+            id,
+            operation,
+            ...(held
+              ? ['--signal-acquired', acquired, '--hold-until', release]
+              : ['--release-owner-on-contention', release]),
+          ],
           { stdio: ['ignore', 'pipe', 'pipe'] },
         );
         children.push(child);
@@ -307,39 +314,43 @@ describe('R36 shared run ownership and isolated observations', () => {
         });
       };
       try {
-        const first = run(firstOperation, firstMarker, true);
-        await vi.waitFor(() => expect(existsSync(`${firstMarker}.acquired`)).toBe(true), {
+        const first = run(firstOperation, true);
+        await vi.waitFor(() => expect(existsSync(acquired)).toBe(true), {
           timeout: 10_000,
           interval: 5,
         });
-        const second = run(firstOperation === 'create' ? 'append' : 'create', secondMarker, false);
-        await vi.waitFor(() => expect(existsSync(`${secondMarker}.attempt`)).toBe(true), {
-          timeout: 10_000,
-          interval: 5,
-        });
-        writeFileSync(release, 'release only this synthetic writer');
+        const second = run(firstOperation === 'create' ? 'append' : 'create', false);
         const results = await Promise.all([first, second]);
-        expect(results[0]).toMatchObject({ operation: firstOperation, outcome: 'committed' });
-        expect(readTranscript(id, root)).toMatchObject([
-          { type: 'progress', data: { independentAppend: true } },
-        ]);
+        const diagnostic = JSON.stringify(results);
+        expect(results[0], diagnostic).toMatchObject({
+          operation: firstOperation,
+          outcome: 'committed',
+        });
         if (firstOperation === 'create') {
-          expect(results[1]).toMatchObject({ operation: 'append', outcome: 'committed' });
+          expect(results[1], diagnostic).toMatchObject({
+            operation: 'append',
+            outcome: 'committed',
+            contended: true,
+          });
           expect(store.readRun(id)?.persistence?.transcriptBytes).toBe(
             readFileSync(join(root, '.openslack.local/agents/runs', id, 'transcript.jsonl')).length,
           );
           expect(store.readRun(id)?.agentId).toBe('ordered-create-fixture');
         } else {
-          expect(results[1]).toMatchObject({
+          expect(results[1], diagnostic).toMatchObject({
             operation: 'create',
             outcome: 'rejected',
             alreadyExists: true,
+            contended: true,
           });
           expect(store.observeRun(id)).toMatchObject({
             kind: 'unavailable',
             reason: 'creation-incomplete',
           });
         }
+        expect(readTranscript(id, root)).toMatchObject([
+          { type: 'progress', data: { independentAppend: true } },
+        ]);
       } finally {
         if (!existsSync(release)) writeFileSync(release, 'release fixture after assertion failure');
         for (const child of children)

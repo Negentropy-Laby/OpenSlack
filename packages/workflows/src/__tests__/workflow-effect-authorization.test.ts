@@ -276,12 +276,16 @@ async function fixture(
   };
 }
 
-async function createPending(port: WorkflowEffectAuthorizationPort) {
+async function createPending(
+  port: WorkflowEffectAuthorizationPort,
+  evaluationIndex = 1,
+  detail = 'bounded audit',
+) {
   const prepared = await port.prepare({
     runId: 'run-1',
-    evaluationIndex: 1,
+    evaluationIndex,
     operation: 'openslack.governance.audit',
-    detail: 'bounded audit',
+    detail,
   });
   let pending: WorkflowEffectApprovalPendingError | undefined;
   try {
@@ -712,80 +716,158 @@ describe('workflow effect D2 authorization', () => {
     expect(value.boundary.outcome).toHaveBeenCalledTimes(2);
   });
 
-  it('cancels before claim and after durable outcome at the closed D2 boundaries', async () => {
-    const before = await fixture();
-    const beforePending = await createPending(before.makePort());
-    await approve(before, beforePending.pending.approvalId);
-    const beforeController = new AbortController();
-    const beforeStore = {
-      appendAuditRecord: vi.fn(async () => undefined),
-      appendLog: vi.fn(async () => undefined),
-    } as unknown as RunStore;
-    const beforeRuntime = hostRuntime(before, beforeStore, {
-      signal: beforeController.signal,
-      onConfirm: async () => {
-        beforeController.abort(new Error('cancel before claim'));
-        return true;
-      },
-    });
-    await expect(beforeRuntime.openslack.governance.audit('bounded audit')).rejects.toMatchObject({
-      name: 'WorkflowExecutionCancelledError',
-      boundary: 'effect_execution',
-    });
-    expect(beforeStore.appendAuditRecord).not.toHaveBeenCalled();
+  describe('approved audit recovery', () => {
+    const timeout = platformTestTimeout(5_000);
 
-    const after = await fixture();
-    const afterPending = await createPending(after.makePort());
-    await approve(after, afterPending.pending.approvalId);
-    const afterController = new AbortController();
-    after.boundary.outcome.mockImplementation(async () => {
-      afterController.abort(new Error('cancel after durable outcome'));
-    });
-    const afterStore = {
-      appendAuditRecord: vi.fn(async () => undefined),
-      appendLog: vi.fn(async () => undefined),
-    } as unknown as RunStore;
-    const afterRuntime = hostRuntime(after, afterStore, { signal: afterController.signal });
-    await expect(afterRuntime.openslack.governance.audit('bounded audit')).rejects.toMatchObject({
-      name: 'WorkflowExecutionCancelledError',
-      boundary: 'effect_outcome',
-    });
-    expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
-    await expect(
-      hostRuntime(after, afterStore).openslack.governance.audit('bounded audit'),
-    ).resolves.toBeUndefined();
-    expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
-  });
+    function useApprovedAudit() {
+      let value: Awaited<ReturnType<typeof fixture>>;
+      let port: WorkflowEffectAuthorizationPort;
+      let approvalId: string;
+      beforeEach(
+        () =>
+          trackRevisionPhase(async (ownedRoots) => {
+            value = await fixture(undefined, undefined, ownedRoots);
+            port = value.makePort();
+            approvalId = (await createPending(port)).pending.approvalId;
+          }),
+        timeout,
+      );
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            await approve(value, approvalId);
+          }),
+        timeout,
+      );
+      return () => ({ value, port, approvalId });
+    }
 
-  it('requires an exact v2 decision, claims once, and replays after restart', async () => {
-    const value = await fixture();
-    const first = value.makePort();
-    const { pending } = await createPending(first);
-    await approve(value, pending.approvalId);
+    const firstAudit = useApprovedAudit();
+    describe('cancellation boundaries', () => {
+      const secondAudit = useApprovedAudit();
+      it('cancels before claim and after durable outcome at the closed D2 boundaries', () =>
+        trackRevisionPhase(async () => {
+          const { value: before } = firstAudit();
+          const beforeController = new AbortController();
+          const beforeStore = {
+            appendAuditRecord: vi.fn(async () => undefined),
+            appendLog: vi.fn(async () => undefined),
+          } as unknown as RunStore;
+          const beforeRuntime = hostRuntime(before, beforeStore, {
+            signal: beforeController.signal,
+            onConfirm: async () => {
+              beforeController.abort(new Error('cancel before claim'));
+              return true;
+            },
+          });
+          await expect(
+            beforeRuntime.openslack.governance.audit('bounded audit'),
+          ).rejects.toMatchObject({
+            name: 'WorkflowExecutionCancelledError',
+            boundary: 'effect_execution',
+          });
+          expect(beforeStore.appendAuditRecord).not.toHaveBeenCalled();
 
-    const resumed = value.makePort();
-    const prepared = await resumed.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
+          const { value: after } = secondAudit();
+          const afterController = new AbortController();
+          after.boundary.outcome.mockImplementation(async () => {
+            afterController.abort(new Error('cancel after durable outcome'));
+          });
+          const afterStore = {
+            appendAuditRecord: vi.fn(async () => undefined),
+            appendLog: vi.fn(async () => undefined),
+          } as unknown as RunStore;
+          const afterRuntime = hostRuntime(after, afterStore, { signal: afterController.signal });
+          await expect(
+            afterRuntime.openslack.governance.audit('bounded audit'),
+          ).rejects.toMatchObject({
+            name: 'WorkflowExecutionCancelledError',
+            boundary: 'effect_outcome',
+          });
+          expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
+          await expect(
+            hostRuntime(after, afterStore).openslack.governance.audit('bounded audit'),
+          ).resolves.toBeUndefined();
+          expect(afterStore.appendAuditRecord).toHaveBeenCalledOnce();
+        }));
     });
-    const claim = await resumed.authorize(prepared);
-    expect(claim.disposition).toBe('claimed');
-    if (claim.disposition !== 'claimed') throw new Error('expected claim');
-    await resumed.complete(claim.authority, { ok: true });
 
-    const restarted = value.makePort();
-    const replayPrepared = await restarted.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    await expect(restarted.authorize(replayPrepared)).resolves.toMatchObject({
-      disposition: 'replay',
-      value: { ok: true },
-      executionId: claim.executionId,
+    it('requires an exact v2 decision, claims once, and replays after restart', () =>
+      trackRevisionPhase(async () => {
+        const { value } = firstAudit();
+
+        const resumed = value.makePort();
+        const prepared = await resumed.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        const claim = await resumed.authorize(prepared);
+        expect(claim.disposition).toBe('claimed');
+        if (claim.disposition !== 'claimed') throw new Error('expected claim');
+        await resumed.complete(claim.authority, { ok: true });
+
+        const restarted = value.makePort();
+        const replayPrepared = await restarted.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        await expect(restarted.authorize(replayPrepared)).resolves.toMatchObject({
+          disposition: 'replay',
+          value: { ok: true },
+          executionId: claim.executionId,
+        });
+      }));
+
+    describe('successive evaluations', () => {
+      let firstExecutionId: string;
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            const { value } = firstAudit();
+            const resumedFirst = value.makePort();
+            const firstPrepared = await resumedFirst.prepare({
+              runId: 'run-1',
+              evaluationIndex: 1,
+              operation: 'openslack.governance.audit',
+              detail: 'bounded audit',
+            });
+            const firstClaim = await resumedFirst.authorize(firstPrepared);
+            expect(firstClaim.disposition).toBe('claimed');
+            if (firstClaim.disposition !== 'claimed') throw new Error('expected first claim');
+            await resumedFirst.complete(firstClaim.authority, undefined);
+            firstExecutionId = firstClaim.executionId;
+          }),
+        timeout,
+      );
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            const { value, port, approvalId } = firstAudit();
+            const { pending } = await createPending(port, 2);
+            expect(pending.approvalId).not.toBe(approvalId);
+            await approve(value, pending.approvalId);
+          }),
+        timeout,
+      );
+      it('keeps identical effect contents distinct by deterministic evaluation occurrence', () =>
+        trackRevisionPhase(async () => {
+          const { value } = firstAudit();
+          const secondPort = value.makePort();
+          const resumedSecond = await secondPort.prepare({
+            runId: 'run-1',
+            evaluationIndex: 2,
+            operation: 'openslack.governance.audit',
+            detail: 'bounded audit',
+          });
+          const secondClaim = await secondPort.authorize(resumedSecond);
+          expect(secondClaim.disposition).toBe('claimed');
+          if (secondClaim.disposition !== 'claimed') throw new Error('expected second claim');
+          expect(secondClaim.executionId).not.toBe(firstExecutionId);
+        }));
     });
   });
 
@@ -873,75 +955,84 @@ describe('workflow effect D2 authorization', () => {
     ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH' });
   });
 
-  it('rejects a valid D1 artifact copied across two durable occurrences', async () => {
-    const value = await fixture();
-    const first = await createPending(value.makePort());
-    await approve(value, first.pending.approvalId);
-    const secondPort = value.makePort();
-    const secondPrepared = await secondPort.prepare({
-      runId: 'run-1',
-      evaluationIndex: 2,
-      operation: 'openslack.governance.audit',
-      detail: 'second audit',
-    });
-    let secondPending: WorkflowEffectApprovalPendingError | undefined;
-    try {
-      await secondPort.authorize(secondPrepared);
-    } catch (error) {
-      if (error instanceof WorkflowEffectApprovalPendingError) secondPending = error;
-      else throw error;
-    }
-    await approve(value, secondPending!.approvalId);
-    const records = await recordFiles(value);
-    const firstRecord = records.find((entry) => entry.value.evaluationIndex === 1)!;
-    const secondRecord = records.find((entry) => entry.value.evaluationIndex === 2)!;
-    firstRecord.value.artifact = secondRecord.value.artifact;
-    await writeCanonical(firstRecord.path, firstRecord.value);
+  describe('distinct durable occurrences', () => {
+    let value: Awaited<ReturnType<typeof fixture>>;
+    let approvalIds: Set<string>;
+    const timeout = platformTestTimeout(5_000);
 
-    await expect(
-      value.makePort().prepare({
-        runId: 'run-1',
-        evaluationIndex: 1,
-        operation: 'openslack.governance.audit',
-        detail: 'bounded audit',
-      }),
-    ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH' });
-  });
-
-  it('rechecks the host-minted occurrence identity inside the claim lock', async () => {
-    const value = await fixture();
-    const first = await createPending(value.makePort());
-    await approve(value, first.pending.approvalId);
-    const secondPort = value.makePort();
-    const secondPrepared = await secondPort.prepare({
-      runId: 'run-1',
-      evaluationIndex: 2,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    let secondPending: WorkflowEffectApprovalPendingError | undefined;
-    try {
-      await secondPort.authorize(secondPrepared);
-    } catch (error) {
-      if (error instanceof WorkflowEffectApprovalPendingError) secondPending = error;
-      else throw error;
-    }
-    await approve(value, secondPending!.approvalId);
-
-    const files = await recordFiles(value);
-    const firstFile = files.find((entry) => entry.value.evaluationIndex === 1)!;
-    const secondFile = files.find((entry) => entry.value.evaluationIndex === 2)!;
-    const store = new LocalWorkflowEffectAuthorityStore(value.approvalRoot, value.getNow);
-    const preparedOccurrence = await store.find(
-      value.binding,
-      1,
-      firstFile.value.effectKind as string,
-      firstFile.value.effectId as string,
-      firstFile.value.effectHash as string,
+    beforeEach(
+      () =>
+        trackRevisionPhase(async (ownedRoots) => {
+          value = await fixture(undefined, undefined, ownedRoots);
+          approvalIds = new Set();
+        }),
+      timeout,
     );
-    await writeFile(firstFile.path, await readFile(secondFile.path));
-    await expect(store.claim(preparedOccurrence!)).rejects.toMatchObject({
-      code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH',
+
+    function prepareApprovedOccurrence(evaluationIndex: number, detail: string) {
+      let approvalId: string;
+      beforeEach(
+        () =>
+          trackRevisionPhase(async () => {
+            const { pending } = await createPending(value.makePort(), evaluationIndex, detail);
+            approvalId = pending.approvalId;
+            expect(approvalIds.has(approvalId)).toBe(false);
+            approvalIds.add(approvalId);
+          }),
+        timeout,
+      );
+      beforeEach(
+        () => trackRevisionPhase(() => approve(value, approvalId).then(() => undefined)),
+        timeout,
+      );
+    }
+
+    prepareApprovedOccurrence(1, 'bounded audit');
+
+    describe('different audit details', () => {
+      prepareApprovedOccurrence(2, 'second audit');
+      it('rejects a valid D1 artifact copied across two durable occurrences', () =>
+        trackRevisionPhase(async () => {
+          const records = await recordFiles(value);
+          const firstRecord = records.find((entry) => entry.value.evaluationIndex === 1)!;
+          const secondRecord = records.find((entry) => entry.value.evaluationIndex === 2)!;
+          firstRecord.value.artifact = secondRecord.value.artifact;
+          await writeCanonical(firstRecord.path, firstRecord.value);
+          expect(JSON.parse(await readFile(firstRecord.path, 'utf8')).artifact).toEqual(
+            secondRecord.value.artifact,
+          );
+
+          await expect(
+            value.makePort().prepare({
+              runId: 'run-1',
+              evaluationIndex: 1,
+              operation: 'openslack.governance.audit',
+              detail: 'bounded audit',
+            }),
+          ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH' });
+        }));
+    });
+
+    describe('identical audit details', () => {
+      prepareApprovedOccurrence(2, 'bounded audit');
+      it('rechecks the host-minted occurrence identity inside the claim lock', () =>
+        trackRevisionPhase(async () => {
+          const files = await recordFiles(value);
+          const firstFile = files.find((entry) => entry.value.evaluationIndex === 1)!;
+          const secondFile = files.find((entry) => entry.value.evaluationIndex === 2)!;
+          const store = new LocalWorkflowEffectAuthorityStore(value.approvalRoot, value.getNow);
+          const preparedOccurrence = await store.find(
+            value.binding,
+            1,
+            firstFile.value.effectKind as string,
+            firstFile.value.effectId as string,
+            firstFile.value.effectHash as string,
+          );
+          await writeFile(firstFile.path, await readFile(secondFile.path));
+          await expect(store.claim(preparedOccurrence!)).rejects.toMatchObject({
+            code: 'WORKFLOW_EFFECT_AUTHORITY_IDENTITY_MISMATCH',
+          });
+        }));
     });
   });
 
@@ -1248,56 +1339,6 @@ describe('workflow effect D2 authorization', () => {
       }));
   });
 
-  it('keeps identical effect contents distinct by deterministic evaluation occurrence', () =>
-    trackRevisionPhase(async (ownedRoots) => {
-      const value = await measureFixturePhase('preparation', () =>
-        fixture(undefined, undefined, ownedRoots),
-      );
-      await measureFixturePhase('protocol', async () => {
-        const port = value.makePort();
-        const first = await createPending(port);
-        await approve(value, first.pending.approvalId);
-        const resumedFirst = value.makePort();
-        const firstPrepared = await resumedFirst.prepare({
-          runId: 'run-1',
-          evaluationIndex: 1,
-          operation: 'openslack.governance.audit',
-          detail: 'bounded audit',
-        });
-        const firstClaim = await resumedFirst.authorize(firstPrepared);
-        expect(firstClaim.disposition).toBe('claimed');
-        if (firstClaim.disposition !== 'claimed') throw new Error('expected first claim');
-        await resumedFirst.complete(firstClaim.authority, undefined);
-
-        const secondPrepared = await port.prepare({
-          runId: 'run-1',
-          evaluationIndex: 2,
-          operation: 'openslack.governance.audit',
-          detail: 'bounded audit',
-        });
-        let secondPending: WorkflowEffectApprovalPendingError | undefined;
-        try {
-          await port.authorize(secondPrepared);
-        } catch (error) {
-          if (error instanceof WorkflowEffectApprovalPendingError) secondPending = error;
-          else throw error;
-        }
-        expect(secondPending?.approvalId).not.toBe(first.pending.approvalId);
-        await approve(value, secondPending!.approvalId);
-        const secondPort = value.makePort();
-        const resumedSecond = await secondPort.prepare({
-          runId: 'run-1',
-          evaluationIndex: 2,
-          operation: 'openslack.governance.audit',
-          detail: 'bounded audit',
-        });
-        const secondClaim = await secondPort.authorize(resumedSecond);
-        expect(secondClaim.disposition).toBe('claimed');
-        if (secondClaim.disposition !== 'claimed') throw new Error('expected second claim');
-        expect(secondClaim.executionId).not.toBe(firstClaim.executionId);
-      });
-    }));
-
   it('recovers a committed v2 decision from the prepared decision journal after restart', async () => {
     const value = await fixture('2026-10-01T00:00:00.000Z');
     const { pending } = await createPending(value.makePort());
@@ -1554,79 +1595,105 @@ describe('workflow effect D2 authorization', () => {
     });
   });
 
-  it('rejects the runner descriptor expiry independently of approval expiry', async () => {
-    const value = await fixture(new Date().toISOString(), 60_000);
-    const { pending } = await createPending(value.makePort());
-    await approve(value, pending.approvalId);
-    value.setNow(new Date(Date.parse(value.getNow()) + 61_000).toISOString());
-    const port = value.makePort();
-    const prepared = await port.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    await expect(port.authorize(prepared)).rejects.toMatchObject({
-      code: 'WORKFLOW_EFFECT_AUTHORITY_EXPIRED',
-      message: expect.stringContaining('descriptor'),
-    });
+  describe('runner descriptor expiry', () => {
+    let value: Awaited<ReturnType<typeof fixture>>;
 
-    const renewedLease = value.makePort({
-      descriptorExpiresAt: new Date(Date.parse(value.getNow()) + 60_000).toISOString(),
-    });
-    const renewedPrepared = await renewedLease.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    await expect(renewedLease.authorize(renewedPrepared)).resolves.toMatchObject({
-      disposition: 'claimed',
-    });
+    beforeEach(
+      () =>
+        trackRevisionPhase(async (ownedRoots) => {
+          value = await fixture(undefined, 60_000, ownedRoots);
+          const { pending } = await createPending(value.makePort());
+          await approve(value, pending.approvalId);
+        }),
+      platformTestTimeout(5_000),
+    );
+
+    it('rejects the runner descriptor expiry independently of approval expiry', () =>
+      trackRevisionPhase(async () => {
+        value.setNow(new Date(Date.parse(value.getNow()) + 61_000).toISOString());
+        const port = value.makePort();
+        const prepared = await port.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        await expect(port.authorize(prepared)).rejects.toMatchObject({
+          code: 'WORKFLOW_EFFECT_AUTHORITY_EXPIRED',
+          message: expect.stringContaining('descriptor'),
+        });
+
+        const renewedLease = value.makePort({
+          descriptorExpiresAt: new Date(Date.parse(value.getNow()) + 60_000).toISOString(),
+        });
+        const renewedPrepared = await renewedLease.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        await expect(renewedLease.authorize(renewedPrepared)).resolves.toMatchObject({
+          disposition: 'claimed',
+        });
+      }));
   });
 
-  it('renews an expired pending approval with a monotonic generation', async () => {
-    const value = await fixture();
-    const first = await createPending(value.makePort());
-    const firstRecord = await value.approvals.read('run-1', first.pending.approvalId);
-    expect(firstRecord?.status).toBe('pending');
-    const staleBinding = value.decisionAuthority.issueHumanDecisionBinding({
-      principalId: 'wsman',
-      capability: 'workflow.effect.decide',
-      runId: 'run-1',
-      approvalId: first.pending.approvalId,
-      correlationId: 'correlation-1',
-      approvalExpiresAt: firstRecord!.expiresAt,
-      decision: 'approved',
-      reasonHash: REASON_HASH,
-      expiresAt: new Date(Date.now() + 30_000).toISOString(),
-    });
-    value.setNow(new Date(Date.parse(value.getNow()) + 16 * 60_000).toISOString());
-    const port = value.makePort();
-    const prepared = await port.prepare({
-      runId: 'run-1',
-      evaluationIndex: 1,
-      operation: 'openslack.governance.audit',
-      detail: 'bounded audit',
-    });
-    const renewedError = await port.authorize(prepared).catch((error: unknown) => error);
-    expect(renewedError).toBeInstanceOf(WorkflowEffectApprovalPendingError);
-    const renewedApprovalId = (renewedError as WorkflowEffectApprovalPendingError).approvalId;
-    expect(renewedApprovalId).not.toBe(first.pending.approvalId);
-    await expect(
-      value.approvals.decide({
-        runId: 'run-1',
-        approvalId: first.pending.approvalId,
-        expectedRevision: 0,
-        decision: 'approved',
-        reasonHash: REASON_HASH,
-        binding: staleBinding,
-      }),
-    ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_APPROVAL_EXPIRED' });
-    await expect(value.approvals.read('run-1', renewedApprovalId)).resolves.toMatchObject({
-      status: 'pending',
-      revision: 0,
-    });
+  describe('pending approval expiry', () => {
+    let value: Awaited<ReturnType<typeof fixture>>;
+    let approvalId: string;
+
+    beforeEach(
+      () =>
+        trackRevisionPhase(async (ownedRoots) => {
+          value = await fixture(undefined, undefined, ownedRoots);
+          const { pending } = await createPending(value.makePort());
+          approvalId = pending.approvalId;
+        }),
+      platformTestTimeout(5_000),
+    );
+
+    it('renews an expired pending approval with a monotonic generation', () =>
+      trackRevisionPhase(async () => {
+        const firstRecord = await value.approvals.read('run-1', approvalId);
+        expect(firstRecord?.status).toBe('pending');
+        const staleBinding = issueFixtureDecisionBinding(value, {
+          principalId: 'wsman',
+          capability: 'workflow.effect.decide',
+          runId: 'run-1',
+          approvalId,
+          correlationId: 'correlation-1',
+          approvalExpiresAt: firstRecord!.expiresAt,
+          decision: 'approved',
+          reasonHash: REASON_HASH,
+          expiresAt: new Date(Date.parse(value.getNow()) + 30_000).toISOString(),
+        });
+        value.setNow(new Date(Date.parse(value.getNow()) + 16 * 60_000).toISOString());
+        const port = value.makePort();
+        const prepared = await port.prepare({
+          runId: 'run-1',
+          evaluationIndex: 1,
+          operation: 'openslack.governance.audit',
+          detail: 'bounded audit',
+        });
+        const renewedError = await port.authorize(prepared).catch((error: unknown) => error);
+        expect(renewedError).toBeInstanceOf(WorkflowEffectApprovalPendingError);
+        const renewedApprovalId = (renewedError as WorkflowEffectApprovalPendingError).approvalId;
+        expect(renewedApprovalId).not.toBe(approvalId);
+        await expect(
+          value.approvals.decide({
+            runId: 'run-1',
+            approvalId,
+            expectedRevision: 0,
+            decision: 'approved',
+            reasonHash: REASON_HASH,
+            binding: staleBinding,
+          }),
+        ).rejects.toMatchObject({ code: 'WORKFLOW_EFFECT_APPROVAL_EXPIRED' });
+        await expect(value.approvals.read('run-1', renewedApprovalId)).resolves.toMatchObject({
+          status: 'pending',
+          revision: 0,
+        });
+      }));
   });
 
   it('recovers a persisted approval generation after the authority-head write is lost', async () => {

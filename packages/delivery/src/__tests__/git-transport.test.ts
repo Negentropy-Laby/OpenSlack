@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { answerGitCredentialPrompt, GitAskPassPublisher } from '../index.js';
 
 const roots: string[] = [];
@@ -208,70 +208,86 @@ describe('GitAskPassPublisher', () => {
     ).toBe(false);
   });
 
-  it('uses real Git CAS with two clones and preserves a concurrent push', () => {
-    const bare = temp('cleanup-bare-');
-    const first = temp('cleanup-first-');
-    const second = temp('cleanup-second-');
-    run('git', ['init', '--bare', bare]);
-    run('git', ['clone', bare, first]);
-    run('git', [
-      '-C',
-      first,
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.test',
-      'commit',
-      '--allow-empty',
-      '-m',
-      'seed',
-    ]);
-    run('git', ['-C', first, 'push', 'origin', 'HEAD:refs/heads/topic']);
-    run('git', ['clone', '--branch', 'topic', bare, second]);
-    const expectedSha = output('git', ['-C', first, 'rev-parse', 'HEAD']);
-    run('git', [
-      '-C',
-      second,
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.test',
-      'commit',
-      '--allow-empty',
-      '-m',
-      'competitor',
-    ]);
-    const competitorSha = output('git', ['-C', second, 'rev-parse', 'HEAD']);
-    // These local settings must never influence the authenticated deletion.
-    run('git', ['-C', first, 'config', 'remote.origin.push', ':refs/heads/unrelated']);
-    run('git', ['-C', first, 'config', 'core.hooksPath', '/nonexistent/malicious-hooks']);
-    let raced = false;
-    const spawn = ((command: string, args: string[], options: object) => {
-      if (args.includes('push') && !raced) {
-        raced = true;
-        // Inject after URL validation: transport must not consult this config again.
-        run('git', ['-C', first, 'config', `url.${bare}/attacker.insteadOf`, bare]);
-        run('git', ['-C', second, 'push', 'origin', 'HEAD:refs/heads/topic']);
-      }
-      return spawnSync(command, args, options);
-    }) as typeof spawnSync;
-    const input = { ...cleanupInput, rootDir: first, expectedSha };
-    const publisher = new GitAskPassPublisher({ allowLocalRemoteForTests: true, spawn });
-    const racedResult = publisher.deleteRemoteRefIfAt(input);
-    expect(racedResult, racedResult.message).toMatchObject({
-      state: 'STALE',
-      attempted: true,
-      observedSha: competitorSha,
+  describe('local Git repositories', () => {
+    let repos: ReturnType<typeof createClones>;
+    function createClones() {
+      const bare = temp('cleanup-bare-');
+      const first = temp('cleanup-first-');
+      const second = temp('cleanup-second-');
+      run('git', ['init', '--bare', bare]);
+      run('git', ['clone', bare, first]);
+      run('git', [
+        '-C',
+        first,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.test',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'seed',
+      ]);
+      run('git', ['-C', first, 'push', 'origin', 'HEAD:refs/heads/topic']);
+      run('git', ['clone', '--branch', 'topic', bare, second]);
+      const expectedSha = output('git', ['-C', first, 'rev-parse', 'HEAD']);
+      run('git', [
+        '-C',
+        second,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.test',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'competitor',
+      ]);
+      const competitorSha = output('git', ['-C', second, 'rev-parse', 'HEAD']);
+      // These local settings must never influence the authenticated deletion.
+      run('git', ['-C', first, 'config', 'remote.origin.push', ':refs/heads/unrelated']);
+      run('git', ['-C', first, 'config', 'core.hooksPath', '/nonexistent/malicious-hooks']);
+      return { bare, first, second, expectedSha, competitorSha };
+    }
+    beforeEach(() => {
+      repos = createClones();
     });
-    run('git', ['-C', first, 'config', '--unset-all', `url.${bare}/attacker.insteadOf`]);
-    expect(output('git', ['--git-dir', bare, 'rev-parse', 'refs/heads/topic'])).toBe(competitorSha);
-    expect(publisher.deleteRemoteRefIfAt({ ...input, expectedSha: competitorSha })).toMatchObject({
-      state: 'DELETED',
-      attempted: true,
-    });
-    expect(publisher.deleteRemoteRefIfAt({ ...input, expectedSha: competitorSha })).toMatchObject({
-      state: 'ABSENT',
-      attempted: false,
+    it('uses real Git CAS with two clones and preserves a concurrent push', () => {
+      const { bare, first, second, expectedSha, competitorSha } = repos;
+      let raced = false;
+      const spawn = ((command: string, args: string[], options: object) => {
+        if (args.includes('push') && !raced) {
+          raced = true;
+          // Inject after URL validation: transport must not consult this config again.
+          run('git', ['-C', first, 'config', `url.${bare}/attacker.insteadOf`, bare]);
+          run('git', ['-C', second, 'push', 'origin', 'HEAD:refs/heads/topic']);
+        }
+        return spawnSync(command, args, options);
+      }) as typeof spawnSync;
+      const input = { ...cleanupInput, rootDir: first, expectedSha };
+      const publisher = new GitAskPassPublisher({ allowLocalRemoteForTests: true, spawn });
+      const racedResult = publisher.deleteRemoteRefIfAt(input);
+      expect(racedResult, racedResult.message).toMatchObject({
+        state: 'STALE',
+        attempted: true,
+        observedSha: competitorSha,
+      });
+      run('git', ['-C', first, 'config', '--unset-all', `url.${bare}/attacker.insteadOf`]);
+      expect(output('git', ['--git-dir', bare, 'rev-parse', 'refs/heads/topic'])).toBe(
+        competitorSha,
+      );
+      expect(publisher.deleteRemoteRefIfAt({ ...input, expectedSha: competitorSha })).toMatchObject(
+        {
+          state: 'DELETED',
+          attempted: true,
+        },
+      );
+      expect(publisher.deleteRemoteRefIfAt({ ...input, expectedSha: competitorSha })).toMatchObject(
+        {
+          state: 'ABSENT',
+          attempted: false,
+        },
+      );
     });
   });
   it('answers only exact username and password prompt classes', () => {

@@ -31,6 +31,10 @@ import { productionJournalSecurity, writeExclusive } from '../workflow-control-s
 import * as journalOperations from '../workflow-control-shadow.js';
 import * as effectAuthorityOperations from '../workflow-effect-authority-store.js';
 import {
+  registerWorkflowEffectShadowObservationPort,
+  type WorkflowEffectShadowObservationScope,
+} from '../internal/workflow-effect-shadow-port.js';
+import {
   createWorkflowEffectLeaseAuthority,
   type WorkflowEffectLeaseBinding,
 } from '../internal/workflow-effect-lease-authority.js';
@@ -55,11 +59,11 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function temporaryRoot(): Promise<string> {
+async function temporaryRoot(ownedRoots = roots): Promise<string> {
   const root = await mkdtemp(
     join(process.platform === 'win32' ? tmpdir() : '/tmp', 'openslack-effect-shadow-'),
   );
-  roots.push(root);
+  ownedRoots.push(root);
   return root;
 }
 
@@ -635,19 +639,21 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     }
   });
 
-  async function rebuildDurableObservations(
-    options: {
-      contendWithExecutionClaim?: boolean;
-      decision?: 'approved' | 'rejected';
-      cancelClaim?: boolean;
-    } = {},
-  ) {
-    const {
-      contendWithExecutionClaim = false,
-      decision = 'approved',
-      cancelClaim = false,
-    } = options;
-    const workspaceRoot = await temporaryRoot();
+  type ObservationLifetime = {
+    stop: PromiseWithResolvers<void>;
+    flush?: () => Promise<void>;
+  };
+
+  async function* observeDurableDecision(
+    workspaceRoot: string,
+    decision: 'approved' | 'rejected',
+    contendWithExecutionClaim: boolean,
+    cancelClaim: boolean,
+    lifetime: ObservationLifetime,
+  ): AsyncGenerator<
+    'approval_created' | 'resume_prepared' | 'decision_observed' | 'audit_recorded',
+    void
+  > {
     const approvalRoot = join(workspaceRoot, '.openslack.local', 'workflows', 'effect-approvals');
     let now = new Date().toISOString();
     let sequence = 2;
@@ -696,7 +702,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     let releaseExecutionClaim: (() => void) | undefined;
     let releasedExecutionClaim = false;
     let witnessedClaimLock = false;
-    let recoveredWhileClaimHeld = false;
+    let recoveryRequestedWhileClaimHeld = false;
     let observerLockWaits = 0;
     const seen = new Set<string>();
     let failFirstDelivery = true;
@@ -733,6 +739,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
         if (diagnostic.outcome === 'failed') releaseExecutionClaim?.();
       },
     });
+    lifetime.flush = () => observer.flush();
     const observationEvidence = async () => {
       const entries = join(workspaceRoot, '.openslack.local', 'workflow-effect-shadow', 'entries');
       const evidenceFailure = (error: unknown) => {
@@ -765,7 +772,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           diagnostics,
           journal,
           witnessedClaimLock,
-          recoveredWhileClaimHeld,
+          recoveryRequestedWhileClaimHeld,
           observerLockWaits,
         });
       } catch (error) {
@@ -773,18 +780,18 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           diagnostics,
           ...evidenceFailure(error),
           witnessedClaimLock,
-          recoveredWhileClaimHeld,
+          recoveryRequestedWhileClaimHeld,
           observerLockWaits,
         });
       }
     };
-    const makePort = () =>
+    const makePort = (effectShadowObservationPort = observer) =>
       createWorkflowEffectAuthorizationPort({
         workspaceRoot,
         effectBoundary: Object.freeze({ intent: vi.fn(), outcome: vi.fn() }),
         leaseAuthority: createWorkflowEffectLeaseAuthority(binding),
         now: () => now,
-        effectShadowObservationPort: observer,
+        effectShadowObservationPort,
       });
     const first = makePort();
     const prepared = await first.prepare({
@@ -805,6 +812,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
     await observer.flush();
     expect(delivered.map((value) => value.operation)).toEqual(['approval_created']);
+    yield 'approval_created';
 
     const decisionAuthority = createWorkflowEffectDecisionAuthority({
       workspaceId: 'workspace-1',
@@ -840,13 +848,31 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       reasonHash: REASON_HASH,
       binding: decisionBinding,
     });
-    const resumed = makePort();
+    let claimCompleted = false;
+    const decisionNotifications: Array<{
+      scope: WorkflowEffectShadowObservationScope;
+      claimCompleted: boolean;
+    }> = [];
+    const resumed = makePort(
+      contendWithExecutionClaim
+        ? registerWorkflowEffectShadowObservationPort({
+            flush: () => observer.flush(),
+            replay: () => observer.replay(),
+            synchronize: () => observer.synchronize(),
+            observeAuthority(scope) {
+              decisionNotifications.push({ scope, claimCompleted });
+              observer.observeAuthority(scope);
+            },
+          })
+        : observer,
+    );
     const resumedPrepared = await resumed.prepare({
       runId: 'run-1',
       evaluationIndex: 1,
       operation: 'openslack.governance.audit',
       detail: 'bounded audit',
     });
+    yield 'resume_prepared';
     const restoreSpies: Array<() => void> = [];
     let rejectClaimWriteStarted: ((error: unknown) => void) | undefined;
     let authorizing: ReturnType<typeof resumed.authorize> | undefined;
@@ -854,8 +880,18 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     let primaryError: unknown;
     try {
       let claimWriteStarted: Promise<void> | undefined;
-      let recoveryRequested = false;
       if (contendWithExecutionClaim) {
+        const store = effectAuthorityOperations.LocalWorkflowEffectAuthorityStore.prototype;
+        const claim = store.claim;
+        const claimSpy = vi.spyOn(store, 'claim').mockImplementation(async function (
+          this: typeof store,
+          ...args
+        ) {
+          const result = await claim.apply(this, args);
+          claimCompleted = true;
+          return result;
+        });
+        restoreSpies.push(() => claimSpy.mockRestore());
         let reportClaimWriteStarted!: () => void;
         claimWriteStarted = new Promise<void>((resolve, reject) => {
           reportClaimWriteStarted = resolve;
@@ -903,7 +939,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
               ]);
               witnessedClaimLock = true;
               reportClaimWriteStarted();
-              await release;
+              await Promise.race([release, lifetime.stop.promise]);
             }
             return write(...args);
           });
@@ -914,12 +950,14 @@ describe('GS9-D effect shadow transport and durable observation', () => {
           .spyOn(effectAuthorityOperations, 'recoverWorkflowEffectAuthorityObservationPrefix')
           .mockImplementation(async (...args) => {
             expect(args.slice(1)).toEqual(['run-1', pending.approvalId, 1]);
-            recoveryRequested = true;
             await claimWriteStarted;
-            recoveredWhileClaimHeld = !releasedExecutionClaim;
+            recoveryRequestedWhileClaimHeld ||= !releasedExecutionClaim;
             recovering = true;
             try {
-              return await recover(...args);
+              const recovery = recover(...args);
+              // Let the writer finish once the independent recovery has been requested.
+              releaseExecutionClaim?.();
+              return await recovery;
             } finally {
               recovering = false;
             }
@@ -1000,7 +1038,12 @@ describe('GS9-D effect shadow transport and durable observation', () => {
             }
           }),
         ]);
-        if (!recoveryRequested) releaseExecutionClaim?.();
+        // Exercise the independent observer while the claim writer still owns the lock.
+        observer.observeAuthority({
+          runId: 'run-1',
+          approvalId: pending.approvalId,
+          evaluationIndex: 1,
+        });
       }
       const claim = await authorizing;
       expect(claim).toMatchObject({ disposition: 'claimed' });
@@ -1014,9 +1057,16 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       ).toBe('approval_decided');
       if (contendWithExecutionClaim) {
         expect(witnessedClaimLock).toBe(true);
-        expect(recoveryRequested).toBe(true);
+        expect(recoveryRequestedWhileClaimHeld).toBe(true);
+        expect(decisionNotifications).toEqual([
+          {
+            scope: { runId: 'run-1', approvalId: pending.approvalId, evaluationIndex: 1 },
+            claimCompleted: true,
+          },
+        ]);
         expect(observerLockWaits).toBeLessThanOrEqual(1);
       }
+      yield 'decision_observed';
 
       now = new Date(Date.parse(now) + 1).toISOString();
       await approvals.markAuditProjected({
@@ -1050,6 +1100,7 @@ describe('GS9-D effect shadow transport and durable observation', () => {
       expect(beforeReplay).toEqual([
         { executionId: claim.executionId, claimStatus: 'executed', ownerPid: null },
       ]);
+      yield 'audit_recorded';
       const replayPort = makePort();
       const replayPrepared = await replayPort.prepare({
         runId: 'run-1',
@@ -1105,29 +1156,141 @@ describe('GS9-D effect shadow transport and durable observation', () => {
     }
   }
 
-  it(
-    'rebuilds pending, decision, and audit observations from durable D2 authority without granting Go authority',
-    () => rebuildDurableObservations(),
-    process.platform === 'win32' ? 120_000 : 30_000,
-  );
+  const scenarios = [
+    {
+      variant: 'approved',
+      decision: 'approved',
+      name: 'rebuilds pending, decision, and audit observations from durable D2 authority without granting Go authority',
+    },
+    {
+      variant: 'contended',
+      decision: 'approved',
+      name: 'does not lose the durable decision observation while its own execution claim holds the authority lock',
+    },
+    {
+      variant: 'rejected',
+      decision: 'rejected',
+      name: 'observes an authenticated rejected decision without claiming an execution',
+    },
+    {
+      variant: 'cancelled',
+      decision: 'approved',
+      name: 'observes the durable decision when claim acquisition is cancelled before consumption',
+    },
+  ] as const;
 
-  it(
-    'does not lose the durable decision observation while its own execution claim holds the authority lock',
-    () => rebuildDurableObservations({ contendWithExecutionClaim: true }),
-    process.platform === 'win32' ? 120_000 : 30_000,
-  );
+  async function runPhase<T>(
+    phase: string,
+    start: () => Promise<T>,
+    deadline: number,
+    phaseLimit: number,
+  ): Promise<T> {
+    const phaseDeadline = Math.min(deadline, performance.now() + phaseLimit);
+    const remaining = phaseDeadline - performance.now();
+    const expired = () => new Error(`Effect observation timed out during ${phase}`);
+    if (remaining <= 0) throw expired();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(expired()), remaining);
+      });
+      const result = await Promise.race([start(), timeout]);
+      if (performance.now() >= phaseDeadline) throw expired();
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
-  it(
-    'observes an authenticated rejected decision without claiming an execution',
-    () => rebuildDurableObservations({ decision: 'rejected' }),
-    process.platform === 'win32' ? 120_000 : 30_000,
-  );
+  it('enforces a single deadline across observation phases', async () => {
+    vi.useFakeTimers();
+    try {
+      const deadline = performance.now() + 100;
+      await runPhase(
+        'first',
+        async () => {
+          await vi.advanceTimersByTimeAsync(70);
+        },
+        deadline,
+        80,
+      );
+      const stalled = runPhase('second', () => new Promise<void>(() => {}), deadline, 80);
+      const failed = expect(stalled).rejects.toThrow('timed out during second');
+      await vi.advanceTimersByTimeAsync(30);
+      await failed;
+      const unexpected = vi.fn(async () => {});
+      await expect(runPhase('third', unexpected, deadline, 80)).rejects.toThrow(
+        'timed out during third',
+      );
+      expect(unexpected).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-  it(
-    'observes the durable decision when claim acquisition is cancelled before consumption',
-    () => rebuildDurableObservations({ cancelClaim: true }),
-    process.platform === 'win32' ? 120_000 : 30_000,
-  );
+  describe.each(scenarios)('$variant decision observation', ({ variant, decision, name }) => {
+    const phaseLimit = process.platform === 'win32' ? 120_000 : 30_000;
+    const executionLimit = 2 * phaseLimit;
+    const cleanupLimit = process.platform === 'win32' ? 30_000 : 10_000;
+    const ownedRoots: string[] = [];
+    let lifetime: ObservationLifetime;
+    let scenario: ReturnType<typeof scenarioSteps>;
+    let activePhase: Promise<unknown>;
+
+    async function* scenarioSteps() {
+      const root = await temporaryRoot(ownedRoots);
+      yield* observeDurableDecision(
+        root,
+        decision,
+        variant === 'contended',
+        variant === 'cancelled',
+        lifetime,
+      );
+    }
+
+    it(
+      name,
+      async () => {
+        const deadline = performance.now() + executionLimit;
+        lifetime = { stop: Promise.withResolvers<void>() };
+        scenario = scenarioSteps();
+        const advance = (phase: string) =>
+          runPhase(
+            phase,
+            () => {
+              const current = scenario.next();
+              activePhase = current;
+              return current;
+            },
+            deadline,
+            phaseLimit,
+          );
+        const checkpoints = ['approval_created', 'resume_prepared'];
+        if (variant === 'approved' || variant === 'contended') {
+          checkpoints.push('decision_observed', 'audit_recorded');
+        }
+        for (const checkpoint of checkpoints) {
+          expect(await advance(checkpoint)).toEqual({ done: false, value: checkpoint });
+        }
+        expect(await advance('finish')).toEqual({ done: true, value: undefined });
+      },
+      executionLimit + 1_000,
+    );
+
+    afterEach(async () => {
+      lifetime.stop.resolve();
+      // Join the actual filesystem operation before restoring spies and removing its root.
+      await Promise.allSettled([activePhase]);
+      try {
+        await scenario?.return();
+        await lifetime.flush?.();
+      } finally {
+        await Promise.all(
+          ownedRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+        );
+      }
+    }, cleanupLimit);
+  });
 });
 
 describe('journal asynchronous Windows ACL inspection', () => {
