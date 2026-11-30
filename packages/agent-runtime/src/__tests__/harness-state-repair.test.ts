@@ -40,6 +40,7 @@ import { createRunRecorder, type ToolEvidenceReservation } from '../recorder.js'
 import { buildPermissionProfile } from '../permissions.js';
 import { readHarnessStopIntent } from '../harness-stop.js';
 import { isRunPreAcquisitionContention } from '../run-ownership.js';
+import { ownRunWriterWitness } from '../run-process-witness.js';
 import { visitStrictTranscript } from '../transcript.js';
 import { reconcileHarnessTask } from '../harness-reconciliation.js';
 import { HarnessAdmissionStore } from '../harness-admission.js';
@@ -808,6 +809,10 @@ describe('governed admission and shared canonical state repair', () => {
       };
     }
     let writer: ReturnType<typeof startWriter> | undefined;
+    beforeEach(() => {
+      // A filtered run also starts with a cold parent process.
+      ownRunWriterWitness();
+    }, 8_000);
     beforeEach(async () => {
       writer = startWriter();
       await writer.ready();

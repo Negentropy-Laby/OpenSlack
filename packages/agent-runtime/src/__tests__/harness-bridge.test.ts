@@ -661,7 +661,7 @@ describe('real worker recorder contention', () => {
     };
     try {
       mark('writer_start');
-      const readyDeadline = performance.now() + 5_000;
+      const readyDeadline = performance.now() + 8_000;
       const child = spawn(process.execPath, writerArgs, {
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       });
@@ -695,7 +695,7 @@ describe('real worker recorder contention', () => {
       recordFirstError(error);
       throw error;
     }
-  });
+  }, 10_000);
 
   it('38-06: yields for a real worker writer while persisting a peer frame exactly once', async () => {
     const { root, adapter, context } = fixture!;
