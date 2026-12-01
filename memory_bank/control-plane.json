@@ -1294,9 +1294,10 @@
           "runtime-doctor:2026-11-09:aby-ready;openai-compatible-not-configured;upstream-provider-model-and-total-token-bound-unverified",
           "source:befa93921ec0fb83cfe1709f9ee3dd4de67d06df:totalConstraint-unconditionally-denies-SEND_TOTAL_TOKEN_UNVERIFIED",
           "this-preflight:runtime-doctors-only;no-campaign-reserve-or-provider-attempt-created",
-          "production/qa/qa-ledger-dual-qualification-2026-11-03.md#2026-11-09-batch-1-implementation-and-scoped-preflight"
+          "production/qa/qa-ledger-dual-qualification-2026-11-03.md#2026-11-09-batch-1-implementation-and-scoped-preflight",
+          "claim-repair:2026-12-01:expired-claim-ref-removed;issue-returned-to-ready;label=openslack:ready;latest-expiry:2026-11-03T13:23:46.973Z"
         ],
-        "last_verified_at": "2026-11-09T14:34:19Z"
+        "last_verified_at": "2026-12-01T07:33:00Z"
       },
       {
         "id": "issue-427",
@@ -1398,9 +1399,10 @@
           "ADR-0005:R6-Proposed-sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5:13578-bytes:decision-acceptance-still-pending",
           "ADR-0005:C0-accepted:sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5:13578-bytes:2026-11-30T05:21:10.918Z",
           "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598",
-          "in-tree-synchronization:https://github.com/Negentropy-Laby/OpenSlack/issues/445"
+          "in-tree-synchronization:https://github.com/Negentropy-Laby/OpenSlack/issues/445",
+          "delivery-pull-request:https://github.com/Negentropy-Laby/OpenSlack/pull/446"
         ],
-        "last_verified_at": "2026-12-01T06:25:00Z"
+        "last_verified_at": "2026-12-01T07:33:00Z"
       },
       {
         "id": "issue-429",
@@ -1424,12 +1426,14 @@
           "Concurrency, stale run, expiry and receipt conflicts covered"
         ],
         "dependencies": ["issue-428"],
-        "blockers": ["implementation_not_authorized_this_round"],
+        "blockers": ["implementation_authorization_pending"],
         "evidence": [
           "github:issue-429:open:blocked",
-          "production/qa/qa-ledger-dual-qualification-2026-11-03.md"
+          "production/qa/qa-ledger-dual-qualification-2026-11-03.md",
+          "c0-acceptance:2026-11-30:sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5",
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598"
         ],
-        "last_verified_at": "2026-11-03T09:54:58Z"
+        "last_verified_at": "2026-12-01T07:33:00Z"
       },
       {
         "id": "issue-430",
