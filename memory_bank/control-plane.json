@@ -1,7 +1,7 @@
 {
   "$schema": "../docs/reference/schemas/documentation/control-plane.schema.json",
   "schema": "openslack.control_plane.v1",
-  "updated": "2026-11-09",
+  "updated": "2026-12-01",
   "authorities": [
     {
       "fact": "contract.task-claim-v2-c0.schema",
@@ -1240,7 +1240,7 @@
   },
   "assignments": {
     "schema": "openslack.work_assignments.v1",
-    "updated": "2026-11-09",
+    "updated": "2026-12-01",
     "assignments": [
       {
         "id": "issue-411",
@@ -1294,9 +1294,10 @@
           "runtime-doctor:2026-11-09:aby-ready;openai-compatible-not-configured;upstream-provider-model-and-total-token-bound-unverified",
           "source:befa93921ec0fb83cfe1709f9ee3dd4de67d06df:totalConstraint-unconditionally-denies-SEND_TOTAL_TOKEN_UNVERIFIED",
           "this-preflight:runtime-doctors-only;no-campaign-reserve-or-provider-attempt-created",
-          "production/qa/qa-ledger-dual-qualification-2026-11-03.md#2026-11-09-batch-1-implementation-and-scoped-preflight"
+          "production/qa/qa-ledger-dual-qualification-2026-11-03.md#2026-11-09-batch-1-implementation-and-scoped-preflight",
+          "claim-repair:2026-12-01:expired-claim-ref-removed;issue-returned-to-ready;label=openslack:ready;latest-expiry:2026-11-03T13:23:46.973Z"
         ],
-        "last_verified_at": "2026-11-09T14:34:19Z"
+        "last_verified_at": "2026-12-01T07:33:00Z"
       },
       {
         "id": "issue-427",
@@ -1376,7 +1377,7 @@
           "Exact decision acceptance separate from document delivery"
         ],
         "dependencies": [],
-        "blockers": ["exact_byte_adr_decision_acceptance_pending"],
+        "blockers": ["github_issue_closure_disposition_pending"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/428",
           "github:issue-428:open:observed:2026-11-07T08:12:34.674Z",
@@ -1395,9 +1396,13 @@
           "https://github.com/Negentropy-Laby/OpenSlack/actions/runs/42360008172/job/128366202331",
           "https://github.com/Negentropy-Laby/OpenSlack/actions/runs/42360008172/job/128366202598",
           "github:pr-436:final-head-checks-completed-success;tag-publish-expected-skip;post-merge-job-not-premerge-evidence",
-          "ADR-0005:R6-Proposed-sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5:13578-bytes:decision-acceptance-still-pending"
+          "ADR-0005:R6-Proposed-sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5:13578-bytes:decision-acceptance-still-pending",
+          "ADR-0005:C0-accepted:sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5:13578-bytes:2026-11-30T05:21:10.918Z",
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598",
+          "in-tree-synchronization:https://github.com/Negentropy-Laby/OpenSlack/issues/445",
+          "delivery-pull-request:https://github.com/Negentropy-Laby/OpenSlack/pull/446"
         ],
-        "last_verified_at": "2026-11-09T14:34:19Z"
+        "last_verified_at": "2026-12-01T07:33:00Z"
       },
       {
         "id": "issue-429",
@@ -1421,12 +1426,14 @@
           "Concurrency, stale run, expiry and receipt conflicts covered"
         ],
         "dependencies": ["issue-428"],
-        "blockers": ["c0_acceptance_pending", "implementation_not_authorized_this_round"],
+        "blockers": ["implementation_authorization_pending"],
         "evidence": [
           "github:issue-429:open:blocked",
-          "production/qa/qa-ledger-dual-qualification-2026-11-03.md"
+          "production/qa/qa-ledger-dual-qualification-2026-11-03.md",
+          "c0-acceptance:2026-11-30:sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5",
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598"
         ],
-        "last_verified_at": "2026-11-03T09:54:58Z"
+        "last_verified_at": "2026-12-01T07:33:00Z"
       },
       {
         "id": "issue-430",
@@ -1512,7 +1519,7 @@
           "Formal counts/docs and independent review complete"
         ],
         "dependencies": [],
-        "blockers": ["source_delivery_merged_github_task_lifecycle_reconciliation_pending"],
+        "blockers": ["historical_claim_and_claim_review_absent_retained_by_maintainer"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/432",
           "github:issue-432:open:observed:2026-11-07T08:12:34.674Z",
@@ -1526,9 +1533,12 @@
           "https://github.com/Negentropy-Laby/OpenSlack/actions/runs/41655523424",
           "human-delegated-source-maintenance:delivered-without-registered-agent-claim",
           "historical-snapshot:https://github.com/Negentropy-Laby/OpenSlack/blob/5683d1a7843a8f3b0fbea1383d3054ff083f0058/memory_bank/control-plane.json",
-          "github:issue-432:open:observed:2026-11-09T14:34:19Z;source-delivery-remains-merged;lifecycle-not-mutated"
+          "github:issue-432:open:observed:2026-11-09T14:34:19Z;source-delivery-remains-merged;lifecycle-not-mutated",
+          "github:issue-432:closed:completed:2026-11-30T05:23:00Z",
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/432#issuecomment-7269615162",
+          "maintainer-disposition:2026-11-30:retain-reconciliation_required;historical-execution-fields-empty;source-delivery-human-delegated"
         ],
-        "last_verified_at": "2026-11-09T14:34:19Z"
+        "last_verified_at": "2026-12-01T06:25:00Z"
       },
       {
         "id": "issue-433",
@@ -1556,7 +1566,7 @@
           "Separate reviewed repair and needed source-lock maintenance before external qualification"
         ],
         "dependencies": [],
-        "blockers": ["source_delivery_merged_github_task_lifecycle_reconciliation_pending"],
+        "blockers": ["historical_claim_and_claim_review_absent_retained_by_maintainer"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/433",
           "github:issue-433:open:observed:2026-11-07T08:12:34.674Z",
@@ -1570,9 +1580,12 @@
           "https://github.com/Negentropy-Laby/OpenSlack/actions/runs/42221044284",
           "human-delegated-source-maintenance:delivered-without-registered-agent-claim",
           "historical-snapshot:https://github.com/Negentropy-Laby/OpenSlack/blob/5683d1a7843a8f3b0fbea1383d3054ff083f0058/memory_bank/control-plane.json",
-          "github:issue-433:open:observed:2026-11-09T14:34:19Z;source-delivery-remains-merged;lifecycle-not-mutated"
+          "github:issue-433:open:observed:2026-11-09T14:34:19Z;source-delivery-remains-merged;lifecycle-not-mutated",
+          "github:issue-433:closed:completed:2026-11-30T05:23:05Z",
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/433#issuecomment-7269616607",
+          "maintainer-disposition:2026-11-30:retain-reconciliation_required;historical-execution-fields-empty;source-delivery-human-delegated"
         ],
-        "last_verified_at": "2026-11-09T14:34:19Z"
+        "last_verified_at": "2026-12-01T06:25:00Z"
       },
       {
         "id": "issue-438",
@@ -1600,7 +1613,7 @@
           "Separate maintenance identity, regressions and current Linux/Windows evidence before merge"
         ],
         "dependencies": [],
-        "blockers": ["source_delivery_merged_github_task_lifecycle_reconciliation_pending"],
+        "blockers": ["historical_claim_and_claim_review_absent_retained_by_maintainer"],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/438",
           "github:issue-438:open:observed:2026-11-07T08:12:34.674Z",
@@ -1615,9 +1628,12 @@
           "human-delegated-source-maintenance:delivered-without-registered-agent-claim",
           "historical-snapshot:https://github.com/Negentropy-Laby/OpenSlack/blob/5683d1a7843a8f3b0fbea1383d3054ff083f0058/memory_bank/control-plane.json",
           "historical-original-tcp-reset-cause:unknown;new-source-and-regression-delivery-do-not-rewrite-old-failure",
-          "github:issue-438:open:observed:2026-11-09T14:34:19Z;source-delivery-remains-merged;lifecycle-not-mutated"
+          "github:issue-438:open:observed:2026-11-09T14:34:19Z;source-delivery-remains-merged;lifecycle-not-mutated",
+          "github:issue-438:closed:completed:2026-11-30T05:23:10Z",
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/438#issuecomment-7269618104",
+          "maintainer-disposition:2026-11-30:retain-reconciliation_required;historical-execution-fields-empty;source-delivery-human-delegated"
         ],
-        "last_verified_at": "2026-11-09T14:34:19Z"
+        "last_verified_at": "2026-12-01T06:25:00Z"
       },
       {
         "id": "issue-239",
