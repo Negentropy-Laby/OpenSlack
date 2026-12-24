@@ -1,5 +1,9 @@
 import { getOpenSlackToolCatalog } from './tool-catalog.js';
-import type { OpenSlackReadToolName, OpenSlackMutationToolName } from './tool-catalog.js';
+import type {
+  OpenSlackReadToolName,
+  OpenSlackMutationToolName,
+  OpenSlackWorkflowAuthoringToolName,
+} from './tool-catalog.js';
 
 // A reviewed subset, deliberately independent of future additions to the host.
 // Definitions and schemas still come from the host's canonical catalog.
@@ -23,14 +27,31 @@ const mutations = Object.freeze([
   'openslack_confirm_plan',
   'openslack_cancel_plan',
 ] as const satisfies readonly OpenSlackMutationToolName[]);
+const workflowAuthoring = Object.freeze([
+  'openslack_list_workflow_capabilities',
+  'openslack_list_workflow_templates',
+  'openslack_create_workflow_draft',
+  'openslack_get_workflow_draft',
+  'openslack_update_workflow_draft',
+  'openslack_validate_workflow_draft',
+  'openslack_preview_workflow_draft',
+  'openslack_dry_run_workflow_draft',
+  'openslack_publish_workflow_draft',
+] as const satisfies readonly OpenSlackWorkflowAuthoringToolName[]);
 
 /** Host-owned metadata only; this leaf contains no transport or execution authority. */
-export function getReviewedHarnessToolCatalog(mode: 'read-only' | 'task') {
+export function getReviewedHarnessToolCatalog(mode: 'read-only' | 'task' | 'workflow-authoring') {
   const catalog = getOpenSlackToolCatalog({
     includeDemoReset: false,
     includeGovernedMutations: mode === 'task',
+    includeWorkflowAuthoring: mode === 'workflow-authoring',
   });
-  const names: readonly string[] = mode === 'task' ? [...reads, ...mutations] : reads;
+  const names: readonly string[] =
+    mode === 'task'
+      ? [...reads, ...mutations]
+      : mode === 'workflow-authoring'
+        ? [...reads, ...workflowAuthoring]
+        : reads;
   return Object.freeze(
     names.map((name) => {
       const selected = catalog.find((tool) => tool.name === name);

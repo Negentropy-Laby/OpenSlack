@@ -1,0 +1,443 @@
+import { randomBytes } from 'node:crypto';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { loadWorkflow } from './loader.js';
+import { executeDryRun } from './execute.js';
+import {
+  WORKFLOW_SPEC_COMPILER_VERSION,
+  computeDefinitionLockDigest,
+  type WorkflowSpec,
+  type WorkflowSpecDiagnostic,
+  type WorkflowSpecPhase,
+} from './workflow-spec.js';
+import {
+  listWorkflowCapabilityDescriptors,
+  workflowCapabilityCatalogDigest,
+  type WorkflowCapabilityDescriptor,
+} from './workflow-capability.js';
+import { compileWorkflowSpec } from './workflow-spec-compiler.js';
+import { validateWorkflowSpec } from './workflow-spec-validator.js';
+import { previewWorkflowSpec } from './workflow-spec-executor.js';
+import { getWorkflowCatalogEntry, listWorkflowCatalog } from './workflow-catalog.js';
+import { getWorkflowPattern } from './pattern-registry.js';
+import {
+  WorkflowAuthoringStore,
+  type WorkflowAuthoringDraft,
+  type WorkflowAuthoringProvenance,
+} from './workflow-authoring-store.js';
+
+export interface WorkflowAuthoringValidationReport {
+  draftId: string;
+  revision: number;
+  ok: boolean;
+  diagnostics: readonly WorkflowSpecDiagnostic[];
+  specDigest?: string;
+  capabilityCatalogDigest: string;
+  compilerVersion: string;
+  definitionLockDigest?: string;
+  derived?: {
+    permissions: Record<string, string[]>;
+    sideEffects: string[];
+    risk: 'low' | 'medium' | 'high';
+    trustRequirement: 'untrusted' | 'trusted';
+  };
+}
+
+export interface WorkflowAuthoringPreviewReport {
+  draftId: string;
+  revision: number;
+  ok: boolean;
+  diagnostics: readonly WorkflowSpecDiagnostic[];
+  preview?: Record<string, unknown>;
+}
+
+export interface WorkflowAuthoringDryRunReport {
+  draftId: string;
+  revision: number;
+  ok: boolean;
+  diagnostics: readonly WorkflowSpecDiagnostic[];
+  result?: unknown;
+}
+
+export interface PublishedWorkflowDefinition {
+  workflowId: string;
+  version: string;
+  specDigest: string;
+  definitionLockDigest: string;
+  capabilityCatalogDigest: string;
+  compilerVersion: string;
+  specPath: string;
+  modulePath: string;
+  sourceHash: string;
+}
+
+export interface WorkflowAuthoringServiceOptions {
+  rootDir: string;
+  now?: () => Date;
+}
+
+function slug(value: string): string {
+  const result = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '-')
+    .replace(/^-|-$/gu, '')
+    .slice(0, 40);
+  return result || 'phase';
+}
+
+function phaseId(index: number, title: string): string {
+  return `phase-${index + 1}-${slug(title)}`.slice(0, 63);
+}
+
+function defaultSpec(prompt: string | undefined, workflowId: string): WorkflowSpec {
+  return {
+    schema: 'openslack.workflow_spec.v1',
+    id: workflowId,
+    version: '0.1.0',
+    description: (prompt?.trim() || 'Agent-authored workflow draft').slice(0, 2000),
+    phases: [
+      {
+        id: 'phase-1-main',
+        title: 'Main',
+        detail: 'Initial draft phase prepared for agent authoring.',
+      },
+    ],
+    inputs: {
+      objective: {
+        type: 'string',
+        description: 'Task objective supplied to this workflow.',
+        default: prompt ?? '',
+      },
+    },
+    nodes: [
+      {
+        id: 'output',
+        kind: 'aggregate',
+        phase: 'phase-1-main',
+        config: { fields: { objective: { kind: 'input', name: 'objective' } } },
+      },
+    ],
+  };
+}
+
+function templateSpec(
+  templateId: string,
+  prompt: string | undefined,
+  workflowId: string,
+): WorkflowSpec {
+  const catalogEntry = getWorkflowCatalogEntry(templateId);
+  const pattern = getWorkflowPattern(catalogEntry?.pattern ?? templateId);
+  if (!pattern) throw new Error(`WORKFLOW_TEMPLATE_UNKNOWN: ${templateId}`);
+  const phases: WorkflowSpecPhase[] = pattern.phases.map((phase, index) => ({
+    id: phaseId(index, phase.title),
+    title: phase.title,
+    detail: phase.detail,
+  }));
+  const objective = prompt?.trim() || catalogEntry?.prompt || pattern.description;
+  const nodes = phases.map((phase, index) => ({
+    id: `step-${index + 1}`,
+    kind: 'agent' as const,
+    phase: phase.id,
+    ...(index > 0 ? { needs: [`step-${index}`] } : {}),
+    description: phase.detail,
+    config: {
+      prompt: [
+        `${pattern.name} — ${phase.title}: ${phase.detail}\nObjective: `,
+        { kind: 'input' as const, name: 'objective' },
+      ],
+      maxAttempts: 1,
+    },
+  }));
+  return {
+    schema: 'openslack.workflow_spec.v1',
+    id: workflowId,
+    version: '0.1.0',
+    description: `${pattern.name} template seed for: ${objective}`.slice(0, 2000),
+    phases,
+    inputs: {
+      objective: {
+        type: 'string',
+        description: 'Task objective supplied to each phase.',
+        default: objective,
+      },
+    },
+    nodes,
+  };
+}
+
+function resolveInputs(
+  spec: WorkflowSpec,
+  input: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [name, definition] of Object.entries(spec.inputs)) {
+    const provided = input && Object.hasOwn(input, name) ? input[name] : undefined;
+    const value = provided !== undefined ? provided : definition.default;
+    if (value === undefined) {
+      if (definition.required === true) throw new Error(`WORKFLOW_INPUT_REQUIRED: ${name}`);
+      continue;
+    }
+    if (typeof value !== definition.type) {
+      throw new Error(`WORKFLOW_INPUT_TYPE: ${name} must be ${definition.type}`);
+    }
+    result[name] = value;
+  }
+  if (input) {
+    for (const key of Object.keys(input)) {
+      if (!Object.hasOwn(spec.inputs, key)) throw new Error(`WORKFLOW_INPUT_UNKNOWN: ${key}`);
+    }
+  }
+  return result;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export class WorkflowAuthoringService {
+  readonly #rootDir: string;
+  readonly #store: WorkflowAuthoringStore;
+  readonly #capabilityCatalogDigest: string;
+
+  constructor(options: WorkflowAuthoringServiceOptions) {
+    this.#rootDir = options.rootDir;
+    this.#store = new WorkflowAuthoringStore({ rootDir: options.rootDir, now: options.now });
+    this.#capabilityCatalogDigest = workflowCapabilityCatalogDigest();
+  }
+
+  capabilities(): {
+    capabilityCatalogDigest: string;
+    capabilities: readonly WorkflowCapabilityDescriptor[];
+  } {
+    return {
+      capabilityCatalogDigest: this.#capabilityCatalogDigest,
+      capabilities: listWorkflowCapabilityDescriptors(),
+    };
+  }
+
+  templates(): {
+    templates: readonly {
+      id: string;
+      name: string;
+      description: string;
+      pattern: string;
+      risk: 'low' | 'medium' | 'high';
+    }[];
+  } {
+    return {
+      templates: listWorkflowCatalog().map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        pattern: entry.pattern,
+        risk: entry.risk,
+      })),
+    };
+  }
+
+  async createDraft(input: {
+    prompt?: string;
+    templateId?: string;
+    spec?: unknown;
+    provenance?: WorkflowAuthoringProvenance;
+  }): Promise<WorkflowAuthoringDraft> {
+    const workflowId = `draft-${randomBytes(4).toString('hex')}`;
+    const spec =
+      input.spec !== undefined
+        ? input.spec
+        : input.templateId
+          ? templateSpec(input.templateId, input.prompt, workflowId)
+          : defaultSpec(input.prompt, workflowId);
+    return this.#store.create({
+      spec,
+      ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+      provenance: {
+        source: input.provenance?.source ?? 'agent',
+        ...(input.provenance?.agentId ? { agentId: input.provenance.agentId } : {}),
+        ...(input.provenance?.runId ? { runId: input.provenance.runId } : {}),
+        ...(input.provenance?.model ? { model: input.provenance.model } : {}),
+        ...(input.templateId ? { templateId: input.templateId } : {}),
+      },
+    });
+  }
+
+  async getDraft(draftId: string): Promise<WorkflowAuthoringDraft> {
+    return this.#store.get(draftId);
+  }
+
+  async updateDraft(input: {
+    draftId: string;
+    expectedRevision: number;
+    spec: unknown;
+    prompt?: string;
+  }): Promise<{ draft: WorkflowAuthoringDraft; validation: WorkflowAuthoringValidationReport }> {
+    const draft = await this.#store.update(input);
+    return { draft, validation: this.#validateDraftRecord(draft) };
+  }
+
+  async validateDraft(draftId: string): Promise<WorkflowAuthoringValidationReport> {
+    return this.#validateDraftRecord(await this.#store.get(draftId));
+  }
+
+  #validateDraftRecord(draft: WorkflowAuthoringDraft): WorkflowAuthoringValidationReport {
+    const validation = validateWorkflowSpec(draft.spec);
+    const base = {
+      draftId: draft.draftId,
+      revision: draft.revision,
+      ok: validation.ok,
+      diagnostics: validation.diagnostics,
+      capabilityCatalogDigest: this.#capabilityCatalogDigest,
+      compilerVersion: WORKFLOW_SPEC_COMPILER_VERSION,
+    };
+    if (!validation.ok || !validation.specDigest || !validation.derived) return base;
+    return {
+      ...base,
+      specDigest: validation.specDigest,
+      definitionLockDigest: computeDefinitionLockDigest({
+        specDigest: validation.specDigest,
+        compilerVersion: WORKFLOW_SPEC_COMPILER_VERSION,
+        capabilityCatalogDigest: this.#capabilityCatalogDigest,
+      }),
+      derived: {
+        permissions: validation.derived.permissions as Record<string, string[]>,
+        sideEffects: validation.derived.sideEffects,
+        risk: validation.derived.risk,
+        trustRequirement: validation.derived.trustRequirement,
+      },
+    };
+  }
+
+  async previewDraft(draftId: string): Promise<WorkflowAuthoringPreviewReport> {
+    const draft = await this.#store.get(draftId);
+    const validation = validateWorkflowSpec(draft.spec);
+    if (!validation.ok || !validation.spec) {
+      return {
+        draftId: draft.draftId,
+        revision: draft.revision,
+        ok: false,
+        diagnostics: validation.diagnostics,
+      };
+    }
+    return {
+      draftId: draft.draftId,
+      revision: draft.revision,
+      ok: true,
+      diagnostics: validation.diagnostics,
+      preview: previewWorkflowSpec(validation.spec) as unknown as Record<string, unknown>,
+    };
+  }
+
+  async dryRunDraft(
+    draftId: string,
+    inputs?: Record<string, unknown>,
+  ): Promise<WorkflowAuthoringDryRunReport> {
+    const draft = await this.#store.get(draftId);
+    const validation = validateWorkflowSpec(draft.spec);
+    if (!validation.ok || !validation.spec) {
+      return {
+        draftId: draft.draftId,
+        revision: draft.revision,
+        ok: false,
+        diagnostics: validation.diagnostics,
+      };
+    }
+    const compiled = compileWorkflowSpec(validation.spec, {
+      capabilityCatalogDigest: this.#capabilityCatalogDigest,
+    });
+    const args = resolveInputs(compiled.spec, inputs);
+    const tempDir = join(this.#rootDir, '.openslack.local', 'workflows', 'authoring', 'tmp');
+    const tempFile = join(tempDir, `${draft.draftId}-${draft.revision}.mjs`);
+    await mkdir(tempDir, { recursive: true, mode: 0o700 });
+    await writeFile(tempFile, compiled.source, { encoding: 'utf8', mode: 0o600, flag: 'w' });
+    try {
+      const loaded = await loadWorkflow(tempFile);
+      const result = await executeDryRun(loaded, {
+        manifest: loaded.meta,
+        args,
+        rootDir: this.#rootDir,
+      });
+      return {
+        draftId: draft.draftId,
+        revision: draft.revision,
+        ok: result.errors.length === 0,
+        diagnostics: result.errors.map((message) => ({
+          code: 'WORKFLOW_DRY_RUN_ERROR',
+          path: '$',
+          message,
+        })),
+        result,
+      };
+    } finally {
+      await rm(tempFile, { force: true });
+    }
+  }
+
+  async publishDraft(input: {
+    draftId: string;
+    expectedRevision: number;
+  }): Promise<PublishedWorkflowDefinition> {
+    const draft = await this.#store.get(input.draftId);
+    if (draft.revision !== input.expectedRevision) {
+      throw new Error(
+        `WORKFLOW_DRAFT_REVISION_CONFLICT: expected ${input.expectedRevision}, current ${draft.revision}`,
+      );
+    }
+    const compiled = compileWorkflowSpec(draft.spec, {
+      capabilityCatalogDigest: this.#capabilityCatalogDigest,
+    });
+    const specContent = `${JSON.stringify(compiled.spec, null, 2)}\n`;
+    const workflowsDir = join(this.#rootDir, '.openslack', 'workflows');
+    const specPath = join(workflowsDir, `${compiled.meta.name}.spec.json`);
+    const modulePath = join(workflowsDir, `${compiled.meta.name}.mjs`);
+    const specExists = await exists(specPath);
+    const moduleExists = await exists(modulePath);
+    if (specExists || moduleExists) {
+      if (!specExists || !moduleExists) throw new Error('WORKFLOW_PUBLISH_CONFLICT');
+      const [existingSpec, existingModule] = await Promise.all([
+        readFile(specPath, 'utf8'),
+        readFile(modulePath, 'utf8'),
+      ]);
+      if (existingSpec !== specContent || existingModule !== compiled.source) {
+        throw new Error('WORKFLOW_PUBLISH_CONFLICT');
+      }
+    } else {
+      const specTemp = `${specPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+      const moduleTemp = `${modulePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+      await mkdir(workflowsDir, { recursive: true });
+      await writeFile(specTemp, specContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      await writeFile(moduleTemp, compiled.source, {
+        encoding: 'utf8',
+        mode: 0o600,
+        flag: 'wx',
+      });
+      let movedSpec = false;
+      try {
+        await rename(specTemp, specPath);
+        movedSpec = true;
+        await rename(moduleTemp, modulePath);
+      } catch (error) {
+        if (movedSpec) await rm(specPath, { force: true });
+        throw error;
+      } finally {
+        await rm(specTemp, { force: true });
+        await rm(moduleTemp, { force: true });
+      }
+    }
+    return {
+      workflowId: compiled.meta.name,
+      version: compiled.meta.version ?? compiled.spec.version,
+      specDigest: compiled.specDigest,
+      definitionLockDigest: compiled.definitionLockDigest,
+      capabilityCatalogDigest: compiled.capabilityCatalogDigest,
+      compilerVersion: compiled.compilerVersion,
+      specPath: `.openslack/workflows/${compiled.meta.name}.spec.json`,
+      modulePath: `.openslack/workflows/${compiled.meta.name}.mjs`,
+      sourceHash: compiled.sourceHash,
+    };
+  }
+}

@@ -23,6 +23,7 @@ also live beside their authority package and generated service mirror.
 - [Qoder MCP](qoder-mcp.md)
 - [Workflow Control](workflow-control.md)
 - [Workflow Runner Protocol](workflow-runner.md)
+- [WorkflowSpec v1](workflow-spec.md)
 
 - [Task Claim v2 C0 contract](task-claim-v2-c0.md) (In Review, R6)
 - [Task Claim v2 C0 candidate schema](../../reference/schemas/task-claim/task-claim-v2-c0.schema.json)

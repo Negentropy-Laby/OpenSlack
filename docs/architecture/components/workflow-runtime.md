@@ -21,6 +21,21 @@ their JavaScript adapters only inside the sealed Go-authority runner-v2 boundary
 Go Workflow Control owns the durable workflow record. Ordinary TypeScript callers
 have read-only inspection and historical export, not a RunStore mutation capability.
 
+## WorkflowSpec v1 authoring
+
+`WorkflowSpec` v1 is the closed typed graph IR described in
+[the WorkflowSpec contract](../contracts/workflow-spec.md). The runtime adds `ctx.runSpec` and
+`ctx.previewSpec`, plus a capability-only `ctx.tool` boundary. Drafts are local data under
+`.openslack.local/workflows/authoring/`; validation derives permissions, effects, risk, and trust
+requirement from the closed capability registry instead of accepting caller policy.
+
+Compilation emits a deterministic self-contained module whose `meta.workflowSpec` embeds the spec,
+capability-catalog, compiler, and definition-lock digests. The generated module calls the existing
+runtime only through `ctx.previewSpec` and `ctx.runSpec`; it contains no imports, eval, process
+access, or user JavaScript. Execution remains on the existing runner-v2, sealed-worker, budget,
+permission, effect-approval, checkpoint, and resume chain. Initial registered capabilities are
+read-only and publishing never grants workflow trust.
+
 ## Control receipt v1 validation
 
 Standalone v1 receipt validation now enforces the control kind's companion

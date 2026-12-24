@@ -1,0 +1,38 @@
+{
+  "schema": "openslack.workflow_spec_contract_manifest.v1",
+  "contractVersion": "v1",
+  "compilerVersion": "1.0.0",
+  "authorityBoundary": {
+    "writer": "@openslack/workflows",
+    "runtime": "existing sealed Go-authority runner-v2",
+    "workflowSpecIsExecutableAuthority": false,
+    "authoringToolsCanGrantTrust": false,
+    "writeCapabilitiesEnabled": false
+  },
+  "limits": {
+    "maxNodes": 256,
+    "maxEdges": 512,
+    "maxPhases": 32,
+    "maxInputs": 64,
+    "maxGraphDepth": 2,
+    "maxLoopIterations": 64,
+    "maxConcurrency": 16,
+    "maxAttempts": 3,
+    "maxNodeOutputBytes": 262144,
+    "maxWorkflowOutputBytes": 1048576
+  },
+  "sourceLocks": {
+    "workflowSpecSchemaSha256": "a5d64833f23aee12eca3023a55cb329ad12d826806bfd982a57fe942a86130c9",
+    "goldenVectorsSha256": "9e7ef90139e46a6dd1a1de12ad8337848d3681ee3810e7b057b2a5f6ceb6e736"
+  },
+  "artifacts": {
+    "workflow-spec.v1.schema.json": {
+      "sha256": "a5d64833f23aee12eca3023a55cb329ad12d826806bfd982a57fe942a86130c9",
+      "bytes": 11723
+    },
+    "golden-vectors.json": {
+      "sha256": "9e7ef90139e46a6dd1a1de12ad8337848d3681ee3810e7b057b2a5f6ceb6e736",
+      "bytes": 1662
+    }
+  }
+}

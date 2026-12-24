@@ -25,7 +25,9 @@ bun run openslack mcp serve --stdio --profile human-attested \
 
 The default and explicit `read-only` CLI compositions are projection-only and advertise exactly 12
 read-only tools. Explicit `agent-bound` uses the production composition factory and advertises
-exactly 16. Explicit `human-attested` advertises 17 only after its independent provider proves the
+exactly 16. Explicit `workflow-authoring` requires `--principal-ref` and advertises the unchanged
+12 read tools plus 9 local WorkflowSpec authoring tools, 21 total; it exposes no governed mutation,
+approval, trust, or execution tool. Explicit `human-attested` advertises 17 only after its independent provider proves the
 current local OS subject, owner-only mapping, and controlling TTY. The composition root supplies
 the same instance-scoped OpenSlack context used by the CLI, TUI, and chat frontend. `apps/mcp`
 imports package APIs and never imports private CLI files, executes CLI text, or parses CLI stdout.
@@ -43,7 +45,8 @@ see [Qoder Work evidence](../../evidence/qoder-work-evidence.md).
 - STDIO is the only production MCP transport; it opens no listening socket. An explicitly enabled
   GS3-A Graph read mirror is an outbound comparison call, not a second MCP transport.
 - Every catalog is nominal and frozen after construction. Valid production counts are read-only
-  12, agent-governed 16, and separately human-attested 17.
+  12, agent-governed 16, separately human-attested 17, and the separate 21-tool
+  workflow-authoring profile.
 - A separately composed local demo profile may add only `openslack_demo_reset` to one valid
   production profile.
 - Every input rejects unknown properties and applies field, count, depth, timeout, evidence, and

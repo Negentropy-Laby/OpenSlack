@@ -82,6 +82,19 @@ export const OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES = Object.freeze([
 export const OPENSLACK_WORKFLOW_APPROVAL_TOOL_NAMES = Object.freeze([
   'openslack_decide_workflow_approval',
 ] as const);
+export const OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES = Object.freeze([
+  'openslack_list_workflow_capabilities',
+  'openslack_list_workflow_templates',
+  'openslack_create_workflow_draft',
+  'openslack_get_workflow_draft',
+  'openslack_update_workflow_draft',
+  'openslack_validate_workflow_draft',
+  'openslack_preview_workflow_draft',
+  'openslack_dry_run_workflow_draft',
+  'openslack_publish_workflow_draft',
+] as const);
+export type OpenSlackWorkflowAuthoringToolName =
+  (typeof OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES)[number];
 export const OPENSLACK_MUTATION_TOOL_NAMES = Object.freeze([
   ...OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
   ...OPENSLACK_WORKFLOW_APPROVAL_TOOL_NAMES,
@@ -101,9 +114,26 @@ export const OPENSLACK_TOOL_CATALOG_COMPOSITION = Object.freeze({
     humanAttested: 17,
   } as const),
 });
+export const OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION = Object.freeze({
+  authoringTools: 9,
+  profileTotal: 21,
+} as const);
+export interface OpenSlackWorkflowAuthoringToolDefinition {
+  readonly name: OpenSlackWorkflowAuthoringToolName;
+  readonly title: string;
+  readonly description: string;
+  readonly inputSchema: StrictObjectSchema;
+  readonly annotations: {
+    readonly readOnlyHint: boolean;
+    readonly destructiveHint: boolean;
+    readonly idempotentHint: boolean;
+    readonly openWorldHint: boolean;
+  };
+}
 export type OpenSlackToolName =
   | OpenSlackReadToolName
   | OpenSlackMutationToolName
+  | OpenSlackWorkflowAuthoringToolName
   | typeof OPENSLACK_DEMO_RESET_TOOL_NAME;
 
 const commonAnnotations = Object.freeze({
@@ -529,6 +559,163 @@ const mutationDefinitions: readonly OpenSlackMutationToolDefinition[] = [
   },
 ];
 
+const workflowAuthoringDefinitions: readonly OpenSlackWorkflowAuthoringToolDefinition[] = [
+  {
+    name: 'openslack_list_workflow_capabilities',
+    title: 'List WorkflowSpec capabilities',
+    description:
+      'List the closed read-only capability registry available to agent-authored WorkflowSpec drafts.',
+    inputSchema: emptySchema(),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_list_workflow_templates',
+    title: 'List WorkflowSpec templates',
+    description:
+      'List optional workflow template seeds; templates never restrict authored node graphs.',
+    inputSchema: emptySchema(),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_create_workflow_draft',
+    title: 'Create a WorkflowSpec draft',
+    description:
+      'Create a local revisioned WorkflowSpec draft from a prompt, template seed, or complete initial spec.',
+    inputSchema: strictSchema({
+      prompt: { type: 'string', maxLength: 4000 },
+      templateId: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[a-z][a-z0-9-]*$' },
+      spec: { type: 'object', maxProperties: 200 },
+    }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_get_workflow_draft',
+    title: 'Read a WorkflowSpec draft',
+    description: 'Read a local WorkflowSpec draft and its current revision.',
+    inputSchema: strictSchema(
+      {
+        draftId: { type: 'string', minLength: 14, maxLength: 70, pattern: '^draft-[a-z0-9-]+$' },
+      },
+      ['draftId'],
+    ),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_update_workflow_draft',
+    title: 'Update a WorkflowSpec draft',
+    description:
+      'Replace a draft spec using optimistic expectedRevision checking and return validation diagnostics.',
+    inputSchema: strictSchema(
+      {
+        draftId: { type: 'string', minLength: 14, maxLength: 70, pattern: '^draft-[a-z0-9-]+$' },
+        expectedRevision: { type: 'integer', minimum: 1, maximum: 1000000 },
+        spec: { type: 'object', maxProperties: 200 },
+        prompt: { type: 'string', maxLength: 4000 },
+      },
+      ['draftId', 'expectedRevision', 'spec'],
+    ),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_validate_workflow_draft',
+    title: 'Validate a WorkflowSpec draft',
+    description:
+      'Validate the draft graph, limits, capabilities, derived permissions, effects, risk, and digests.',
+    inputSchema: strictSchema(
+      {
+        draftId: { type: 'string', minLength: 14, maxLength: 70, pattern: '^draft-[a-z0-9-]+$' },
+      },
+      ['draftId'],
+    ),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_preview_workflow_draft',
+    title: 'Preview a WorkflowSpec draft',
+    description: 'Return a structural preview without executing agents or tools.',
+    inputSchema: strictSchema(
+      {
+        draftId: { type: 'string', minLength: 14, maxLength: 70, pattern: '^draft-[a-z0-9-]+$' },
+      },
+      ['draftId'],
+    ),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_dry_run_workflow_draft',
+    title: 'Dry-run a WorkflowSpec draft',
+    description:
+      'Compile a valid draft and execute it in dry-run mode using only registered read-only capabilities.',
+    inputSchema: strictSchema(
+      {
+        draftId: { type: 'string', minLength: 14, maxLength: 70, pattern: '^draft-[a-z0-9-]+$' },
+        inputs: { type: 'object', maxProperties: 64 },
+      },
+      ['draftId'],
+    ),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'openslack_publish_workflow_draft',
+    title: 'Publish a WorkflowSpec draft',
+    description:
+      'Compile and atomically publish a validated draft as an untrusted project workflow; never grants trust or executes it.',
+    inputSchema: strictSchema(
+      {
+        draftId: { type: 'string', minLength: 14, maxLength: 70, pattern: '^draft-[a-z0-9-]+$' },
+        expectedRevision: { type: 'integer', minimum: 1, maximum: 1000000 },
+      },
+      ['draftId', 'expectedRevision'],
+    ),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+  },
+];
+
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -544,6 +731,10 @@ export const OPENSLACK_READ_TOOL_CATALOG = deepFreeze(
 export const OPENSLACK_MUTATION_TOOL_CATALOG = deepFreeze(
   mutationDefinitions.map((definition) => ({ ...definition })),
 ) as readonly OpenSlackMutationToolDefinition[];
+
+export const OPENSLACK_WORKFLOW_AUTHORING_TOOL_CATALOG = deepFreeze(
+  workflowAuthoringDefinitions.map((definition) => ({ ...definition })),
+) as readonly OpenSlackWorkflowAuthoringToolDefinition[];
 
 export const OPENSLACK_DEMO_RESET_TOOL_DEFINITION = deepFreeze({
   name: OPENSLACK_DEMO_RESET_TOOL_NAME,
@@ -585,11 +776,16 @@ const HUMAN_MUTATION_DEMO_TOOL_CATALOG = deepFreeze([
   ...HUMAN_MUTATION_TOOL_CATALOG,
   OPENSLACK_DEMO_RESET_TOOL_DEFINITION,
 ]);
+const WORKFLOW_AUTHORING_PROFILE_TOOL_CATALOG = deepFreeze([
+  ...OPENSLACK_READ_TOOL_CATALOG,
+  ...OPENSLACK_WORKFLOW_AUTHORING_TOOL_CATALOG,
+]);
 for (const catalog of [
   AGENT_MUTATION_TOOL_CATALOG,
   HUMAN_MUTATION_TOOL_CATALOG,
   AGENT_MUTATION_DEMO_TOOL_CATALOG,
   HUMAN_MUTATION_DEMO_TOOL_CATALOG,
+  WORKFLOW_AUTHORING_PROFILE_TOOL_CATALOG,
 ]) {
   NOMINAL_CATALOGS.add(catalog);
 }
@@ -598,11 +794,25 @@ export function getOpenSlackToolCatalog(options: {
   readonly includeDemoReset: boolean;
   readonly includeGovernedMutations?: boolean;
   readonly includeWorkflowApproval?: boolean;
+  readonly includeWorkflowAuthoring?: boolean;
 }): readonly (
   | OpenSlackReadToolDefinition
   | OpenSlackMutationToolDefinition
+  | OpenSlackWorkflowAuthoringToolDefinition
   | typeof OPENSLACK_DEMO_RESET_TOOL_DEFINITION
 )[] {
+  if (options.includeWorkflowAuthoring) {
+    if (
+      options.includeDemoReset ||
+      options.includeGovernedMutations ||
+      options.includeWorkflowApproval
+    ) {
+      throw new TypeError(
+        'Workflow authoring profile cannot be combined with demo, governed mutation, or workflow approval tools.',
+      );
+    }
+    return WORKFLOW_AUTHORING_PROFILE_TOOL_CATALOG;
+  }
   if (!options.includeGovernedMutations) {
     if (options.includeWorkflowApproval) {
       throw new TypeError('Workflow approval cannot be advertised without governed mutations.');
@@ -625,6 +835,7 @@ export function assertNominalOpenSlackToolCatalog(value: unknown): void {
 
 const readToolNames = new Set<string>(OPENSLACK_READ_TOOL_NAMES);
 const mutationToolNames = new Set<string>(OPENSLACK_MUTATION_TOOL_NAMES);
+const workflowAuthoringToolNames = new Set<string>(OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES);
 
 export function isOpenSlackReadToolName(value: string): value is OpenSlackReadToolName {
   return readToolNames.has(value);
@@ -632,6 +843,12 @@ export function isOpenSlackReadToolName(value: string): value is OpenSlackReadTo
 
 export function isOpenSlackMutationToolName(value: string): value is OpenSlackMutationToolName {
   return mutationToolNames.has(value);
+}
+
+export function isOpenSlackWorkflowAuthoringToolName(
+  value: string,
+): value is OpenSlackWorkflowAuthoringToolName {
+  return workflowAuthoringToolNames.has(value);
 }
 
 export function getOpenSlackReadToolDefinition(
@@ -644,6 +861,12 @@ export function getOpenSlackMutationToolDefinition(
   name: string,
 ): OpenSlackMutationToolDefinition | undefined {
   return OPENSLACK_MUTATION_TOOL_CATALOG.find((definition) => definition.name === name);
+}
+
+export function getOpenSlackWorkflowAuthoringToolDefinition(
+  name: string,
+): OpenSlackWorkflowAuthoringToolDefinition | undefined {
+  return OPENSLACK_WORKFLOW_AUTHORING_TOOL_CATALOG.find((definition) => definition.name === name);
 }
 
 export class ToolInputValidationError extends Error {
@@ -663,6 +886,7 @@ export class ToolInputValidationError extends Error {
 }
 
 const MAX_INPUT_DEPTH = 6;
+const MAX_WORKFLOW_AUTHORING_INPUT_DEPTH = 24;
 const MAX_INPUT_NODES = 2_048;
 const MAX_INPUT_OBJECT_KEYS = 100;
 const MAX_INPUT_KEY_LENGTH = 160;
@@ -692,12 +916,13 @@ function cloneInertValue(
   path: string,
   depth = 0,
   budget: CloneBudget = { nodes: 0 },
+  maxDepth = MAX_INPUT_DEPTH,
 ): unknown {
   budget.nodes += 1;
   if (budget.nodes > MAX_INPUT_NODES) {
     throw new ToolInputValidationError(['arguments exceeds the total node limit']);
   }
-  if (depth > MAX_INPUT_DEPTH) {
+  if (depth > maxDepth) {
     throw new ToolInputValidationError([`${path} exceeds the depth limit`]);
   }
   if (utilTypes.isProxy(value)) {
@@ -724,7 +949,9 @@ function cloneInertValue(
       if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
         throw new ToolInputValidationError([`${path} contains sparse or accessor entries`]);
       }
-      result.push(cloneInertValue(descriptor.value, `${path}[${index}]`, depth + 1, budget));
+      result.push(
+        cloneInertValue(descriptor.value, `${path}[${index}]`, depth + 1, budget, maxDepth),
+      );
     }
     if (Reflect.ownKeys(value).some((key) => typeof key !== 'string' || !expected.has(key))) {
       throw new ToolInputValidationError([`${path} contains named or symbol properties`]);
@@ -753,13 +980,19 @@ function cloneInertValue(
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
       throw new ToolInputValidationError([`${path} properties must each be a data property`]);
     }
-    result[key] = cloneInertValue(descriptor.value, `${path}.property`, depth + 1, budget);
+    result[key] = cloneInertValue(
+      descriptor.value,
+      `${path}.property`,
+      depth + 1,
+      budget,
+      maxDepth,
+    );
   }
   return Object.freeze(result);
 }
 
 export function validateToolInput(
-  definition: Pick<OpenSlackReadToolDefinition | OpenSlackMutationToolDefinition, 'inputSchema'>,
+  definition: { readonly name: string; readonly inputSchema: StrictObjectSchema },
   value: unknown,
 ): Readonly<Record<string, unknown>> {
   if (utilTypes.isProxy(value)) {
@@ -771,7 +1004,15 @@ export function validateToolInput(
   if (Array.isArray(value)) {
     throw new ToolInputValidationError(['arguments must be an object']);
   }
-  const input = cloneInertValue(value, 'arguments') as Readonly<Record<string, unknown>>;
+  const input = cloneInertValue(
+    value,
+    'arguments',
+    0,
+    { nodes: 0 },
+    isOpenSlackWorkflowAuthoringToolName(definition.name)
+      ? MAX_WORKFLOW_AUTHORING_INPUT_DEPTH
+      : MAX_INPUT_DEPTH,
+  ) as Readonly<Record<string, unknown>>;
 
   const findings: string[] = [];
   const addFinding = (finding: string): void => {

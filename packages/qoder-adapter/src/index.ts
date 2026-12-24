@@ -29,13 +29,18 @@ export {
   OPENSLACK_READ_TOOL_NAMES,
   OPENSLACK_TOOL_CATALOG_COMPOSITION,
   OPENSLACK_WORKFLOW_APPROVAL_TOOL_NAMES,
+  OPENSLACK_WORKFLOW_AUTHORING_TOOL_CATALOG,
+  OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES,
+  OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION,
   ToolInputValidationError,
   assertNominalOpenSlackToolCatalog,
   getOpenSlackToolCatalog,
   getOpenSlackMutationToolDefinition,
   getOpenSlackReadToolDefinition,
+  getOpenSlackWorkflowAuthoringToolDefinition,
   isOpenSlackMutationToolName,
   isOpenSlackReadToolName,
+  isOpenSlackWorkflowAuthoringToolName,
   validateToolInput,
 } from './tool-catalog.js';
 export type {
@@ -46,6 +51,8 @@ export type {
   OpenSlackReadToolDefinition,
   OpenSlackReadToolName,
   OpenSlackToolName,
+  OpenSlackWorkflowAuthoringToolDefinition,
+  OpenSlackWorkflowAuthoringToolName,
   StrictObjectSchema,
 } from './tool-catalog.js';
 

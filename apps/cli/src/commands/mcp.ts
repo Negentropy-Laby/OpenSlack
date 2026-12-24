@@ -37,6 +37,7 @@ import {
 
 export const OPENSLACK_MCP_CLI_PROFILES = Object.freeze([
   'read-only',
+  'workflow-authoring',
   'agent-bound',
   'human-attested',
 ] as const);
@@ -391,6 +392,31 @@ async function createProfileContext(
     return createContext({
       workspaceRoot: dependencies.workspaceRoot,
       operator: dependencies.operator,
+      ...(graphReadMirror === undefined ? {} : { graphReadMirror }),
+      ...(graphReadCanary === undefined ? {} : { graphReadCanary }),
+      ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
+    });
+  }
+  if (options.profile === 'workflow-authoring') {
+    if (options.principalRef === undefined) {
+      throw new McpProfileArgumentError('workflow-authoring requires --principal-ref.');
+    }
+    if (
+      options.humanPrincipal !== undefined ||
+      options.workspaceId !== undefined ||
+      hasGovernanceAuthority(options) ||
+      options.harnessTaskHost !== undefined ||
+      options.harnessWorkerBinding !== undefined
+    ) {
+      throw new McpProfileArgumentError(
+        'workflow-authoring accepts only --principal-ref, graph-read routing, and stdio options.',
+      );
+    }
+    const graphReadMirror = bindGraphReadMirror(dependencies, options);
+    return createContext({
+      workspaceRoot: dependencies.workspaceRoot,
+      operator: dependencies.operator,
+      workflowAuthoringPrincipal: options.principalRef,
       ...(graphReadMirror === undefined ? {} : { graphReadMirror }),
       ...(graphReadCanary === undefined ? {} : { graphReadCanary }),
       ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),

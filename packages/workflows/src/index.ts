@@ -1144,3 +1144,77 @@ export { runMetaWorkflowIdentity } from './internal/workflow-run-identity.js';
 export type { WorkflowSourceSnapshot } from './internal/workflow-source-snapshot.js';
 
 export type { WorkflowIdentity, WorkflowIdentityEvidence } from './types.js';
+
+// ── WorkflowSpec dynamic authoring ─────────────────────────────────────────
+export {
+  WORKFLOW_SPEC_SCHEMA,
+  WORKFLOW_SPEC_COMPILER_VERSION,
+  WORKFLOW_SPEC_LIMITS,
+  canonicalWorkflowSpec,
+  computeWorkflowSpecDigest,
+  computeCapabilityCatalogDigest,
+  computeDefinitionLockDigest,
+  hashWorkflowSpecCanonical,
+  cloneWorkflowSpecValue,
+} from './workflow-spec.js';
+export type {
+  WorkflowSpec,
+  WorkflowSpecAgentNode,
+  WorkflowSpecAggregateNode,
+  WorkflowSpecBoundedLoopNode,
+  WorkflowSpecBranchNode,
+  WorkflowSpecCheckpointNode,
+  WorkflowSpecCondition,
+  WorkflowSpecDerivedPolicy,
+  WorkflowSpecDiagnostic,
+  WorkflowSpecGraph,
+  WorkflowSpecInput,
+  WorkflowSpecNode,
+  WorkflowSpecParallelNode,
+  WorkflowSpecPhase,
+  WorkflowSpecPipelineNode,
+  WorkflowSpecPromptPart,
+  WorkflowSpecRisk,
+  WorkflowSpecSubworkflowNode,
+  WorkflowSpecToolNode,
+  WorkflowSpecValidationResult,
+  WorkflowSpecValue,
+} from './workflow-spec.js';
+export {
+  listWorkflowCapabilityDefinitions,
+  listWorkflowCapabilityDescriptors,
+  getWorkflowCapabilityDefinition,
+  workflowCapabilityCatalogDigest,
+  createRepositoryCapabilityExecutor,
+  invokeWorkflowCapability,
+} from './workflow-capability.js';
+export type {
+  WorkflowCapabilityDefinition,
+  WorkflowCapabilityDescriptor,
+  WorkflowCapabilityBinding,
+  WorkflowCapabilityHost,
+} from './workflow-capability.js';
+export { validateWorkflowSpec } from './workflow-spec-validator.js';
+export { compileWorkflowSpec, WorkflowSpecCompileError } from './workflow-spec-compiler.js';
+export type { CompiledWorkflowSpec, CompileWorkflowSpecOptions } from './workflow-spec-compiler.js';
+export { executeWorkflowSpec, previewWorkflowSpec } from './workflow-spec-executor.js';
+export {
+  WorkflowAuthoringStore,
+  WORKFLOW_AUTHORING_DRAFT_SCHEMA,
+} from './workflow-authoring-store.js';
+export type {
+  WorkflowAuthoringDraft,
+  WorkflowAuthoringProvenance,
+} from './workflow-authoring-store.js';
+export { WorkflowAuthoringService } from './workflow-authoring-service.js';
+export type {
+  WorkflowAuthoringValidationReport,
+  WorkflowAuthoringPreviewReport,
+  WorkflowAuthoringDryRunReport,
+  PublishedWorkflowDefinition,
+  WorkflowAuthoringServiceOptions,
+} from './workflow-authoring-service.js';
+export { listWorkflowDefinitions, getWorkflowDefinition } from './workflow-definition-catalog.js';
+export type { WorkflowDefinitionCatalogEntry } from './workflow-definition-catalog.js';
+export { validateJsonSchemaSubset, firstJsonSchemaIssue } from './workflow-json-schema.js';
+export type { JsonSchemaValidationIssue } from './workflow-json-schema.js';

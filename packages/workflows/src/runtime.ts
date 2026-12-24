@@ -45,6 +45,12 @@ import {
   type WorkflowEffectAuthorizationPort,
 } from './internal/workflow-effect-authorization-contract.js';
 import type { ResolvedAgentConfig } from './agent-resolver.js';
+import {
+  createRepositoryCapabilityExecutor,
+  getWorkflowCapabilityDefinition,
+  invokeWorkflowCapability,
+} from './workflow-capability.js';
+import { executeWorkflowSpec, previewWorkflowSpec } from './workflow-spec-executor.js';
 
 /**
  * Maximum nesting depth for ctx.workflow() calls.
@@ -258,6 +264,11 @@ function createRuntimeInternal(
     ? workflowCheckpointBindingFromAuthority(checkpointAuthority)
     : undefined;
   const runtimeArgs = cloneWorkflowArguments(options.args ?? {});
+  const rootDir = options.rootDir ?? process.cwd();
+  let runtimeRef: WorkflowRuntime | undefined;
+  let repositoryCapabilityExecutor:
+    | ReturnType<typeof createRepositoryCapabilityExecutor>
+    | undefined;
   let costConfigPromise: Promise<WorkflowCostConfig | null> | undefined;
   const getCostConfig = (): Promise<WorkflowCostConfig | null> => {
     costConfigPromise ??= loadWorkflowCostConfig(options.rootDir).catch(() => null);
@@ -730,6 +741,53 @@ function createRuntimeInternal(
     },
     ...(checkpoint ? { checkpoint } : {}),
 
+    async runSpec(spec, args = runtimeArgs) {
+      throwIfAborted('runtime_api');
+      return executeWorkflowSpec(runtime, spec, args);
+    },
+
+    async previewSpec(spec, args = runtimeArgs) {
+      throwIfAborted('runtime_api');
+      return previewWorkflowSpec(spec, args);
+    },
+
+    async tool(capabilityId, input, toolOptions) {
+      throwIfAborted('runtime_api');
+      const capability = getWorkflowCapabilityDefinition(capabilityId);
+      if (!capability) throw new Error(`WORKFLOW_CAPABILITY_UNKNOWN: ${capabilityId}`);
+      for (const [category, actions] of Object.entries(capability.permissions)) {
+        for (const action of actions ?? []) {
+          const key = `${category}.${action.replaceAll(':', '.')}`;
+          if (!effectivePermissions.has(key)) {
+            throw new Error(`WORKFLOW_CAPABILITY_PERMISSION_DENIED: ${capabilityId}`);
+          }
+        }
+      }
+      repositoryCapabilityExecutor ??= createRepositoryCapabilityExecutor(rootDir, runId);
+      return invokeWorkflowCapability(
+        {
+          capabilityId,
+          input,
+          ...(toolOptions?.timeoutMs !== undefined ? { timeoutMs: toolOptions.timeoutMs } : {}),
+          repositoryExecutor: repositoryCapabilityExecutor,
+        },
+        {
+          rootDir,
+          runId,
+          mode,
+          ...(options.signal ? { signal: options.signal } : {}),
+          prmsClassify: async (paths) => {
+            if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
+            return runtimeRef.openslack.prms.classify(paths);
+          },
+          taskPreview: async (issueData) => {
+            if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
+            return runtimeRef.openslack.task.createPreview(issueData);
+          },
+        },
+      );
+    },
+
     phase(name: string): void {
       throwIfAborted('runtime_api');
       // 1. Validate name exists in manifest.phases
@@ -1048,6 +1106,7 @@ function createRuntimeInternal(
       },
     },
   };
+  runtimeRef = runtime;
 
   Object.defineProperty(runtime, 'flushPersistence', {
     value: async () => {

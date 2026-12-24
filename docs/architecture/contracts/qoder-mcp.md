@@ -100,14 +100,22 @@ Workflow run approvals. An agent-bound composition cannot advertise or invoke it
 `.openslack.local/demo/<fixture>` child to the same workspace and rejects symlink/reparse or changed
 directory identities. Its host callback receives only frozen `{ root, signal, deadlineAt }`
 authority. Timeout is an ambiguous effect reported as `reconciliation_required`, never as proof of
-no effect. Exact production counts are 12, 16, and 17; exact demo counts are 13, 17, and 18.
-Default and explicit `read-only` are production-12; explicit `agent-bound` is production-16;
-explicit `human-attested` is production-17.
+no effect. Exact production counts are 12, 16, and 17; exact demo counts are 13, 17, and 18. The
+separate explicit `workflow-authoring` profile exposes the unchanged 12 read tools plus 9 local
+WorkflowSpec authoring tools (21 total) and never advertises governed mutation, workflow approval,
+or demo reset. Default and explicit `read-only` are production-12; explicit `agent-bound` is
+production-16; explicit `human-attested` is production-17.
 
 ## CLI profile selection
 
-The CLI exposes `read-only`, `agent-bound`, and `human-attested`. Omitting `--profile` is exactly
-equivalent to `--profile read-only`. Read-only rejects every authority-binding argument.
+The CLI exposes `read-only`, `workflow-authoring`, `agent-bound`, and `human-attested`. Omitting
+`--profile` is exactly equivalent to `--profile read-only`. Read-only rejects every
+authority-binding argument.
+
+`workflow-authoring` requires `--principal-ref` and composes only the read-only and local draft
+authoring handlers. It rejects human attestation, workspace assertion, governed authority,
+dispatcher, and worker-binding arguments. Drafts are local data and publishing never changes
+workflow trust or approval state.
 
 Agent-bound requires `--principal-ref`, which selects an existing active registry/runtime binding;
 the CLI fixes the runtime provider to `cli` and never creates an identity. Optional

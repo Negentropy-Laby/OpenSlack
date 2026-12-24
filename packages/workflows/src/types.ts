@@ -6,6 +6,7 @@ import type {
   WorkflowRunReadProvenance,
 } from './workflow-run-read-errors.js';
 import type { ResolvedAgentConfig } from './agent-resolver.js';
+import type { WorkflowSpec } from './workflow-spec.js';
 
 // ── JSON Schema type (lightweight inline to avoid external dep) ────────────────
 
@@ -34,6 +35,7 @@ export interface WorkflowInput {
   type: 'string' | 'number' | 'boolean';
   default?: unknown;
   description: string;
+  required?: boolean;
 }
 
 export interface WorkflowPermissions {
@@ -41,6 +43,14 @@ export interface WorkflowPermissions {
   git?: string[];
   filesystem?: string[];
   openslack?: string[];
+}
+
+export interface WorkflowSpecMetadata {
+  schema: 'openslack.workflow_spec.compiled.v1';
+  specDigest: string;
+  compilerVersion: string;
+  capabilityCatalogDigest: string;
+  definitionLockDigest: string;
 }
 
 export interface WorkflowMeta {
@@ -59,6 +69,7 @@ export interface WorkflowMeta {
   modelRouting?: Record<string, string>;
   isolationPolicy?: Record<string, 'none' | 'worktree'>;
   budgetPolicy?: WorkflowBudgetPolicy;
+  workflowSpec?: WorkflowSpecMetadata;
 }
 
 // ── Runtime ───────────────────────────────────────────────────────────────────
@@ -245,6 +256,13 @@ export interface WorkflowRuntime {
   readonly args: Record<string, unknown>;
   /** Present only for the accepted sealed-runner checkpoint authority path. */
   readonly checkpoint?: WorkflowCheckpointAPI;
+
+  /** Execute one validated WorkflowSpec node graph through the ordinary ctx APIs. */
+  runSpec?(spec: WorkflowSpec, args?: Record<string, unknown>): Promise<RunResult>;
+  /** Produce a structural preview without executing agents or tools. */
+  previewSpec?(spec: WorkflowSpec, args?: Record<string, unknown>): Promise<PreviewResult>;
+  /** Execute one registered read-only or already-authorized capability. */
+  tool?(capabilityId: string, input: unknown, options?: { timeoutMs?: number }): Promise<unknown>;
 
   phase(name: string): void;
   log(message: string): void;

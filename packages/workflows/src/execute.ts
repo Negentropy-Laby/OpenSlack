@@ -114,6 +114,8 @@ export interface DryRunOptions {
   agentCache?: AgentCacheStore;
   /** Pipeline cache store */
   pipelineCache?: PipelineCacheStore;
+  /** Workspace root for bounded repository capability reads. */
+  rootDir?: string;
 }
 
 /**
@@ -351,6 +353,7 @@ export async function executeDryRun(
     agentLauncher: options.agentLauncher ?? createDryRunAgentLauncher(),
     agentCache: options.agentCache,
     pipelineCache: options.pipelineCache,
+    rootDir: options.rootDir,
   });
 
   let result: RunResult | undefined;

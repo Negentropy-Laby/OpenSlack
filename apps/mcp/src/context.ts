@@ -130,6 +130,8 @@ export interface OpenSlackMcpContext {
   readonly governedMutations?: OpenSlackGovernedMutationPort;
   readonly workflowApprovalAuthority?: OpenSlackWorkflowApprovalPort;
   readonly demoReset?: LocalDemoResetPort;
+  /** Explicit agent principal bound to the separate workflow-authoring profile. */
+  readonly workflowAuthoringPrincipal?: string;
 }
 
 export interface CreateOpenSlackMcpContextOptions {
@@ -155,6 +157,8 @@ export interface CreateOpenSlackMcpContextOptions {
   /** Required before the local-only demo reset tool can be registered. */
   readonly demoMode?: boolean;
   readonly demoReset?: LocalDemoResetPort;
+  /** Enables the separate workflow-authoring profile; cannot be combined with mutation ports. */
+  readonly workflowAuthoringPrincipal?: string;
 }
 
 export interface OpenSlackMcpRuntimePort {
@@ -1601,6 +1605,21 @@ export function createOpenSlackMcpContext(
       'Workflow approval authority cannot be exposed without governed mutations.',
     );
   }
+  const workflowAuthoringPrincipal =
+    options.workflowAuthoringPrincipal === undefined
+      ? undefined
+      : options.workflowAuthoringPrincipal.trim();
+  if (
+    workflowAuthoringPrincipal !== undefined &&
+    (!/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/u.test(workflowAuthoringPrincipal) ||
+      governedMutations ||
+      workflowApprovalAuthority ||
+      demoReset)
+  ) {
+    throw new TypeError(
+      'workflowAuthoringPrincipal requires a separate agent-bound authoring profile.',
+    );
+  }
   return Object.freeze({
     workspaceRoot,
     operator: options.operator,
@@ -1609,5 +1628,6 @@ export function createOpenSlackMcpContext(
     ...(governedMutations ? { governedMutations } : {}),
     ...(workflowApprovalAuthority ? { workflowApprovalAuthority } : {}),
     ...(demoReset ? { demoReset } : {}),
+    ...(workflowAuthoringPrincipal ? { workflowAuthoringPrincipal } : {}),
   });
 }

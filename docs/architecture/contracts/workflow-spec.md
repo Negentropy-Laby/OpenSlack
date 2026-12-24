@@ -1,0 +1,161 @@
+---
+schema: openslack.document.v1
+id: contract-workflow-spec
+status: In Review
+authority: canonical
+audience:
+  - contributors
+  - reviewers
+owner: architecture
+updated: 2026-12-24
+sources:
+  - packages/workflows/contracts/workflow-spec/v1/workflow-spec.v1.schema.json
+  - packages/workflows/contracts/workflow-spec/v1/manifest.json
+  - packages/workflows/src/workflow-spec.ts
+---
+
+# WorkflowSpec v1 Contract
+
+Status: implemented local authoring contract for agent-authored workflows. It compiles
+deterministically into an ordinary self-contained workflow `.mjs` module and executes through the
+existing Workflow Runtime, runner-v2, sealed worker, budget, permission, effect-approval, and
+checkpoint chain. It does not change the Go Workflow Control protocol or grant execution trust.
+
+## Authority Boundary
+
+`WorkflowSpec` is typed data, not source code. An authoring agent may create, revise, validate,
+preview, dry-run, and publish a draft through explicit MCP or CLI tools. It cannot add JavaScript
+expressions, module imports, shell commands, arbitrary HTTP requests, or caller-supplied
+permissions. Permissions, side effects, risk, and trust requirement are derived from the closed
+capability registry. Publishing writes an untrusted project definition; it never grants trust,
+approval, or execution authority.
+
+The first registered capability set is read-only:
+
+- `repo.read`
+- `repo.search`
+- `repo.diff`
+- `openslack.prms.classify`
+- `openslack.task.preview`
+
+Write capabilities, automatic trust, draft execution in preview mode, and direct agent execution
+of a draft are intentionally absent.
+
+## Document Shape
+
+Every spec has `schema: openslack.workflow_spec.v1`, a kebab-case `id`, semantic `version`,
+human `description`, ordered `phases`, typed `inputs`, a top-level node graph, and optional
+`outputSchema` and `budgetPolicy`. Caller-supplied permission, effect, risk, and trust fields are
+unknown fields and are rejected.
+
+Graphs contain one or more nodes and must have exactly one terminal sink. A node has a globally
+unique `id`, a `phase`, optional `needs`, and kind-specific `config`. Dependencies form a DAG, may
+not cross backward in phase order, and limit total nodes to 256 and edges to 512. Nested graph
+depth is limited to two.
+
+The closed node-kind set is:
+
+| Kind           | Purpose                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `agent`        | Call an existing bounded agent runtime with prompt, optional schema, model, isolation, budget, and attempts. |
+| `tool`         | Invoke one registered capability with schema-validated inputs.                                               |
+| `aggregate`    | Build a bounded object from value references.                                                                |
+| `parallel`     | Execute a bounded set of branch graphs concurrently.                                                         |
+| `pipeline`     | Map a bounded body graph over an array with scoped item and index values.                                    |
+| `branch`       | Choose `then` or optional `else` from an explicit condition.                                                 |
+| `bounded_loop` | Execute a body graph at most 64 times with explicit `last` and `iteration` scope and an `until` condition.   |
+| `checkpoint`   | Persist a bounded JSON data artifact through the runtime checkpoint API.                                     |
+| `subworkflow`  | Call another workflow by id and input map through the existing nested-workflow policy.                       |
+
+## Value References and Conditions
+
+Values are never arbitrary expressions. A `ValueRef` is one of:
+
+- `literal` with a JSON value;
+- `input` with a declared input name and optional string path;
+- `node` with an upstream visible node id and optional string path;
+- `scope` with an available scope name and optional string path.
+
+Paths are bounded to eight segments. Node references are restricted to transitive upstream
+dependencies in the same graph; scopes are only exposed by the enclosing pipeline or bounded loop.
+
+Conditions use `exists`, `truthy`, `equals`, `notEquals`, `gt`, `gte`, `lt`, or `lte`.
+There is no `eval`, template interpolation, function call, or user-supplied predicate source.
+
+## Compilation and Definition Lock
+
+The compiler canonicalizes JSON, computes a domain-separated SHA-256 spec digest, capability
+catalog digest, and definition lock digest, and emits a pure-literal module:
+
+```js
+export const meta = {
+  /* ordinary WorkflowMeta plus workflowSpec metadata */
+};
+const spec = {
+  /* canonical WorkflowSpec */
+};
+export async function preview(ctx, args) {
+  return ctx.previewSpec(spec, args);
+}
+export async function run(ctx, args) {
+  return ctx.runSpec(spec, args);
+}
+```
+
+The generated module contains no imports, eval, dynamic function construction, process access, or
+network primitives. It must pass the same self-contained-source policy as other sealed workflows.
+`meta.workflowSpec` embeds the spec digest, compiler version, capability catalog digest, and
+definition lock digest so existing source hashes, manifest hashes, descriptors, and runner routes
+bind the compiled artifact. The runtime interprets the canonical spec through existing
+`ctx.agent`, `ctx.tool`, `ctx.parallel`, `ctx.pipeline`, checkpoint, and nested-workflow APIs.
+
+Changing compiler behavior or the registered capability catalog changes the definition lock and
+requires a fresh draft validation/publication. Published module drift is reported by the
+definition catalog.
+
+## Limits
+
+| Limit              | Value   |
+| ------------------ | ------- |
+| Nodes              | 256     |
+| Edges              | 512     |
+| Phases             | 32      |
+| Inputs             | 64      |
+| Nested graph depth | 2       |
+| Loop iterations    | 64      |
+| Concurrency        | 16      |
+| Attempts           | 3       |
+| Node output        | 256 KiB |
+| Workflow output    | 1 MiB   |
+
+## Local Authoring Store and Profile
+
+Drafts live under `.openslack.local/workflows/authoring/drafts/<draftId>.json` with owner-only
+permissions, canonical JSON, atomic replacement, and optimistic revision checks. Published
+definitions live under `.openslack/workflows/<workflowId>.spec.json` with the adjacent sealed
+`.mjs`; conflicting publication never overwrites an existing definition.
+
+The MCP profile `workflow-authoring` is explicit and bound to an agent principal. It exposes the
+unchanged 12 read-only tools plus nine authoring tools:
+
+- `openslack_list_workflow_capabilities`
+- `openslack_list_workflow_templates`
+- `openslack_create_workflow_draft`
+- `openslack_get_workflow_draft`
+- `openslack_update_workflow_draft`
+- `openslack_validate_workflow_draft`
+- `openslack_preview_workflow_draft`
+- `openslack_dry_run_workflow_draft`
+- `openslack_publish_workflow_draft`
+
+The existing `read-only` 12, `agent-bound` 16, and `human-attested` 17 tool profiles remain
+unchanged. Authoring tools cannot execute a published workflow, approve an effect, modify trust,
+merge a pull request, invoke shell commands, fetch arbitrary URLs, or mutate GitHub.
+
+## Diagnostics
+
+Validation returns stable codes and JSON paths. Examples include unknown fields, missing or
+duplicate ids, cycles, non-monotonic phase references, non-sink graphs, unknown capabilities,
+dependency-invisible node references, unavailable scope names, invalid loop/attempt/concurrency
+limits, and invalid capability input or output schemas. Dry-run maps runtime and schema failures
+into explicit diagnostics and never reports success when any error remains.
