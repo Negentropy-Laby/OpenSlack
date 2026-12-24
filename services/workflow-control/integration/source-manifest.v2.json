@@ -18,7 +18,7 @@
   "sourceInputs": {
     "dockerfile": {
       "path": "services/workflow-control/Dockerfile",
-      "sha256": "67d82836f02c2d6e4427de945bc8e166d36350de9272cefa682a11ea3b6fe5b4"
+      "sha256": "b2cd1b8069f4b69c90d25d5c7c154ba0865fbcb31e9dde8666d492d395ff9cc9"
     },
     "goMod": {
       "path": "services/workflow-control/go.mod",
@@ -514,11 +514,11 @@
     },
     "runnerRecoverySchemaReadiness": {
       "path": "services/workflow-control/internal/databaseready/databaseready.go",
-      "sha256": "5968e97212b22d914f71131449e7c782bba38c749ef637eed90fb54d3e2f9a77"
+      "sha256": "2e0b214d4e9d56fd6facd4da83537d79347f0d0b67b9d835fed2ba6a3d5378d6"
     },
     "runnerRecoveryPostgresTestSupport": {
       "path": "services/workflow-control/internal/testsupport/postgres.go",
-      "sha256": "f2c492ed05d0e4ea972cc8a09d49bc84831e213e86ee911e2ba611887794c15b"
+      "sha256": "b1b57eaaf4a380e45577f55ec0134f6fd3219c2b9722ba22b5b08f1c86de8ee5"
     },
     "workflowRecoveryEvidence": {
       "path": "packages/workflows/src/workflow-run-recovery-evidence.ts",
@@ -710,7 +710,7 @@
     },
     "storageProofTests": {
       "path": "services/workflow-control/internal/storageproof/proof_test.go",
-      "sha256": "3e9bde47ee28e6fc84ee31ae1b928f11f80a37bad97a3e87c8a22668208efcb9"
+      "sha256": "6c35bf7fbebf2b591b127ac25d05480fee1ef4a270f9f3d784636f930ec63ee1"
     },
     "workflowBindingReconciliationCommandTests": {
       "path": "packages/workflows/src/__tests__/workflow-binding-reconciliation-command.test.ts",

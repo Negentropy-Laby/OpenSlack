@@ -298,3 +298,37 @@ No service migration, database schema, stored record, route receipt, or routing 
 changed by this deletion. It activates no deployment and makes no production, release, or live claim.
 Authenticated external regression, hosted exact-head results, review approval, and merge are separate
 gates for the exact GS9-I head.
+
+## Host Module Control Server
+
+`cmd/host-module-control-server` is a separate, default-off Go entry point for
+the workflow-driven trusted host-module authority. It owns approved catalog
+metadata, desired state, transition intents, approval references, claims with
+lease/fencing tokens, receipts, and PostgreSQL-backed transition records. It
+does not load or execute JavaScript/Cordis modules; the TypeScript host applies
+a claimed local transition through `HostRuntime` and reports the observed
+result. Claiming an approved transition or reclaiming an expired lease
+increments the fencing token; stale results are rejected. An identical result
+replay returns the original receipt without changing desired state.
+
+The image contains `/host-module-control-server`; the default entry point is
+still `/server`. To enable the data routes, an operator must override the entry
+point and provide the closed bindings:
+
+```text
+HOST_MODULE_CONTROL_MODE=local-qualification-v1
+DATABASE_URL=postgres://...
+HOST_MODULE_CONTROL_HTTP_BIND=127.0.0.1:8085
+HOST_MODULE_CONTROL_SERVICE_BUILD_SHA=<64 lowercase hex>
+HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256=<sha256 of bearer token>
+HOST_MODULE_CONTROL_WORKSPACE_ID=<workspace id>
+HOST_MODULE_CONTROL_CALLER_ID=<caller id>
+```
+
+Without `HOST_MODULE_CONTROL_MODE`, the server exposes only health/version
+routes. When enabled, startup requires one clean schema-migration row at schema
+13 or the current supported head. The migration is
+`000013_create_host_module_control` and adds an isolated
+`host_module_control_*` namespace. The TypeScript client is
+`HostModuleControlClient` in `@openslack/host-runtime`; its local file-store
+counterparts remain explicit local-dev adapters.

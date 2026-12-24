@@ -14,14 +14,14 @@ func TestSameWriterRequiresDatabaseLockAndRelationIdentity(t *testing.T) {
 	if !SameWriter(local, local) {
 		t.Fatal("same writer rejected")
 	}
-	for _, version := range []int64{11, 12} {
+	for _, version := range []int64{11, 12, 13} {
 		upgraded := local
 		upgraded.SchemaVersion = version
 		if !SameWriter(upgraded, upgraded) || SameWriter(local, upgraded) {
 			t.Fatal("upgraded writer capability differs", version)
 		}
 	}
-	for _, version := range []int64{9, 13} {
+	for _, version := range []int64{9, 14} {
 		unsupported := local
 		unsupported.SchemaVersion = version
 		if SameWriter(unsupported, unsupported) {

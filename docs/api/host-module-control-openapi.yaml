@@ -1,0 +1,223 @@
+openapi: 3.1.0
+info:
+  title: OpenSlack Host Module Control Authority
+  version: 1.0.0
+  description: >
+    Default-off Go authority for approved trusted host-module descriptors,
+    durable desired state, transition claims, fencing tokens, and receipts.
+    The service never loads JavaScript or Cordis modules.
+servers:
+  - url: http://127.0.0.1:8085
+paths:
+  /health/live:
+    get:
+      responses:
+        '200': { description: Live }
+  /health/ready:
+    get:
+      responses:
+        '200': { description: Ready }
+        '503': { description: Not ready or disabled }
+  /v1/catalog:
+    get:
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Approved catalog entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CatalogEntry' }
+    post:
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogEntry' }
+      responses:
+        '201': { description: Catalog entry registered }
+        '400': { description: Invalid catalog entry }
+        '409': { description: Conflicting catalog entry }
+  /v1/desired-state:
+    get:
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Desired state records grouped by host and module
+  /v1/transitions:
+    post:
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransitionRequest' }
+      responses:
+        '201': { description: Idempotent transition record }
+        '404': { description: Module version is not in the approved catalog }
+        '409': { description: transitionId conflict }
+  /v1/transitions/pending:
+    get:
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: hostId
+          schema: { type: string, maxLength: 160 }
+      responses:
+        '200':
+          description: >-
+            Host-scoped transitions requiring action: pending approval, approved
+            awaiting claim, or claimed with an expired lease
+  /v1/transitions/{transitionId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: transitionId
+          required: true
+          schema: { type: string, maxLength: 160 }
+      responses:
+        '200':
+          description: Transition record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '404': { description: Not found }
+  /v1/transitions/{transitionId}/approval:
+    post:
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: transitionId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approved, approvalRef]
+              properties:
+                approved: { type: boolean }
+                approvalRef: { type: string, maxLength: 160 }
+      responses:
+        '200': { description: Transition decision recorded }
+        '409': { description: Invalid transition state }
+  /v1/transitions/{transitionId}/claim:
+    post:
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hostId]
+              properties:
+                hostId: { type: string, maxLength: 160 }
+                leaseSeconds: { type: integer, minimum: 5, maximum: 3600 }
+      responses:
+        '200':
+          description: >-
+            Claimed transition with a monotonically increasing fencingToken. An
+            approved transition or expired lease owned by the same host may be
+            claimed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '409': { description: Not claimable, active lease, or host mismatch }
+  /v1/transitions/{transitionId}/result:
+    post:
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hostId, fencingToken, outcome, generation]
+              properties:
+                hostId: { type: string, maxLength: 160 }
+                fencingToken: { type: integer, minimum: 1 }
+                outcome: { enum: [applied, failed] }
+                generation: { type: integer, minimum: 0 }
+                observedState: { type: string, maxLength: 80 }
+                errorCode: { type: string, maxLength: 96 }
+      responses:
+        '200':
+          description: >-
+            Receipt and desired state committed. Repeating an identical result
+            returns the original receipt without rewriting desired state.
+        '409': { description: Stale fencing token or conflicting terminal result }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    CatalogEntry:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          moduleId,
+          version,
+          description,
+          digest,
+          replaceable,
+          requiresApproval,
+          requiredCapabilities,
+          effects,
+          risk,
+        ]
+      properties:
+        moduleId: { type: string, pattern: '^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$' }
+        version: { type: string }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        replaceable: { type: boolean }
+        requiresApproval: { type: boolean }
+        requiredCapabilities: { type: array, items: { type: string } }
+        effects: { type: array, items: { type: string } }
+        risk: { enum: [low, medium, high] }
+    TransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [transitionId, moduleId, version, action]
+      properties:
+        transitionId: { type: string, maxLength: 160 }
+        moduleId: { type: string, maxLength: 96 }
+        version: { type: string, maxLength: 80 }
+        action: { enum: [activate, replace, deactivate] }
+        workflowRunId: { type: string, maxLength: 160 }
+        workflowStepId: { type: string, maxLength: 160 }
+        reason: { type: string, maxLength: 500 }
+        hostId: { type: string, maxLength: 160 }
+    TransitionRecord:
+      type: object
+      properties:
+        transitionId: { type: string }
+        moduleId: { type: string }
+        version: { type: string }
+        action: { enum: [activate, replace, deactivate] }
+        status:
+          enum: [pending_approval, approved, rejected, claimed, applied, failed]
+        outcome: { enum: [applied, failed] }
+        workflowRunId: { type: string }
+        workflowStepId: { type: string }
+        reason: { type: string }
+        hostId: { type: string }
+        approvalRef: { type: string }
+        fencingToken: { type: integer }
+        generation: { type: integer }
+        observedState: { type: string }
+        errorCode: { type: string }
+        leaseExpiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

@@ -181,7 +181,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"dockerfile": {
 			Path:   "services/workflow-control/Dockerfile",
-			SHA256: "67d82836f02c2d6e4427de945bc8e166d36350de9272cefa682a11ea3b6fe5b4",
+			SHA256: "b2cd1b8069f4b69c90d25d5c7c154ba0865fbcb31e9dde8666d492d395ff9cc9",
 		},
 		"goMod": {
 			Path:   "services/workflow-control/go.mod",
@@ -719,11 +719,11 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"runnerRecoverySchemaReadiness": {
 			Path:   "services/workflow-control/internal/databaseready/databaseready.go",
-			SHA256: "5968e97212b22d914f71131449e7c782bba38c749ef637eed90fb54d3e2f9a77",
+			SHA256: "2e0b214d4e9d56fd6facd4da83537d79347f0d0b67b9d835fed2ba6a3d5378d6",
 		},
 		"runnerRecoveryPostgresTestSupport": {
 			Path:   "services/workflow-control/internal/testsupport/postgres.go",
-			SHA256: "f2c492ed05d0e4ea972cc8a09d49bc84831e213e86ee911e2ba611887794c15b",
+			SHA256: "b1b57eaaf4a380e45577f55ec0134f6fd3219c2b9722ba22b5b08f1c86de8ee5",
 		},
 		"workflowRecoveryEvidence": {
 			Path:   "packages/workflows/src/workflow-run-recovery-evidence.ts",
@@ -915,7 +915,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"storageProofTests": {
 			Path:   "services/workflow-control/internal/storageproof/proof_test.go",
-			SHA256: "3e9bde47ee28e6fc84ee31ae1b928f11f80a37bad97a3e87c8a22668208efcb9",
+			SHA256: "6c35bf7fbebf2b591b127ac25d05480fee1ef4a270f9f3d784636f930ec63ee1",
 		},
 		"workflowBindingReconciliationCommandTests": {
 			Path:   "packages/workflows/src/__tests__/workflow-binding-reconciliation-command.test.ts",

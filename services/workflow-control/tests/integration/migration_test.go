@@ -42,6 +42,10 @@ ORDER BY table_name`)
 		t.Fatalf("iterate migrated tables: %v", err)
 	}
 	want := []string{
+		"host_module_control_catalog",
+		"host_module_control_desired_state",
+		"host_module_control_receipts",
+		"host_module_control_transitions",
 		"workflow_control_authority_epochs",
 		"workflow_control_budget_accounts",
 		"workflow_control_budget_ledger",
@@ -151,6 +155,36 @@ WHERE trigger_schema = current_schema()
 	}
 	if triggerEvents != 71 {
 		t.Fatalf("immutable trigger coverage = %d, want 71 event rows", triggerEvents)
+	}
+}
+
+func TestHostModuleControlDownMigrationIsIsolated(t *testing.T) {
+	pool := testsupport.OpenPostgres(t)
+	ctx := context.Background()
+	down, err := os.ReadFile(filepath.Join(
+		"..", "..", "migrations", "000013_create_host_module_control.down.sql",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(down)); err != nil {
+		t.Fatalf("downgrade empty host-module namespace: %v", err)
+	}
+	var hostModuleTables, priorTables int
+	if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM information_schema.tables
+WHERE table_schema=current_schema() AND table_name LIKE 'host_module_control_%'`).Scan(&hostModuleTables); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM information_schema.tables
+WHERE table_schema=current_schema() AND table_name IN (
+	'workflow_control_runs', 'workflow_control_budget_accounts', 'workflow_runner_jobs'
+)`).Scan(&priorTables); err != nil {
+		t.Fatal(err)
+	}
+	if hostModuleTables != 0 || priorTables != 3 {
+		t.Fatalf("host-module=%d prior=%d", hostModuleTables, priorTables)
 	}
 }
 
