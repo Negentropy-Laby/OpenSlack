@@ -111,6 +111,45 @@ repository source/build-input inventory is recorded in
 **Release status:** Repository membership is not a release claim. The service
 is not included in the current OpenSlack CLI archive or CLI CycloneDX SBOM.
 
+## 6. Cordis core and cosmokit
+
+**Source:** `vendor/cordis` and `vendor/cosmokit` from
+`deepseek-harness` at commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`
+(Cordis core is derived from `cordiverse/cordis`, MIT License).
+
+**Use:** The trusted in-process host runtime in `packages/host-runtime`
+vendors the Cordis context, service, fiber, registry, event, and effect
+lifecycle core and the minimal cosmokit helpers required by it. It does not
+vendor the DSH loader, HMR, plugin manager, or dynamic runner packages.
+
+**Upstream license:** Both vendored packages are MIT-licensed. The complete
+preserved license texts are at `packages/host-runtime/LICENSE.cordis` and
+`packages/host-runtime/LICENSE.cosmokit`.
+
+```text
+MIT License
+
+Copyright (c) 2021-present Shigma
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## TUI License Gate
 
 For the TUI port governed by `docs/contributor/tui-porting-notes.md`, no ported

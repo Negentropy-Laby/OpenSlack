@@ -106,6 +106,16 @@
       "status": "active"
     },
     {
+      "id": "architecture-adr-trusted-host-runtime",
+      "path": "docs/architecture/adr/adr-0006-trusted-host-runtime.md",
+      "status": "active"
+    },
+    {
+      "id": "architecture-host-runtime",
+      "path": "docs/architecture/components/host-runtime.md",
+      "status": "active"
+    },
+    {
       "id": "architecture-adr-kubernetes-deployment-boundary",
       "path": "docs/architecture/adr/adr-0008-kubernetes-deployment-boundary.md",
       "status": "active"

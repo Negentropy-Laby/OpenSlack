@@ -1,0 +1,85 @@
+---
+schema: openslack.document.v1
+id: architecture-host-runtime
+status: In Review
+authority: canonical
+audience:
+  - contributors
+  - reviewers
+  - security
+owner: architecture
+updated: 2026-12-24
+sources:
+  - docs/architecture/adr/adr-0006-trusted-host-runtime.md
+  - packages/host-runtime/README.md
+  - packages/host-runtime/src/runtime.ts
+---
+
+# Trusted Host Runtime
+
+`@openslack/host-runtime` is a private, trusted, in-process runtime built on a
+vendored Cordis core. It gives OpenSlack built-in host modules a shared service
+context, dependency-aware lifecycle, typed events, reversible effects, and a
+controlled in-memory module replacement operation.
+
+It is not the OpenSlack plugin loader. `@openslack/plugin-host` remains the
+Red boundary for declarative workspace and installed plugins. The runtime
+never receives a manifest path, workspace plugin directory, module URL, or
+user-supplied code string.
+
+## Composition
+
+```text
+OpenSlack CLI context
+  └─ hostRuntime = "cordis" (opt-in)
+       ├─ workspace
+       ├─ actionRegistry
+       ├─ llmProviderRegistry
+       ├─ conversationStore
+       └─ pluginHost (same sealed instance as the CLI context)
+
+HostRuntime (Cordis Context)
+  ├─ trusted built-in modules
+  ├─ activate(module)
+  ├─ replace(id, next module)
+  └─ snapshot() / dispose()
+```
+
+The default setting is `off`; no Cordis context is created and the existing
+CLI composition is unchanged. The host-owned environment value `cordis`
+enables the runtime. Any other non-empty value fails closed.
+
+## API Summary
+
+`HostRuntime.activate()` accepts a `TrustedRuntimeModule` with a stable
+`id`, semver `version`, in-process Cordis `definition`, optional `config`, and
+optional `replaceable` flag. Activation returns a lifecycle snapshot. A module
+waiting for an injected service stays `pending` until that service is
+available.
+
+`HostRuntime.replace()` is allowed only for a module whose current definition
+set `replaceable: true`. It releases the current fiber, starts the next
+definition with a new generation, and remounts the previous definition when
+the replacement fails to start. If rollback also fails, the module is
+reported as `failed`; successful replacement is never reported in that case.
+Replacement cannot undo external side effects performed before disposal.
+
+`snapshot()` returns only ids, versions, generations, lifecycle states,
+replaceability, bounded error codes, and provided service names. It does not
+return raw config, credentials, stack traces, or module source.
+
+## Security Properties
+
+- Only host-owned composition code may construct or call `HostRuntime`.
+- There is no filesystem watcher, package manager, `pnpm`, `node:vm`, or
+  dynamic module import in the runtime.
+- Cordis is not a sandbox. Trusted modules share process authority, so module
+  admission is a repository review and host composition decision.
+- `openslack.plugin.v1`, provider kinds, declarative contribution kinds, MCP
+  tool catalogs, and Go service boundaries are not changed.
+
+## Out of Scope
+
+Automatic source-file HMR, installing plugin bundles, third-party module
+execution, and external MCP runtime administration require separate ADR,
+threat-model, isolation, and governance work.

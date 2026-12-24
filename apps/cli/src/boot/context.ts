@@ -13,6 +13,7 @@ import {
   type LLMPlannerProviderRegistryPort,
 } from '@openslack/operator';
 import type { HostPlanStep, HostPolicyPort } from '@openslack/plugin-api';
+import { HostRuntime, type HostRuntimeMode } from '@openslack/host-runtime';
 import {
   lockPathForWorkspace,
   PluginHost,
@@ -39,6 +40,7 @@ export interface OpenSlackCliContext {
   readonly pluginHost: PluginHost;
   readonly pluginActions: PluginActionRunnerPort;
   readonly operator: OperatorApplicationContext;
+  readonly hostRuntime?: HostRuntime;
 }
 
 export interface OpenSlackCliContextOptions {
@@ -49,6 +51,38 @@ export interface OpenSlackCliContextOptions {
   readonly conversationStoreAdapter?: ConversationStoreAdapter;
   readonly bundledPlugins?: readonly ReviewedBundledPluginRegistration[];
   readonly resolvePluginActivationEvidence?: ActivationEvidenceResolver;
+  /** Host-owned opt-in for the trusted Cordis runtime; defaults to the explicit environment flag. */
+  readonly hostRuntime?: HostRuntimeMode;
+}
+
+function resolveHostRuntimeMode(options: OpenSlackCliContextOptions): HostRuntimeMode {
+  if (options.hostRuntime !== undefined) {
+    if (options.hostRuntime !== 'off' && options.hostRuntime !== 'cordis') {
+      throw new Error('OPENSLACK_HOST_RUNTIME_INVALID');
+    }
+    return options.hostRuntime;
+  }
+  const configured = process.env.OPENSLACK_HOST_RUNTIME;
+  if (configured === undefined || configured === '' || configured === 'off') return 'off';
+  if (configured === 'cordis') return 'cordis';
+  throw new Error('OPENSLACK_HOST_RUNTIME_INVALID');
+}
+
+function withHostRuntime(
+  context: OpenSlackCliContext,
+  options: OpenSlackCliContextOptions,
+): OpenSlackCliContext {
+  if (resolveHostRuntimeMode(options) === 'off') return context;
+  const hostRuntime = new HostRuntime({
+    services: {
+      workspace: Object.freeze({ root: context.workspaceRoot }),
+      actionRegistry: context.operator.actionRegistry,
+      llmProviderRegistry: context.operator.llmProviderRegistry,
+      conversationStore: context.operator.conversationStore,
+      pluginHost: context.pluginHost,
+    },
+  });
+  return Object.freeze({ ...context, hostRuntime });
 }
 
 function buildOpenSlackCliContextGraph(options: OpenSlackCliContextOptions): OpenSlackCliContext {
@@ -90,7 +124,7 @@ export function createOpenSlackCliContext(
 ): OpenSlackCliContext {
   const context = buildOpenSlackCliContextGraph(options);
   context.pluginHost.seal();
-  return context;
+  return withHostRuntime(context, options);
 }
 
 /**
@@ -108,5 +142,5 @@ export async function createWorkspacePluginOpenSlackCliContext(
     await context.pluginHost.loadWorkspacePlugins({ workspaceRoot: context.workspaceRoot });
   }
   context.pluginHost.seal();
-  return context;
+  return withHostRuntime(context, options);
 }

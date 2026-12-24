@@ -19,6 +19,7 @@
     { "path": "../../packages/scenario-runtime" },
     { "path": "../../packages/plugin-api" },
     { "path": "../../packages/plugin-host" },
+    { "path": "../../packages/host-runtime" },
     { "path": "../../packages/plugin-testkit" },
     { "path": "../../packages/sdk" },
     { "path": "../../packages/collaboration" },
