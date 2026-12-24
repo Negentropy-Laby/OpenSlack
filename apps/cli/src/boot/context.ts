@@ -13,7 +13,18 @@ import {
   type LLMPlannerProviderRegistryPort,
 } from '@openslack/operator';
 import type { HostPlanStep, HostPolicyPort } from '@openslack/plugin-api';
-import { HostRuntime, HostRuntimeError, type HostRuntimeMode } from '@openslack/host-runtime';
+import {
+  FileHostModuleStateStore,
+  HostModuleCatalog,
+  HostModuleControlClient,
+  HostModuleController,
+  HostRuntime,
+  HostRuntimeError,
+  RemoteHostModuleController,
+  type HostRuntimeMode,
+  type HostModuleTransitionRequest,
+} from '@openslack/host-runtime';
+import type { WorkflowHostModulePort } from '@openslack/workflows';
 import {
   lockPathForWorkspace,
   PluginHost,
@@ -42,6 +53,10 @@ export interface OpenSlackCliContext {
   readonly operator: OperatorApplicationContext;
   readonly hostRuntime?: HostRuntime;
   readonly disposeHostRuntime?: () => Promise<void>;
+  readonly hostModuleController?: HostModuleController;
+  readonly hostModuleControlClient?: HostModuleControlClient;
+  readonly hostModuleRemoteController?: RemoteHostModuleController;
+  readonly hostModules?: WorkflowHostModulePort;
 }
 
 export interface OpenSlackCliContextOptions {
@@ -124,10 +139,52 @@ function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): O
       pluginHost: context.pluginHost,
     },
   });
+  const localCatalog = new HostModuleCatalog();
+  const controlUrl = process.env.OPENSLACK_HOST_MODULE_CONTROL_URL?.trim();
+  if (controlUrl) {
+    const client = new HostModuleControlClient({
+      baseUrl: controlUrl,
+      token: process.env.OPENSLACK_HOST_MODULE_CONTROL_TOKEN ?? '',
+      buildSha: process.env.OPENSLACK_HOST_MODULE_CONTROL_BUILD_SHA ?? '',
+      workspaceId: process.env.OPENSLACK_HOST_MODULE_CONTROL_WORKSPACE_ID ?? '',
+      callerId: process.env.OPENSLACK_HOST_MODULE_CONTROL_CALLER_ID ?? 'typescript:openslack-cli',
+    });
+    const remoteController = new RemoteHostModuleController({
+      runtime: hostRuntime,
+      catalog: localCatalog,
+      client,
+      hostId: process.env.OPENSLACK_HOST_ID ?? 'local',
+    });
+    const hostModules: WorkflowHostModulePort = {
+      inspectModule: (input) => remoteController.inspectModule(input.moduleId, input.version),
+      requestTransition: (request) =>
+        remoteController.requestTransition(request as unknown as HostModuleTransitionRequest),
+    };
+    return Object.freeze({
+      ...context,
+      hostRuntime,
+      disposeHostRuntime: () => hostRuntime.dispose(),
+      hostModuleControlClient: client,
+      hostModuleRemoteController: remoteController,
+      hostModules,
+    });
+  }
+  const hostModuleController = new HostModuleController({
+    runtime: hostRuntime,
+    catalog: localCatalog,
+    store: new FileHostModuleStateStore({ rootDir: context.workspaceRoot }),
+  });
+  const hostModules: WorkflowHostModulePort = {
+    inspectModule: (input) => hostModuleController.inspectModule(input.moduleId, input.version),
+    requestTransition: (request) =>
+      hostModuleController.requestTransition(request as unknown as HostModuleTransitionRequest),
+  };
   return Object.freeze({
     ...context,
     hostRuntime,
     disposeHostRuntime: () => hostRuntime.dispose(),
+    hostModuleController,
+    hostModules,
   });
 }
 

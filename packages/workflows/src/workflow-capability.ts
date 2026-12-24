@@ -13,7 +13,9 @@ export type WorkflowCapabilityBinding =
   | 'repo.search'
   | 'repo.diff'
   | 'openslack.prms.classify'
-  | 'openslack.task.preview';
+  | 'openslack.task.preview'
+  | 'openslack.host_module.inspect'
+  | 'openslack.host_module.transition';
 
 export interface WorkflowCapabilityDefinition {
   id: string;
@@ -167,6 +169,75 @@ const WORKFLOW_CAPABILITY_DEFINITIONS: readonly WorkflowCapabilityDefinition[] =
     maxOutputBytes: 128 * 1024,
     binding: 'openslack.task.preview',
   },
+  {
+    id: 'openslack.host_module.inspect',
+    description: 'Inspect the trusted host module catalog, active state, and desired state.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['moduleId'],
+      properties: {
+        moduleId: { type: 'string', minLength: 1, maxLength: 96 },
+        version: { type: 'string', minLength: 1, maxLength: 80 },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['moduleId'],
+      properties: { moduleId: { type: 'string' } },
+    },
+    permissions: { openslack: ['host_module:inspect'] },
+    effects: [],
+    risk: 'low',
+    readOnly: true,
+    supportsDryRun: true,
+    idempotency: 'not_applicable',
+    timeoutMs: 5_000,
+    maxOutputBytes: 64 * 1024,
+    binding: 'openslack.host_module.inspect',
+  },
+  {
+    id: 'openslack.host_module.transition',
+    description:
+      'Request one governed trusted host-module transition (activate, replace, or deactivate) by catalog identity.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['transitionId', 'moduleId', 'version', 'action'],
+      properties: {
+        transitionId: { type: 'string', minLength: 1, maxLength: 160 },
+        moduleId: { type: 'string', minLength: 1, maxLength: 96 },
+        version: { type: 'string', minLength: 1, maxLength: 80 },
+        action: { type: 'string', enum: ['activate', 'replace', 'deactivate'] },
+        reason: { type: 'string', maxLength: 500 },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['schema', 'transitionId', 'moduleId', 'version', 'action', 'outcome'],
+      properties: {
+        schema: { const: 'openslack.host_module_transition_receipt.v1' },
+        transitionId: { type: 'string' },
+        moduleId: { type: 'string' },
+        version: { type: 'string' },
+        action: { enum: ['activate', 'replace', 'deactivate'] },
+        outcome: {
+          enum: ['pending', 'approved', 'rejected', 'applied', 'failed', 'reconciliation_required'],
+        },
+      },
+    },
+    permissions: { openslack: ['host_module:transition'] },
+    effects: ['host_module.transition'],
+    risk: 'medium',
+    readOnly: false,
+    supportsDryRun: false,
+    idempotency: 'required',
+    timeoutMs: 30_000,
+    maxOutputBytes: 64 * 1024,
+    binding: 'openslack.host_module.transition',
+  },
 ] as WorkflowCapabilityDefinition[]);
 
 const BY_ID = new Map(
@@ -198,6 +269,13 @@ export interface WorkflowCapabilityHost {
   readonly signal?: AbortSignal;
   readonly prmsClassify: (paths: string[]) => Promise<unknown>;
   readonly taskPreview: (issueData: unknown) => Promise<unknown>;
+  readonly hostModuleInspect?: (input: Record<string, unknown>) => Promise<unknown>;
+  readonly hostModuleTransition?: (request: Record<string, unknown>) => Promise<unknown>;
+}
+
+export interface WorkflowHostModulePort {
+  inspectModule(input: { readonly moduleId: string; readonly version?: string }): Promise<unknown>;
+  requestTransition(request: Record<string, unknown>): Promise<unknown>;
 }
 
 function noopRecorder(): RunRecorder {
@@ -303,8 +381,15 @@ export async function invokeWorkflowCapability(
   if (host.mode === 'dry-run' && !definition.supportsDryRun) {
     throw new Error(`WORKFLOW_CAPABILITY_DRY_RUN_DENIED: ${definition.id}`);
   }
-  if (!definition.readOnly || definition.effects.length > 0) {
+  const isHostModuleTransition =
+    definition.id === 'openslack.host_module.transition' &&
+    definition.readOnly === false &&
+    definition.effects.length > 0;
+  if ((!definition.readOnly || definition.effects.length > 0) && !isHostModuleTransition) {
     throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${definition.id}`);
+  }
+  if (isHostModuleTransition && host.mode !== 'execute') {
+    throw new Error(`WORKFLOW_CAPABILITY_MODE_DENIED: ${definition.id}`);
   }
   const inputError = firstJsonSchemaIssue(definition.inputSchema, invocation.input, 'input');
   if (inputError) {
@@ -350,6 +435,38 @@ export async function invokeWorkflowCapability(
       const input = invocation.input as { issueData: unknown };
       result = await withTimeout(
         host.taskPreview(input.issueData),
+        timeoutMs,
+        host.signal,
+        definition.id,
+      );
+      break;
+    }
+    case 'openslack.host_module.inspect': {
+      if (!host.hostModuleInspect) {
+        throw new Error(`WORKFLOW_CAPABILITY_HOST_MODULE_UNAVAILABLE: ${definition.id}`);
+      }
+      result = await withTimeout(
+        host.hostModuleInspect(invocation.input as Record<string, unknown>),
+        timeoutMs,
+        host.signal,
+        definition.id,
+      );
+      break;
+    }
+    case 'openslack.host_module.transition': {
+      if (!host.hostModuleTransition) {
+        throw new Error(`WORKFLOW_CAPABILITY_HOST_MODULE_UNAVAILABLE: ${definition.id}`);
+      }
+      const input = invocation.input as Record<string, unknown>;
+      result = await withTimeout(
+        host.hostModuleTransition({
+          transitionId: input.transitionId,
+          moduleId: input.moduleId,
+          version: input.version,
+          action: input.action,
+          ...(typeof input.reason === 'string' ? { reason: input.reason } : {}),
+          workflowRunId: host.runId,
+        }),
         timeoutMs,
         host.signal,
         definition.id,

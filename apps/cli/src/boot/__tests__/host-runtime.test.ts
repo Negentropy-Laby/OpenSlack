@@ -20,6 +20,7 @@ describe('OpenSlack CLI trusted host runtime', () => {
       hostRuntime: 'off',
     });
     expect(context.hostRuntime).toBeUndefined();
+    expect(context.hostModuleController).toBeUndefined();
     expect(context.pluginHost.snapshot()).toMatchObject({ bound: true, sealed: true });
   });
 
@@ -31,6 +32,8 @@ describe('OpenSlack CLI trusted host runtime', () => {
     });
     const runtime = context.hostRuntime;
     expect(runtime).toBeDefined();
+    expect(context.hostModuleController).toBeDefined();
+    expect(context.hostModules?.inspectModule).toBeTypeOf('function');
     expect(runtime!.snapshot().services).toEqual([
       'actionRegistry',
       'conversationStore',

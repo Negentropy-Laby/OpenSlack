@@ -874,6 +874,28 @@ export class HostRuntime {
     }
   }
 
+  inspect(id: string): RuntimeModuleSnapshot | undefined {
+    const record = this.#records.get(id);
+    return record ? this.#toSnapshot(record) : undefined;
+  }
+
+  async deactivate(id: string): Promise<RuntimeModuleSnapshot> {
+    return this.#enqueue(async () => {
+      this.#assertNotDisposed();
+      const record = this.#records.get(id);
+      if (!record) throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
+      await this.#disposeFiber(record.fiber);
+      this.#records.delete(id);
+      return Object.freeze({
+        id: record.input.id,
+        version: record.input.version,
+        generation: record.generation,
+        state: 'disposed' as const,
+        replaceable: record.input.replaceable === true,
+      });
+    });
+  }
+
   snapshot(): HostRuntimeSnapshot {
     const services = new Set<string>();
     for (const key of Reflect.ownKeys(this.#context.reflect.store)) {

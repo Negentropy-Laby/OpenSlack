@@ -1,0 +1,313 @@
+import {
+  HostModuleCatalog,
+  type HostModuleDescriptor,
+  type HostModuleRegistration,
+} from './module-catalog.js';
+import { HostRuntime, type RuntimeModuleSnapshot } from './runtime.js';
+import type { HostModuleStateStore } from './state-store.js';
+import {
+  HostModuleError,
+  HOST_MODULE_DESIRED_STATE_SCHEMA,
+  createReceipt,
+  normalizeTransitionRequest,
+  safeHostModuleCode,
+  sameTransition,
+  type HostModuleApprovalPort,
+  type HostModuleAuditEvent,
+  type HostModuleAuditPort,
+  type HostModuleDesiredRecord,
+  type HostModuleDesiredState,
+  type HostModuleTransitionReceipt,
+  type HostModuleTransitionRequest,
+} from './transition-contract.js';
+
+const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,95}$/;
+
+export interface HostModuleInspection {
+  readonly moduleId: string;
+  readonly descriptor?: HostModuleDescriptor;
+  readonly active?: RuntimeModuleSnapshot;
+  readonly desired?: HostModuleDesiredRecord;
+}
+
+export interface HostModuleReconcileIssue {
+  readonly moduleId: string;
+  readonly errorCode: string;
+}
+
+export interface HostModuleReconcileResult {
+  readonly applied: readonly string[];
+  readonly unchanged: readonly string[];
+  readonly reconciliationRequired: readonly HostModuleReconcileIssue[];
+}
+
+export interface HostModuleControllerOptions {
+  readonly runtime: HostRuntime;
+  readonly catalog: HostModuleCatalog;
+  readonly store: HostModuleStateStore;
+  readonly approvalPort?: HostModuleApprovalPort;
+  readonly audit?: HostModuleAuditPort;
+  readonly clock?: () => Date;
+}
+
+function runtimeErrorCode(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && SAFE_ERROR_CODE.test(code)) return code;
+  }
+  return fallback;
+}
+
+export class HostModuleController {
+  readonly #runtime: HostRuntime;
+  readonly #catalog: HostModuleCatalog;
+  readonly #store: HostModuleStateStore;
+  readonly #approvalPort: HostModuleApprovalPort | undefined;
+  readonly #audit: HostModuleAuditPort | undefined;
+  readonly #clock: () => Date;
+  #queue: Promise<void> = Promise.resolve();
+
+  constructor(options: HostModuleControllerOptions) {
+    this.#runtime = options.runtime;
+    this.#catalog = options.catalog;
+    this.#store = options.store;
+    this.#approvalPort = options.approvalPort;
+    this.#audit = options.audit;
+    this.#clock = options.clock ?? (() => new Date());
+  }
+
+  #enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(operation, operation);
+    this.#queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  #now(): string {
+    return this.#clock().toISOString();
+  }
+
+  async #recordAudit(receipt: HostModuleTransitionReceipt): Promise<void> {
+    if (!this.#audit) return;
+    const event: HostModuleAuditEvent = {
+      type: 'host_module.transition',
+      transitionId: receipt.transitionId,
+      moduleId: receipt.moduleId,
+      version: receipt.version,
+      action: receipt.action,
+      outcome: receipt.outcome,
+      ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}),
+      ...(receipt.generation !== undefined ? { generation: receipt.generation } : {}),
+      ...(receipt.workflowRunId ? { workflowRunId: receipt.workflowRunId } : {}),
+      ...(receipt.workflowStepId ? { workflowStepId: receipt.workflowStepId } : {}),
+      observedAt: this.#now(),
+    };
+    await this.#audit.record(event);
+  }
+
+  async #finish(receipt: HostModuleTransitionReceipt): Promise<HostModuleTransitionReceipt> {
+    await this.#store.writeReceipt(receipt);
+    await this.#recordAudit(receipt);
+    return receipt;
+  }
+
+  async listModules(): Promise<readonly HostModuleDescriptor[]> {
+    return this.#catalog.list();
+  }
+
+  async inspectModule(moduleId: string, version?: string): Promise<HostModuleInspection> {
+    const descriptor =
+      version !== undefined
+        ? this.#catalog.getDescriptor(moduleId, version)
+        : this.#catalog.list().find((candidate) => candidate.id === moduleId);
+    const active = this.#runtime.inspect(moduleId);
+    const desired = (await this.#store.readDesiredState())?.records[moduleId];
+    return Object.freeze({
+      moduleId,
+      ...(descriptor ? { descriptor } : {}),
+      ...(active ? { active } : {}),
+      ...(desired ? { desired } : {}),
+    });
+  }
+
+  async requestTransition(
+    input: HostModuleTransitionRequest,
+  ): Promise<HostModuleTransitionReceipt> {
+    const request = normalizeTransitionRequest(input);
+    return this.#enqueue(async () => {
+      const existing = await this.#store.readReceipt(request.transitionId);
+      if (existing) {
+        if (!sameTransition(request, existing)) {
+          throw new HostModuleError('HOST_MODULE_TRANSITION_CONFLICT');
+        }
+        if (existing.outcome !== 'pending') return existing;
+      }
+
+      const registration = this.#catalog.resolve(request.moduleId, request.version);
+      if (!registration) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_FOUND' }),
+        );
+      }
+      const descriptor = registration.descriptor;
+      const active = this.#runtime.inspect(request.moduleId);
+      if (request.action === 'activate' && active) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_ALREADY_ACTIVE' }),
+        );
+      }
+      if (request.action !== 'activate' && !active) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_ACTIVE' }),
+        );
+      }
+      if (request.action === 'replace' && !descriptor.replaceable) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_REPLACEABLE' }),
+        );
+      }
+      if (!this.#approvalPort) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_APPROVAL_UNAVAILABLE' }),
+        );
+      }
+      let approval;
+      try {
+        approval = await this.#approvalPort.authorize(request, { descriptor });
+      } catch {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_APPROVAL_FAILED' }),
+        );
+      }
+      if (!approval || approval.approved !== true) {
+        return this.#finish(
+          createReceipt(request, 'rejected', {
+            errorCode: safeHostModuleCode(approval?.reasonCode, 'HOST_MODULE_APPROVAL_DENIED'),
+          }),
+        );
+      }
+
+      try {
+        let appliedSnapshot: RuntimeModuleSnapshot;
+        if (request.action === 'activate') {
+          appliedSnapshot = await this.#runtime.activate(registration.module);
+        } else if (request.action === 'replace') {
+          const replaced = await this.#runtime.replace(request.moduleId, registration.module);
+          if (replaced.outcome !== 'replaced') {
+            return this.#finish(
+              createReceipt(request, 'failed', {
+                generation: replaced.module.generation,
+                observedState: replaced.module.state,
+                errorCode: replaced.errorCode ?? 'HOST_MODULE_REPLACE_FAILED',
+              }),
+            );
+          }
+          appliedSnapshot = replaced.module;
+        } else {
+          appliedSnapshot = await this.#runtime.deactivate(request.moduleId);
+        }
+        const previous = await this.#store.readDesiredState();
+        const records = { ...(previous?.records ?? {}) };
+        records[request.moduleId] = Object.freeze({
+          version: request.version,
+          state: request.action === 'deactivate' ? 'inactive' : 'active',
+          transitionId: request.transitionId,
+          updatedAt: this.#now(),
+        });
+        await this.#store.writeDesiredState({
+          schema: HOST_MODULE_DESIRED_STATE_SCHEMA,
+          records,
+        });
+        return this.#finish(
+          createReceipt(request, 'applied', {
+            generation: appliedSnapshot.generation,
+            observedState: appliedSnapshot.state,
+            appliedAt: this.#now(),
+          }),
+        );
+      } catch (error) {
+        return this.#finish(
+          createReceipt(request, 'failed', {
+            errorCode: runtimeErrorCode(error, 'HOST_MODULE_RUNTIME_FAILED'),
+          }),
+        );
+      }
+    });
+  }
+
+  async consumePendingIntents(): Promise<readonly HostModuleTransitionReceipt[]> {
+    const receipts: HostModuleTransitionReceipt[] = [];
+    for (const intent of await this.#store.listIntents()) {
+      const receipt = await this.requestTransition(intent);
+      await this.#store.deleteIntent(intent.transitionId);
+      receipts.push(receipt);
+    }
+    return Object.freeze(receipts);
+  }
+
+  async reconcile(): Promise<HostModuleReconcileResult> {
+    return this.#enqueue(async () => {
+      const state = await this.#store.readDesiredState();
+      const applied: string[] = [];
+      const unchanged: string[] = [];
+      const reconciliationRequired: HostModuleReconcileIssue[] = [];
+      if (!state) return Object.freeze({ applied: [], unchanged: [], reconciliationRequired: [] });
+      for (const [moduleId, desired] of Object.entries(state.records).sort(([left], [right]) =>
+        left.localeCompare(right),
+      )) {
+        const registration = this.#catalog.resolve(moduleId, desired.version);
+        if (!registration) {
+          reconciliationRequired.push({ moduleId, errorCode: 'HOST_MODULE_NOT_FOUND' });
+          continue;
+        }
+        const active = this.#runtime.inspect(moduleId);
+        try {
+          if (desired.state === 'inactive') {
+            if (!active) {
+              unchanged.push(moduleId);
+              continue;
+            }
+            await this.#runtime.deactivate(moduleId);
+            applied.push(moduleId);
+            continue;
+          }
+          if (!active) {
+            const snapshot = await this.#runtime.activate(registration.module);
+            if (snapshot.state === 'active') applied.push(moduleId);
+            else reconciliationRequired.push({ moduleId, errorCode: 'HOST_MODULE_NOT_ACTIVE' });
+            continue;
+          }
+          if (active.version === desired.version && active.state === 'active') {
+            unchanged.push(moduleId);
+            continue;
+          }
+          if (!active.replaceable || !registration.descriptor.replaceable) {
+            reconciliationRequired.push({ moduleId, errorCode: 'HOST_MODULE_NOT_REPLACEABLE' });
+            continue;
+          }
+          const replaced = await this.#runtime.replace(moduleId, registration.module);
+          if (replaced.outcome === 'replaced') applied.push(moduleId);
+          else reconciliationRequired.push({ moduleId, errorCode: 'HOST_MODULE_RECONCILE_FAILED' });
+        } catch (error) {
+          reconciliationRequired.push({
+            moduleId,
+            errorCode: runtimeErrorCode(error, 'HOST_MODULE_RECONCILE_FAILED'),
+          });
+        }
+      }
+      return Object.freeze({
+        applied: Object.freeze(applied),
+        unchanged: Object.freeze(unchanged),
+        reconciliationRequired: Object.freeze(reconciliationRequired),
+      });
+    });
+  }
+
+  async dispose(): Promise<void> {
+    await this.#runtime.dispose();
+  }
+}
+
+export type { HostModuleRegistration };

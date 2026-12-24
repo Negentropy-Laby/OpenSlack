@@ -111,6 +111,11 @@
       "status": "active"
     },
     {
+      "id": "architecture-adr-workflow-driven-host-modules",
+      "path": "docs/architecture/adr/adr-0007-workflow-driven-host-modules.md",
+      "status": "active"
+    },
+    {
       "id": "architecture-host-runtime",
       "path": "docs/architecture/components/host-runtime.md",
       "status": "active"

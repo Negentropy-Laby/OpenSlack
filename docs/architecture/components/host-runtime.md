@@ -11,6 +11,7 @@ owner: architecture
 updated: 2026-12-24
 sources:
   - docs/architecture/adr/adr-0006-trusted-host-runtime.md
+  - docs/architecture/adr/adr-0007-workflow-driven-host-modules.md
   - packages/host-runtime/README.md
   - packages/host-runtime/src/runtime.ts
 ---
@@ -114,3 +115,22 @@ objects.
 Automatic source-file HMR, installing plugin bundles, third-party module
 execution, and external MCP runtime administration require separate ADR,
 threat-model, isolation, and governance work.
+
+## Workflow-driven Host Modules
+
+The higher-level host-module layer adds an explicit trusted module catalog and
+approval-gated transitions. The durable transition ledger, desired state,
+claims, fencing tokens, and receipts live in the Go
+`host-module-control-server` entry point in `services/workflow-control`. The TS
+`RemoteHostModuleController` executes claimed transitions against the local
+Cordis runtime and reports observed results back to Go. It never re-executes an
+already applied transition, and a claimed transition is applied only by the
+caller that successfully claims its lease. Reclaiming an expired lease
+increments the Go fencing token; stale results are rejected.
+
+The `openslack.host_module.inspect` workflow capability is read-only. The
+`openslack.host_module.transition` capability is effectful, requires a trusted
+workflow, execute mode, authenticated workflow-effect authorization, and a
+host-injected approval port. A worker without a host transport fails closed.
+The local file store and `DurableHostModuleTransitionPort` remain explicit
+local-dev/offline adapters, not multi-host production authority.

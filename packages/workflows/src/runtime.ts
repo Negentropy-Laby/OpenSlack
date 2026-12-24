@@ -49,6 +49,7 @@ import {
   createRepositoryCapabilityExecutor,
   getWorkflowCapabilityDefinition,
   invokeWorkflowCapability,
+  type WorkflowHostModulePort,
 } from './workflow-capability.js';
 import { executeWorkflowSpec, previewWorkflowSpec } from './workflow-spec-executor.js';
 
@@ -114,6 +115,8 @@ export interface RuntimeOptions {
   deadlineAtMs?: number;
   /** Durable runner observation only; never an approval or execution authority. */
   effectBoundary?: WorkflowEffectBoundary;
+  /** Host-owned trusted host-module port; never available to untrusted or sealed worker contexts by default. */
+  hostModules?: WorkflowHostModulePort;
 }
 
 export interface RuntimeWithPersistence extends WorkflowRuntime {
@@ -767,28 +770,57 @@ function createRuntimeInternal(
         }
       }
       repositoryCapabilityExecutor ??= createRepositoryCapabilityExecutor(rootDir, runId);
-      return invokeWorkflowCapability(
-        {
+      const invoke = () =>
+        invokeWorkflowCapability(
+          {
+            capabilityId,
+            input,
+            ...(toolOptions?.timeoutMs !== undefined ? { timeoutMs: toolOptions.timeoutMs } : {}),
+            repositoryExecutor: repositoryCapabilityExecutor,
+          },
+          {
+            rootDir,
+            runId,
+            mode,
+            ...(options.signal ? { signal: options.signal } : {}),
+            prmsClassify: async (paths) => {
+              if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
+              return runtimeRef.openslack.prms.classify(paths);
+            },
+            taskPreview: async (issueData) => {
+              if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
+              return runtimeRef.openslack.task.createPreview(issueData);
+            },
+            ...(options.hostModules
+              ? {
+                  hostModuleInspect: (request: Record<string, unknown>) =>
+                    options.hostModules!.inspectModule({
+                      moduleId: String(request.moduleId),
+                      ...(typeof request.version === 'string' ? { version: request.version } : {}),
+                    }),
+                  hostModuleTransition: (request: Record<string, unknown>) =>
+                    options.hostModules!.requestTransition(request),
+                }
+              : {}),
+          },
+        );
+      if (!capability.readOnly || capability.effects.length > 0) {
+        if (
+          capability.id !== 'openslack.host_module.transition' ||
+          !options.hostModules ||
+          mode !== 'execute'
+        ) {
+          throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${capabilityId}`);
+        }
+        const detail = JSON.stringify({
           capabilityId,
-          input,
-          ...(toolOptions?.timeoutMs !== undefined ? { timeoutMs: toolOptions.timeoutMs } : {}),
-          repositoryExecutor: repositoryCapabilityExecutor,
-        },
-        {
-          rootDir,
-          runId,
-          mode,
-          ...(options.signal ? { signal: options.signal } : {}),
-          prmsClassify: async (paths) => {
-            if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
-            return runtimeRef.openslack.prms.classify(paths);
-          },
-          taskPreview: async (issueData) => {
-            if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
-            return runtimeRef.openslack.task.createPreview(issueData);
-          },
-        },
-      );
+          moduleId: (input as Record<string, unknown>).moduleId,
+          version: (input as Record<string, unknown>).version,
+          action: (input as Record<string, unknown>).action,
+        });
+        return executeConfirmedEffect('workflow.host_module.transition', detail, invoke);
+      }
+      return invoke();
     },
 
     phase(name: string): void {
