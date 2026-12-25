@@ -346,6 +346,11 @@
       "status": "active"
     },
     {
+      "id": "contract-workflow-spec",
+      "path": "docs/architecture/contracts/workflow-spec.md",
+      "status": "active"
+    },
+    {
       "id": "architecture-contracts-index",
       "path": "docs/architecture/contracts/README.md",
       "status": "index"
