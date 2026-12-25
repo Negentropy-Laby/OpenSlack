@@ -35,6 +35,24 @@ func TestBudgetAuthorityDefaultsToHealthOnly(t *testing.T) {
 	}
 }
 
+func TestBudgetAuthorityAllowsExplicitInternalBindOnly(t *testing.T) {
+	environment := append(budgetQualificationEnvironment(),
+		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_HTTP_BIND=:8085",
+		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_NETWORK_MODE=internal",
+	)
+	configuration, err := LoadBudgetAuthorityEnvironment(environment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configuration.HTTPBind != ":8085" || configuration.NetworkMode != NetworkInternal {
+		t.Fatalf("unexpected internal budget config: %#v", configuration)
+	}
+	rejected := append(budgetQualificationEnvironment(), "WORKFLOW_CONTROL_BUDGET_AUTHORITY_HTTP_BIND=:8085")
+	if _, err := LoadBudgetAuthorityEnvironment(rejected); err == nil {
+		t.Fatal("wildcard budget bind without explicit internal mode was accepted")
+	}
+}
+
 func TestBudgetAuthorityRequiresClosedQualificationBindings(t *testing.T) {
 	environment := budgetQualificationEnvironment()
 	configuration, err := LoadBudgetAuthorityEnvironment(environment)

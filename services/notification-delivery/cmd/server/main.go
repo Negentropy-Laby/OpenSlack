@@ -68,11 +68,24 @@ func main() {
 	}
 	logger.Info("db_pool_ready")
 
-	if err := runMigrations(cfg.MigrationSource, cfg.DatabaseURL); err != nil {
-		logger.Error("migration_failed", "error", err)
+	migrationOnly := os.Getenv("NOTIFICATION_MIGRATE_ONLY") == "true"
+	skipMigrations := os.Getenv("NOTIFICATION_SKIP_MIGRATIONS") == "true"
+	if migrationOnly && skipMigrations {
+		logger.Error("migration_config_failed", "error", "migrate-only mode cannot skip migrations")
 		os.Exit(1)
 	}
-	logger.Info("migrations_applied")
+	if !skipMigrations {
+		if err := runMigrations(cfg.MigrationSource, cfg.DatabaseURL); err != nil {
+			logger.Error("migration_failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("migrations_applied")
+	} else {
+		logger.Info("migrations_skipped", "owner", "kubernetes_migration_hook")
+	}
+	if migrationOnly {
+		return
+	}
 
 	// B3 business-layer dependencies.
 	caRepo := calleraccesspostgres.New(pool)

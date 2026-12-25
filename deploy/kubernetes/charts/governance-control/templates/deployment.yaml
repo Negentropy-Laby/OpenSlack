@@ -1,0 +1,113 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "governance-control.fullname" . }}
+  labels:
+    {{- include "governance-control.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "governance-control.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "governance-control.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: {{ include "governance-control.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 35
+      containers:
+        - name: governance-control
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: http, containerPort: {{ .Values.service.port }}, protocol: TCP }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+            - name: GOVERNANCE_HTTP_BIND
+              value: ":{{ .Values.service.port }}"
+            - name: GOVERNANCE_NETWORK_MODE
+              value: {{ .Values.runtime.networkMode | quote }}
+            - name: GOVERNANCE_SERVICE_BUILD_SHA
+              value: {{ .Values.runtime.serviceBuildSha | quote }}
+            {{- if .Values.authority.mode }}
+            - name: GOVERNANCE_AUTHORITY_MODE
+              value: {{ .Values.authority.mode | quote }}
+            - name: GOVERNANCE_AUTHORITY_WORKSPACE_ID
+              value: {{ .Values.authority.workspaceId | quote }}
+            - name: GOVERNANCE_AUTHORITY_CALLER_ID
+              value: {{ .Values.authority.callerId | quote }}
+            - name: GOVERNANCE_AUTHORITY_ROUTING_EPOCH
+              value: {{ .Values.authority.routingEpoch | quote }}
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: {{ .Values.tmp.sizeLimit }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "governance-control.fullname" . }}
+  labels:
+    {{- include "governance-control.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "governance-control.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http, protocol: TCP }

@@ -1,0 +1,65 @@
+{{- if .Values.migration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "notification-delivery.fullname" . }}-migrate
+  labels:
+    {{- include "notification-delivery.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.migration.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "notification-delivery.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: default
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/server"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+            - { name: MIGRATION_SOURCE, value: /migrations }
+            - { name: NOTIFICATION_MIGRATE_ONLY, value: "true" }
+            - { name: NOTIFICATION_SERVICE_DEPLOYMENT_DIGEST, value: "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+            - name: API_KEY_PEPPER_ACTIVE
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.activePepperKey }} }
+            - { name: ENV_CREDENTIAL_ALLOWLIST, value: VENDOR_A_TOKEN }
+            - { name: CREDENTIAL_REF_SCHEME_ALLOWLIST, value: env }
+            - { name: CREDENTIAL_PROFILE_VALIDATOR, value: bearer-env-v1 }
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: {{ .Values.tmp.sizeLimit }} }
+{{- end }}

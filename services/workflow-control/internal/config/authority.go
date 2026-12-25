@@ -35,6 +35,7 @@ type AuthorityConfig struct {
 	DrainEpochs       []int64
 	DatabaseURL       string
 	HTTPBind          string
+	NetworkMode       string
 	ServiceBuildSHA   string
 	BearerTokenSHA256 string
 	WorkspaceID       string
@@ -66,13 +67,20 @@ func LoadAuthorityEnvironment(environment []string) (AuthorityConfig, error) {
 	if bind == "" {
 		bind = defaultAuthorityHTTPBind
 	}
-	bind, err = netbind.Validate(bind, NetworkLoopback)
+	modeName := strings.TrimSpace(values["WORKFLOW_CONTROL_AUTHORITY_NETWORK_MODE"])
+	if modeName == "" {
+		modeName = NetworkLoopback
+	}
+	if modeName != NetworkLoopback && modeName != NetworkInternal {
+		return AuthorityConfig{}, fmt.Errorf("WORKFLOW_CONTROL_AUTHORITY_NETWORK_MODE must be loopback or internal")
+	}
+	bind, err = netbind.Validate(bind, modeName)
 	if err != nil {
 		return AuthorityConfig{}, fmt.Errorf("authority HTTP bind: %w", err)
 	}
 	config := AuthorityConfig{
 		Mode:     mode,
-		HTTPBind: bind, ServiceBuildSHA: zeroBuildSHA, ShutdownDeadline: 30 * time.Second,
+		HTTPBind: bind, NetworkMode: modeName, ServiceBuildSHA: zeroBuildSHA, ShutdownDeadline: 30 * time.Second,
 	}
 	if !config.Mode.Enabled() {
 		if strings.TrimSpace(values["WORKFLOW_CONTROL_AUTHORITY_ACCEPT_NEW_RECORDS"]) != "" ||
@@ -150,6 +158,7 @@ func parseAuthorityEnvironment(environment []string) (map[string]string, error) 
 		"DATABASE_URL":                                   {},
 		"WORKFLOW_CONTROL_AUTHORITY_MODE":                {},
 		"WORKFLOW_CONTROL_AUTHORITY_HTTP_BIND":           {},
+		"WORKFLOW_CONTROL_AUTHORITY_NETWORK_MODE":        {},
 		"WORKFLOW_CONTROL_AUTHORITY_SERVICE_BUILD_SHA":   {},
 		"WORKFLOW_CONTROL_AUTHORITY_BEARER_TOKEN_SHA256": {},
 		"WORKFLOW_CONTROL_AUTHORITY_WORKSPACE_ID":        {},
