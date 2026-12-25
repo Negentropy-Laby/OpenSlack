@@ -1,7 +1,7 @@
 {
   "$schema": "../docs/reference/schemas/documentation/control-plane.schema.json",
   "schema": "openslack.control_plane.v1",
-  "updated": "2026-12-01",
+  "updated": "2026-12-26",
   "authorities": [
     {
       "fact": "contract.task-claim-v2-c0.schema",
@@ -1240,7 +1240,7 @@
   },
   "assignments": {
     "schema": "openslack.work_assignments.v1",
-    "updated": "2026-12-01",
+    "updated": "2026-12-26",
     "assignments": [
       {
         "id": "issue-411",
@@ -1354,7 +1354,7 @@
       {
         "id": "issue-428",
         "title": "Task Claim v2: close C0 single-host contract and independent review",
-        "status": "blocked",
+        "status": "reconciliation_required",
         "planned_owner": "unassigned",
         "module_or_workstream": "github-task-loop",
         "execution": {
@@ -1377,7 +1377,10 @@
           "Exact decision acceptance separate from document delivery"
         ],
         "dependencies": [],
-        "blockers": ["github_issue_closure_disposition_pending"],
+        "blockers": [
+          "github_issue_closure_disposition_pending",
+          "c0_contract_review_and_acceptance_pending"
+        ],
         "evidence": [
           "https://github.com/Negentropy-Laby/OpenSlack/issues/428",
           "github:issue-428:open:observed:2026-11-07T08:12:34.674Z",
@@ -1400,7 +1403,9 @@
           "ADR-0005:C0-accepted:sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5:13578-bytes:2026-11-30T05:21:10.918Z",
           "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598",
           "in-tree-synchronization:https://github.com/Negentropy-Laby/OpenSlack/issues/445",
-          "delivery-pull-request:https://github.com/Negentropy-Laby/OpenSlack/pull/446"
+          "delivery-pull-request:https://github.com/Negentropy-Laby/OpenSlack/pull/446",
+          "pr446-repair:workflow-contract-fail-closed:open-issue-428-with-merged-pr-436-requires-reconciliation_required;c0-contract-review-and-acceptance-remaining",
+          "c0-acceptance-scope:ADR-0005-architecture-decision-only;contract-schema-vectors-not-accepted;R6-full-mode-review-not-recorded"
         ],
         "last_verified_at": "2026-12-01T07:33:00Z"
       },
@@ -1426,12 +1431,16 @@
           "Concurrency, stale run, expiry and receipt conflicts covered"
         ],
         "dependencies": ["issue-428"],
-        "blockers": ["implementation_authorization_pending"],
+        "blockers": [
+          "c0_contract_review_and_acceptance_pending",
+          "implementation_authorization_pending"
+        ],
         "evidence": [
           "github:issue-429:open:blocked",
           "production/qa/qa-ledger-dual-qualification-2026-11-03.md",
           "c0-acceptance:2026-11-30:sha256:4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5",
-          "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598"
+          "https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598",
+          "c0-acceptance-scope:ADR-0005-architecture-decision-only;contract-schema-vectors-not-accepted;R6-full-mode-review-not-recorded"
         ],
         "last_verified_at": "2026-12-01T07:33:00Z"
       },
@@ -1457,7 +1466,7 @@
           "Sessions/restart/old-backup generation refusal/outbox qualified"
         ],
         "dependencies": ["issue-429"],
-        "blockers": ["c1_delivery_pending", "implementation_not_authorized_this_round"],
+        "blockers": ["c1_delivery_pending", "implementation_authorization_pending"],
         "evidence": [
           "github:issue-430:open:blocked",
           "production/qa/qa-ledger-dual-qualification-2026-11-03.md"

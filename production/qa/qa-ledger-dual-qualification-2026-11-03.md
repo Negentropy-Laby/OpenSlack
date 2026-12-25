@@ -7,7 +7,7 @@ audience:
   - contributors
   - reviewers
 owner: qa
-updated: 2026-11-10
+updated: 2026-12-26
 sources:
   - production/qa/qa-ledger-cleanup-post420-2026-10-11.md
   - docs/architecture/contracts/task-claim-v2-c0.md
@@ -437,12 +437,12 @@ after execution; the old head's green checks are not substituted.
 
 ### R6 exact review input
 
-| Input                                                                                                      | Bytes | SHA-256                                                            |
-| ---------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------ |
-| [task-claim-v2-c0.md](../../docs/architecture/contracts/task-claim-v2-c0.md)                               | 52759 | `7d51f33ed1fe8f0fd22297317a3d7085966b0d271562810149efabdc6aaf95e7` |
-| [task-claim-v2-c0.schema.json](../../docs/reference/schemas/task-claim/task-claim-v2-c0.schema.json)       | 31539 | `6084ec0310e8750ad84164a3a755f295c50522b0c249cadf7759d80ca9d39290` |
-| [task-claim-v2-c0-vectors.json](../../docs/reference/vectors/task-claim/task-claim-v2-c0-vectors.json)     | 80329 | `93ecb8813f6ab35c6f2da21dbe63e978446eb6d2cbdec0c36e15b477659a0862` |
-| [adr-0005-task-claim-v2-single-host.md](../../docs/architecture/adr/adr-0005-task-claim-v2-single-host.md) | 13578 | `4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5` |
+| Input                                                                                                                                                                                           | Bytes | SHA-256                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------ |
+| [task-claim-v2-c0.md](../../docs/architecture/contracts/task-claim-v2-c0.md)                                                                                                                    | 52759 | `7d51f33ed1fe8f0fd22297317a3d7085966b0d271562810149efabdc6aaf95e7` |
+| [task-claim-v2-c0.schema.json](../../docs/reference/schemas/task-claim/task-claim-v2-c0.schema.json)                                                                                            | 31539 | `6084ec0310e8750ad84164a3a755f295c50522b0c249cadf7759d80ca9d39290` |
+| [task-claim-v2-c0-vectors.json](../../docs/reference/vectors/task-claim/task-claim-v2-c0-vectors.json)                                                                                          | 80329 | `93ecb8813f6ab35c6f2da21dbe63e978446eb6d2cbdec0c36e15b477659a0862` |
+| [adr-0005-task-claim-v2-single-host.md](https://github.com/Negentropy-Laby/OpenSlack/blob/7041cb15a3a86c963279b54c08f7d8bb26c86c2b/docs/architecture/adr/adr-0005-task-claim-v2-single-host.md) | 13578 | `4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5` |
 
 ### Initial R6 local execution and evidence reconciliation
 
