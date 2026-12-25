@@ -106,6 +106,24 @@ func TestAuthorityConfigRejectsRemoteAndUnknownConfiguration(t *testing.T) {
 	}
 }
 
+func TestAuthorityConfigAllowsExplicitInternalBindOnly(t *testing.T) {
+	config, err := LoadAuthorityEnvironment([]string{
+		"WORKFLOW_CONTROL_AUTHORITY_HTTP_BIND=:8082",
+		"WORKFLOW_CONTROL_AUTHORITY_NETWORK_MODE=internal",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Mode != AuthorityModeDisabled || config.HTTPBind != ":8082" || config.NetworkMode != NetworkInternal {
+		t.Fatalf("unexpected internal authority config: %#v", config)
+	}
+	if _, err := LoadAuthorityEnvironment([]string{
+		"WORKFLOW_CONTROL_AUTHORITY_HTTP_BIND=0.0.0.0:8082",
+	}); err == nil {
+		t.Fatal("remote bind without explicit internal mode was accepted")
+	}
+}
+
 func TestAuthorityConfigRejectsEpochOutsideCanonicalSafeInteger(t *testing.T) {
 	environment := []string{
 		"WORKFLOW_CONTROL_AUTHORITY_MODE=local-qualification-v1",

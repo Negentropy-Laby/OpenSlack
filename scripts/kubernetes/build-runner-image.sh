@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+IFS=$'\n\t'
+
+readonly REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+readonly NODE_IMAGE="node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+readonly TAG="${1:-openslack-workflow-runner:qualification}"
+readonly WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openslack-runner-image.XXXXXX")"
+
+cleanup() {
+  rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT
+
+command -v docker >/dev/null 2>&1 || {
+  printf 'docker is required\n' >&2
+  exit 1
+}
+command -v bun >/dev/null 2>&1 || {
+  printf 'bun is required to build the sealed runner bundle\n' >&2
+  exit 1
+}
+
+readonly CONTEXT="$WORK_DIR/context"
+mkdir -p "$CONTEXT"
+cp "$REPO_ROOT/services/workflow-control/go.mod" "$REPO_ROOT/services/workflow-control/go.sum" "$CONTEXT/"
+for entry in cmd internal authoritycontract budgetcontract runnerbindingcontract runnerprotocol; do
+  cp -R "$REPO_ROOT/services/workflow-control/$entry" "$CONTEXT/$entry"
+done
+cp "$REPO_ROOT"/services/workflow-control/*.go "$CONTEXT/"
+
+CONTAINER_ID="$(docker create "$NODE_IMAGE")"
+docker cp "$CONTAINER_ID:/usr/local/bin/node" "$WORK_DIR/runner-node" >/dev/null
+docker rm "$CONTAINER_ID" >/dev/null
+
+(
+  cd "$REPO_ROOT"
+  bun scripts/qualification/workflow-runner-bundle.ts stage \
+    --bundle-root "$CONTEXT/runner-bundle" \
+    --node-executable "$WORK_DIR/runner-node"
+)
+MANIFEST_HASH="$(shasum -a 256 "$CONTEXT/runner-bundle/workflow-runner-bundle.v1.json" | awk '{print $1}')"
+docker build \
+  -f "$REPO_ROOT/deploy/kubernetes/images/workflow-runner/Dockerfile" \
+  --label "org.openslack.runner.bundle-manifest-sha256=$MANIFEST_HASH" \
+  -t "$TAG" "$CONTEXT"
+printf 'runner image=%s\nbundle_manifest_sha256=%s\n' "$TAG" "$MANIFEST_HASH"

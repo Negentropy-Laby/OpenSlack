@@ -11,6 +11,11 @@ export interface WorkflowRunnerTransportConfigShape {
   readonly descriptorRoot: string;
 }
 
+export type WorkflowRunnerOriginPolicy = 'loopback' | 'cluster-service-v1';
+
+const CLUSTER_SERVICE_HOST =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.svc\.cluster\.local$/u;
+
 export function isWorkflowRunnerTransportConfigShape(
   value: unknown,
 ): value is WorkflowRunnerTransportConfigShape {
@@ -32,6 +37,7 @@ export function exactWorkflowRunnerLoopbackOrigin(
   value: string,
   failure: (message: string, options?: ErrorOptions) => never,
   messages: { readonly invalid: string; readonly nonLoopback: string },
+  policy: WorkflowRunnerOriginPolicy = 'loopback',
 ): string {
   let parsed: URL;
   try {
@@ -39,9 +45,13 @@ export function exactWorkflowRunnerLoopbackOrigin(
   } catch (error) {
     return failure(messages.invalid, { cause: error });
   }
+  const allowedHost =
+    policy === 'cluster-service-v1'
+      ? CLUSTER_SERVICE_HOST.test(parsed.hostname)
+      : ['127.0.0.1', '[::1]'].includes(parsed.hostname);
   if (
     parsed.protocol !== 'http:' ||
-    !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
+    !allowedHost ||
     parsed.port === '' ||
     parsed.username !== '' ||
     parsed.password !== '' ||

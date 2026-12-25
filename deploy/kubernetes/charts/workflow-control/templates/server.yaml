@@ -1,0 +1,98 @@
+{{- if .Values.server.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "workflow-control.fullname" . }}-shadow
+  labels:
+    {{- include "workflow-control.labels" . | nindent 4 }}
+    app.kubernetes.io/component: shadow
+spec:
+  replicas: {{ .Values.server.replicaCount }}
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "workflow-control.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: shadow
+  template:
+    metadata:
+      labels:
+        {{- include "workflow-control.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: shadow
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: {{ include "workflow-control.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 35
+      containers:
+        - name: shadow
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: http, containerPort: {{ .Values.server.port }}, protocol: TCP }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+            - name: WORKFLOW_CONTROL_HTTP_BIND
+              value: ":{{ .Values.server.port }}"
+            - name: WORKFLOW_CONTROL_NETWORK_MODE
+              value: internal
+            - name: WORKFLOW_CONTROL_SERVICE_BUILD_SHA
+              value: {{ .Values.runtime.serviceBuildSha | quote }}
+          startupProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: {{ .Values.tmp.sizeLimit }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "workflow-control.fullname" . }}-shadow
+  labels:
+    {{- include "workflow-control.labels" . | nindent 4 }}
+    app.kubernetes.io/component: shadow
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "workflow-control.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: shadow
+  ports:
+    - { name: http, port: {{ .Values.server.port }}, targetPort: http, protocol: TCP }
+{{- end }}

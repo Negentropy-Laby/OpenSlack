@@ -1,0 +1,7 @@
+apiVersion: v2
+name: workflow-runner
+description: OpenSlack Workflow Runner single-workspace StatefulSet qualification
+type: application
+version: 0.1.0
+appVersion: 'qualification'
+kubeVersion: '>=1.29.0-0'

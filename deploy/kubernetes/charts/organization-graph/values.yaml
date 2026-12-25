@@ -1,0 +1,111 @@
+nameOverride: ''
+fullnameOverride: ''
+replicaCount: 1
+revisionHistoryLimit: 2
+
+image:
+  repository: registry.invalid/openslack/organization-graph
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ''
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+runtime:
+  networkMode: internal
+  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+  canaryRoutingEpoch: ''
+  readAuthorityRoutingEpoch: ''
+  readAuthorityTenantId: ''
+
+database:
+  existingSecret: organization-graph-database
+  urlKey: database-url
+  migrationUrlKey: database-url
+  port: 5432
+
+secrets:
+  existingSecret: organization-graph-secrets
+  cursorSecretKey: query-cursor-secret
+  previousCursorSecretKey: query-cursor-secret-previous
+
+service:
+  type: ClusterIP
+  port: 8080
+
+probes:
+  startup:
+    periodSeconds: 2
+    timeoutSeconds: 1
+    failureThreshold: 30
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+tmp:
+  sizeLimit: 32Mi
+
+migration:
+  enabled: true
+  activeDeadlineSeconds: 300
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+networkPolicy:
+  enabled: true
+  ingressPeers:
+    - podSelector: {}
+  egressPeers:
+    - ipBlock:
+        cidr: 10.0.0.0/8
+    - ipBlock:
+        cidr: 172.16.0.0/12
+    - ipBlock:
+        cidr: 192.168.0.0/16
+
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapeTimeout: 5s
+  additionalLabels: {}
+
+prometheusRule:
+  enabled: false
+  additionalLabels: {}
+  groups:
+    - name: organization-graph
+      rules:
+        - alert: OpenSlackOrganizationGraphTargetDown
+          expr: up{job="organization-graph"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Organization Graph target is unavailable.

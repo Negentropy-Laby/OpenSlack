@@ -1,0 +1,61 @@
+nameOverride: ''
+fullnameOverride: ''
+image:
+  repository: registry.invalid/openslack/workflow-runner
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+migration:
+  enabled: false
+serviceAccount: { create: true, name: '', annotations: {} }
+service: { type: ClusterIP, port: 8081 }
+persistence:
+  size: 10Gi
+  storageClassName: ''
+tmp: { sizeLimit: 64Mi }
+resources:
+  requests: { cpu: 250m, memory: 256Mi }
+  limits: { cpu: '2', memory: 1Gi }
+probes:
+  startup: { periodSeconds: 2, timeoutSeconds: 1, failureThreshold: 30 }
+  readiness: { periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
+  liveness: { periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3 }
+database:
+  existingSecret: workflow-control-database
+  urlKey: database-url
+  port: 5432
+secrets:
+  existingSecret: workflow-runner-secrets
+  bearerTokenHashKey: runner-bearer-token-sha256
+  runtimeDeliveryTokenKey: runtime-delivery-bearer-token
+  budgetTokenKey: budget-bearer-token
+  runAuthorityTokenKey: run-authority-bearer-token
+  runAuthorityTokenHashKey: run-authority-bearer-token-sha256
+runtime:
+  workspaceId: workspace.test
+  instanceId: runner.workspace-test
+  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+  bundleRoot: /opt/openslack/runner-bundle
+  bundleManifestSha256: '0000000000000000000000000000000000000000000000000000000000000000'
+  workspaceRoot: /workspace
+  descriptorRoot: /workspace/.openslack.local/descriptors
+  journalRoot: /workspace/.openslack.local/workflow-runner-v2-runtime-delivery
+  networkMode: internal
+  originPolicy: cluster-service-v1
+  maxProcesses: 4
+  leaseDurationMs: 60000
+  # Empty values derive exact cluster Service origins from .Release.Namespace.
+  runtimeDeliveryOrigin: ''
+  budgetOrigin: ''
+  budgetCallerId: workflow-runner-budget
+  runAuthorityOrigin: ''
+  runAuthorityCallerId: workflow-runner-v2
+  runAuthorityBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+networkPolicy:
+  enabled: true
+  ingressPeers:
+    - podSelector: {}
+  egressPeers:
+    - ipBlock: { cidr: 10.0.0.0/8 }
+    - ipBlock: { cidr: 172.16.0.0/12 }
+    - ipBlock: { cidr: 192.168.0.0/16 }

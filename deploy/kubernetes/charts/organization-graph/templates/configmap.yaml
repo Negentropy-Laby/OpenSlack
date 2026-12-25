@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "organization-graph.fullname" . }}
+  labels:
+    {{- include "organization-graph.labels" . | nindent 4 }}
+data:
+  GRAPH_HTTP_BIND: ":{{ .Values.service.port }}"
+  GRAPH_NETWORK_MODE: {{ .Values.runtime.networkMode | quote }}
+  GRAPH_SERVICE_BUILD_SHA: {{ .Values.runtime.serviceBuildSha | quote }}
+  {{- if .Values.runtime.canaryRoutingEpoch }}
+  GRAPH_CANARY_ROUTING_EPOCH: {{ .Values.runtime.canaryRoutingEpoch | quote }}
+  {{- end }}
+  {{- if .Values.runtime.readAuthorityRoutingEpoch }}
+  GRAPH_READ_AUTHORITY_ROUTING_EPOCH: {{ .Values.runtime.readAuthorityRoutingEpoch | quote }}
+  {{- end }}
+  {{- if .Values.runtime.readAuthorityTenantId }}
+  GRAPH_READ_AUTHORITY_TENANT_ID: {{ .Values.runtime.readAuthorityTenantId | quote }}
+  {{- end }}

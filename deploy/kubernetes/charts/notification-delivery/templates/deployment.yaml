@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "notification-delivery.fullname" . }}
+  labels:
+    {{- include "notification-delivery.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server-worker
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "notification-delivery.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server-worker
+  template:
+    metadata:
+      labels:
+        {{- include "notification-delivery.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: server-worker
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: {{ include "notification-delivery.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: notification-delivery
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: http, containerPort: {{ .Values.service.port }}, protocol: TCP }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+            - { name: HTTP_BIND, value: ":{{ .Values.service.port }}" }
+            - { name: METRICS_PATH, value: /metrics }
+            - { name: MIGRATION_SOURCE, value: /migrations }
+            - { name: NOTIFICATION_SKIP_MIGRATIONS, value: "true" }
+            - name: NOTIFICATION_SERVICE_DEPLOYMENT_DIGEST
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.deploymentDigestKey }} }
+            - name: API_KEY_PEPPER_ACTIVE
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.activePepperKey }} }
+            - name: API_KEY_PEPPER_PREVIOUS
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.previousPepperKey }}, optional: true }
+            - { name: ENV_CREDENTIAL_ALLOWLIST, value: VENDOR_A_TOKEN }
+            - name: VENDOR_A_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.vendorTokenKey }} }
+            - { name: CREDENTIAL_REF_SCHEME_ALLOWLIST, value: env }
+            - { name: CREDENTIAL_PROFILE_VALIDATOR, value: bearer-env-v1 }
+            - { name: WORKER_VENDOR_SCOPE, value: {{ .Values.runtime.workerVendorScope | quote }} }
+            - { name: WORKER_INTERVAL, value: {{ .Values.runtime.workerInterval | quote }} }
+            - { name: LEASE_DURATION, value: {{ .Values.runtime.leaseDuration | quote }} }
+            - { name: RECOVERY_INTERVAL, value: {{ .Values.runtime.recoveryInterval | quote }} }
+            - { name: RECOVERY_BATCH_SIZE, value: {{ .Values.runtime.recoveryBatchSize | quote }} }
+            - { name: WORKER_CONCURRENCY, value: {{ .Values.runtime.workerConcurrency | quote }} }
+            - { name: SHUTDOWN_DEADLINE, value: {{ .Values.runtime.shutdownDeadline | quote }} }
+            - { name: METRICS_COLLECTION_TIMEOUT, value: 2s }
+          startupProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: {{ .Values.tmp.sizeLimit }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "notification-delivery.fullname" . }}
+  labels:
+    {{- include "notification-delivery.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server-worker
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "notification-delivery.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server-worker
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http, protocol: TCP }
