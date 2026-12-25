@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadWorkflow } from './loader.js';
 import { executeDryRun } from './execute.js';
@@ -22,9 +22,14 @@ import { getWorkflowCatalogEntry, listWorkflowCatalog } from './workflow-catalog
 import { getWorkflowPattern } from './pattern-registry.js';
 import {
   WorkflowAuthoringStore,
+  type WorkflowAuthoringRepository,
   type WorkflowAuthoringDraft,
   type WorkflowAuthoringProvenance,
 } from './workflow-authoring-store.js';
+import type {
+  WorkflowAuthoringArtifactRepository,
+  WorkflowAuthoringPublishedArtifact,
+} from './workflow-authoring-artifacts.js';
 
 export interface WorkflowAuthoringValidationReport {
   draftId: string;
@@ -69,11 +74,20 @@ export interface PublishedWorkflowDefinition {
   specPath: string;
   modulePath: string;
   sourceHash: string;
+  /** Present on durable remote publications; omitted for the legacy local filesystem path. */
+  storage?: 'postgres';
+  createdAt?: string;
 }
 
 export interface WorkflowAuthoringServiceOptions {
   rootDir: string;
   now?: () => Date;
+  /** Remote/PostgreSQL adapters can replace the local file default. */
+  repository?: WorkflowAuthoringRepository;
+  /** Writable scratch root for dry-run modules; defaults inside rootDir. */
+  scratchDir?: string;
+  /** Immutable artifact sink; inferred from repository when it implements the artifact contract. */
+  artifactRepository?: WorkflowAuthoringArtifactRepository;
 }
 
 function slug(value: string): string {
@@ -201,12 +215,28 @@ async function exists(path: string): Promise<boolean> {
 
 export class WorkflowAuthoringService {
   readonly #rootDir: string;
-  readonly #store: WorkflowAuthoringStore;
+  readonly #scratchDir: string;
+  readonly #store: WorkflowAuthoringRepository;
+  readonly #artifactRepository: WorkflowAuthoringArtifactRepository | undefined;
   readonly #capabilityCatalogDigest: string;
 
   constructor(options: WorkflowAuthoringServiceOptions) {
     this.#rootDir = options.rootDir;
-    this.#store = new WorkflowAuthoringStore({ rootDir: options.rootDir, now: options.now });
+    this.#store =
+      options.repository ??
+      new WorkflowAuthoringStore({ rootDir: options.rootDir, now: options.now });
+    this.#scratchDir =
+      options.scratchDir ??
+      join(options.rootDir, '.openslack.local', 'workflows', 'authoring', 'tmp');
+    const repositoryArtifacts =
+      options.repository !== undefined &&
+      'publishArtifact' in options.repository &&
+      typeof options.repository.publishArtifact === 'function' &&
+      'getPublishedArtifact' in options.repository &&
+      typeof options.repository.getPublishedArtifact === 'function'
+        ? (options.repository as WorkflowAuthoringRepository & WorkflowAuthoringArtifactRepository)
+        : undefined;
+    this.#artifactRepository = options.artifactRepository ?? repositoryArtifacts;
     this.#capabilityCatalogDigest = workflowCapabilityCatalogDigest();
   }
 
@@ -350,11 +380,11 @@ export class WorkflowAuthoringService {
       capabilityCatalogDigest: this.#capabilityCatalogDigest,
     });
     const args = resolveInputs(compiled.spec, inputs);
-    const tempDir = join(this.#rootDir, '.openslack.local', 'workflows', 'authoring', 'tmp');
-    const tempFile = join(tempDir, `${draft.draftId}-${draft.revision}.mjs`);
-    await mkdir(tempDir, { recursive: true, mode: 0o700 });
-    await writeFile(tempFile, compiled.source, { encoding: 'utf8', mode: 0o600, flag: 'w' });
+    await mkdir(this.#scratchDir, { recursive: true, mode: 0o700 });
+    const tempDir = await mkdtemp(join(this.#scratchDir, 'dry-run-'));
+    const tempFile = join(tempDir, 'workflow.mjs');
     try {
+      await writeFile(tempFile, compiled.source, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
       const loaded = await loadWorkflow(tempFile);
       const result = await executeDryRun(loaded, {
         manifest: loaded.meta,
@@ -373,7 +403,7 @@ export class WorkflowAuthoringService {
         result,
       };
     } finally {
-      await rm(tempFile, { force: true });
+      await rm(tempDir, { recursive: true, force: true });
     }
   }
 
@@ -391,6 +421,34 @@ export class WorkflowAuthoringService {
       capabilityCatalogDigest: this.#capabilityCatalogDigest,
     });
     const specContent = `${JSON.stringify(compiled.spec, null, 2)}\n`;
+    if (this.#artifactRepository !== undefined) {
+      const artifact: WorkflowAuthoringPublishedArtifact =
+        await this.#artifactRepository.publishArtifact({
+          workflowId: compiled.meta.name,
+          version: compiled.meta.version ?? compiled.spec.version,
+          specDigest: compiled.specDigest,
+          definitionLockDigest: compiled.definitionLockDigest,
+          capabilityCatalogDigest: compiled.capabilityCatalogDigest,
+          compilerVersion: compiled.compilerVersion,
+          sourceHash: compiled.sourceHash,
+          specContent,
+          moduleContent: compiled.source,
+        });
+      const base = `workflow-artifact://published/${artifact.workflowId}/${artifact.version}`;
+      return {
+        workflowId: artifact.workflowId,
+        version: artifact.version,
+        specDigest: artifact.specDigest,
+        definitionLockDigest: artifact.definitionLockDigest,
+        capabilityCatalogDigest: artifact.capabilityCatalogDigest,
+        compilerVersion: artifact.compilerVersion,
+        specPath: `${base}/spec.json`,
+        modulePath: `${base}/module.mjs`,
+        sourceHash: artifact.sourceHash,
+        storage: 'postgres',
+        createdAt: artifact.createdAt,
+      };
+    }
     const workflowsDir = join(this.#rootDir, '.openslack', 'workflows');
     const specPath = join(workflowsDir, `${compiled.meta.name}.spec.json`);
     const modulePath = join(workflowsDir, `${compiled.meta.name}.mjs`);

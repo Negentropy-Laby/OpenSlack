@@ -6,7 +6,7 @@ authority: canonical
 audience:
   - contributors
 owner: architecture
-updated: 2026-08-02
+updated: 2026-12-25
 sources:
   - docs/reference/document-path-migration-v1.yaml
 ---
@@ -256,6 +256,33 @@ against canonical `openslack.yaml`. Default and explicit `read-only` reject both
 arguments. Any principal, permission, workspace, Scenario catalog, audit, executor, plan-store, or
 instance-store initialization failure terminates startup before a server or partial catalog is
 created; it never falls back to 12 tools.
+
+The remote `mcp-http` service can select the same production agent-bound governed composition
+without STDIO or a local TTY. Configure `OPENSLACK_MCP_GOVERNED_PRINCIPAL_REF` to the agent
+principal reference and set `OPENSLACK_MCP_SUBJECT` to the same value; the authenticated
+mTLS/OIDC subject is therefore mapped server-side to that principal. Set
+`OPENSLACK_MCP_GOVERNED_STATE_ROOT` to an existing writable private state directory (the chart
+defaults to `/var/lib/openslack-mcp/governed` inside its state volume). The runtime identity
+provider must be `webhook`, the registry/runtime principal must be active and authorized for
+`scenario.instantiate`, and canonical workspace ID must equal the configured workspace. The
+server composes this binding once before listening; failure returns
+`MCP_HTTP_SERVICE_GOVERNED_UNAVAILABLE` with no read-only fallback. Mutable governed plans,
+Scenario instances, audit events, and workflow-effect approvals are written under the private
+state root; the workspace PVC remains read-only.
+
+Adding `OPENSLACK_MCP_HUMAN_PRINCIPAL_ID` and
+`OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256` selects the remote 17-tool human-attested
+profile. The configured human certificate must be a distinct client certificate, separately
+held by the human approver and never available to the agent workload. A
+`openslack_decide_workflow_approval` call blocks on an opaque challenge; the human lists
+`GET /human-attestations`, inspects the exact bound scope, and confirms the requested word via
+`POST /human-attestations/{challengeId}`. Only the independent human mTLS identity can use these
+routes; the agent certificate is rejected. Successful confirmation issues the same short-lived
+`HumanWorkflowEffectDecisionBinding` consumed by `LocalWorkflowEffectApprovalStore` CAS and the
+governed Collaboration audit projection. The chart exposes these settings under
+`governed.humanAttestation.enabled`, `principalId`, and `clientCertificateSha256` and fails
+rendering when the human identity equals the agent identity or the certificate fingerprint is
+invalid.
 
 Preview compiles business input through a host-owned Scenario or sealed Workflow compiler,
 persists one immutable canonical plan, and returns a root-only one-time confirmation capability.

@@ -53,7 +53,7 @@ import {
   discoverScenarioPacks,
   type ScenarioPackDiscoveryResult,
 } from '@openslack/scenario-runtime';
-import { getWorkflowRunProgress } from '@openslack/workflows';
+import { getWorkflowRunProgress, type WorkflowAuthoringRepository } from '@openslack/workflows';
 import { parse as parseYaml } from 'yaml';
 import {
   LocalReadBoundError,
@@ -132,6 +132,10 @@ export interface OpenSlackMcpContext {
   readonly demoReset?: LocalDemoResetPort;
   /** Explicit agent principal bound to the separate workflow-authoring profile. */
   readonly workflowAuthoringPrincipal?: string;
+  /** Optional server-owned durable repository; never selected from tool input. */
+  readonly workflowAuthoringRepository?: WorkflowAuthoringRepository;
+  /** Optional writable scratch root for remote dry-runs. */
+  readonly workflowAuthoringScratchDir?: string;
 }
 
 export interface CreateOpenSlackMcpContextOptions {
@@ -159,6 +163,10 @@ export interface CreateOpenSlackMcpContextOptions {
   readonly demoReset?: LocalDemoResetPort;
   /** Enables the separate workflow-authoring profile; cannot be combined with mutation ports. */
   readonly workflowAuthoringPrincipal?: string;
+  /** Requires workflowAuthoringPrincipal; binds a server-owned durable draft store. */
+  readonly workflowAuthoringRepository?: WorkflowAuthoringRepository;
+  /** Requires workflowAuthoringPrincipal; keeps dry-run modules off a read-only workspace. */
+  readonly workflowAuthoringScratchDir?: string;
 }
 
 export interface OpenSlackMcpRuntimePort {
@@ -1620,6 +1628,18 @@ export function createOpenSlackMcpContext(
       'workflowAuthoringPrincipal requires a separate agent-bound authoring profile.',
     );
   }
+  if (
+    options.workflowAuthoringRepository !== undefined &&
+    workflowAuthoringPrincipal === undefined
+  ) {
+    throw new TypeError('workflowAuthoringRepository requires workflowAuthoringPrincipal.');
+  }
+  if (
+    options.workflowAuthoringScratchDir !== undefined &&
+    workflowAuthoringPrincipal === undefined
+  ) {
+    throw new TypeError('workflowAuthoringScratchDir requires workflowAuthoringPrincipal.');
+  }
   return Object.freeze({
     workspaceRoot,
     operator: options.operator,
@@ -1629,5 +1649,11 @@ export function createOpenSlackMcpContext(
     ...(workflowApprovalAuthority ? { workflowApprovalAuthority } : {}),
     ...(demoReset ? { demoReset } : {}),
     ...(workflowAuthoringPrincipal ? { workflowAuthoringPrincipal } : {}),
+    ...(options.workflowAuthoringRepository
+      ? { workflowAuthoringRepository: options.workflowAuthoringRepository }
+      : {}),
+    ...(options.workflowAuthoringScratchDir
+      ? { workflowAuthoringScratchDir: options.workflowAuthoringScratchDir }
+      : {}),
   });
 }

@@ -135,6 +135,16 @@ permissions, canonical JSON, atomic replacement, and optimistic revision checks.
 definitions live under `.openslack/workflows/<workflowId>.spec.json` with the adjacent sealed
 `.mjs`; conflicting publication never overwrites an existing definition.
 
+Remote MCP deployments bind the same authoring profile to a tenant/workspace-scoped PostgreSQL
+repository. Drafts use optimistic revision CAS in `workflow_authoring_drafts`; published
+definitions are immutable records in `workflow_authoring_published_definitions` keyed by server
+scope and workflow ID, containing the compiled JSON, sealed module, digests, and compiler version.
+Repeating identical publication is idempotent and different content for an existing workflow ID
+returns `WORKFLOW_PUBLISH_CONFLICT` without overwriting. PostgreSQL publication returns logical
+`workflow-artifact://published/<workflowId>/<version>/...` locators with `storage: "postgres"`;
+it never writes to the read-only workspace mount. Publication remains untrusted and requires the
+separate trust and effect gates before execution.
+
 The MCP profile `workflow-authoring` is explicit and bound to an agent principal. It exposes the
 unchanged 12 read-only tools plus nine authoring tools:
 

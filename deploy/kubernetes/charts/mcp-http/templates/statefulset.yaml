@@ -1,0 +1,196 @@
+apiVersion: apps/v1
+kind: StatefulSet
+{{- if and (gt (int .Values.replicaCount) 1) (ne .Values.runtime.quotaBackend "postgres") }}
+{{- fail "replicaCount > 1 requires runtime.quotaBackend=postgres; SQLite quota is node-local" }}
+{{- end }}
+{{- if and .Values.oidc.caSecretName (not (and .Values.oidc.issuer .Values.oidc.audience)) }}
+{{- fail "oidc.caSecretName requires oidc.issuer and oidc.audience" }}
+{{- end }}
+{{- if and .Values.governed.humanAttestation.enabled (not .Values.governed.enabled) }}
+{{- fail "governed.humanAttestation.enabled requires governed.enabled" }}
+{{- end }}
+{{- if .Values.governed.enabled }}
+{{- if .Values.authoring.enabled }}
+{{- fail "governed principal-bound mutations cannot be combined with authoring.enabled" }}
+{{- end }}
+{{- if not .Values.governed.principalRef }}
+{{- fail "governed.enabled requires governed.principalRef" }}
+{{- end }}
+{{- if ne .Values.runtime.subject .Values.governed.principalRef }}
+{{- fail "governed.principalRef must equal runtime.subject" }}
+{{- end }}
+{{- if not (hasPrefix (printf "%s/" .Values.runtime.stateRoot) .Values.governed.stateRoot) }}
+{{- fail "governed.stateRoot must be inside runtime.stateRoot" }}
+{{- end }}
+{{- if .Values.governed.humanAttestation.enabled }}
+{{- if not .Values.governed.humanAttestation.principalId }}
+{{- fail "governed.humanAttestation.enabled requires humanAttestation.principalId" }}
+{{- end }}
+{{- if eq .Values.governed.humanAttestation.principalId .Values.governed.principalRef }}
+{{- fail "humanAttestation.principalId must differ from governed.principalRef" }}
+{{- end }}
+{{- if not (regexMatch "^(sha256:)?[0-9a-fA-F]{64}$|^([0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2}$" .Values.governed.humanAttestation.clientCertificateSha256) }}
+{{- fail "humanAttestation.clientCertificateSha256 must be a SHA-256 certificate fingerprint" }}
+{{- end }}
+{{- end }}
+{{- end }}
+metadata:
+  name: {{ include "mcp-http.fullname" . }}
+  labels:
+    {{- include "mcp-http.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "mcp-http.fullname" . }}
+  replicas: {{ .Values.replicaCount }}
+  podManagementPolicy: OrderedReady
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      {{- include "mcp-http.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-http.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: {{ include "mcp-http.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: mcp-http
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: https, containerPort: {{ .Values.runtime.listenPort }}, protocol: TCP }
+          env:
+            - { name: OPENSLACK_MCP_LISTEN_HOST, value: {{ .Values.runtime.listenHost | quote }} }
+            - { name: OPENSLACK_MCP_LISTEN_PORT, value: {{ .Values.runtime.listenPort | quote }} }
+            - { name: OPENSLACK_MCP_WORKSPACE_ROOT, value: {{ .Values.runtime.workspaceRoot | quote }} }
+            - { name: OPENSLACK_MCP_WORKSPACE_ID, value: {{ .Values.runtime.workspaceId | quote }} }
+            - { name: OPENSLACK_MCP_TENANT_ID, value: {{ .Values.runtime.tenantId | quote }} }
+            - { name: OPENSLACK_MCP_SUBJECT, value: {{ .Values.runtime.subject | quote }} }
+            - { name: OPENSLACK_MCP_SCOPES, value: {{ .Values.runtime.scopes | quote }} }
+            - { name: OPENSLACK_MCP_CLIENT_CERTIFICATE_SHA256, value: {{ .Values.runtime.clientCertificateSha256 | quote }} }
+            - { name: OPENSLACK_MCP_TLS_KEY_FILE, value: "/etc/openslack-mcp/tls/tls.key" }
+            - { name: OPENSLACK_MCP_TLS_CERT_FILE, value: "/etc/openslack-mcp/tls/tls.crt" }
+            - { name: OPENSLACK_MCP_TLS_CA_FILE, value: "/etc/openslack-mcp/tls/ca.crt" }
+            - { name: OPENSLACK_MCP_SCOPE_POLICY_FILE, value: "/etc/openslack-mcp/scope/scope-policy.json" }
+            - { name: OPENSLACK_MCP_AUDIT_FILE, value: "{{ .Values.runtime.stateRoot }}/audit.jsonl" }
+            - { name: OPENSLACK_MCP_QUOTA_BACKEND, value: {{ .Values.runtime.quotaBackend | quote }} }
+            {{- if eq .Values.runtime.quotaBackend "sqlite" }}
+            - { name: OPENSLACK_MCP_QUOTA_FILE, value: "{{ .Values.runtime.stateRoot }}/quota.sqlite" }
+            {{- end }}
+            - { name: OPENSLACK_MCP_QUOTA_CAPACITY, value: {{ .Values.runtime.quotaCapacity | quote }} }
+            - { name: OPENSLACK_MCP_QUOTA_REFILL_PER_SECOND, value: {{ .Values.runtime.quotaRefillPerSecond | quote }} }
+            - { name: OPENSLACK_MCP_SHUTDOWN_TIMEOUT_MS, value: {{ .Values.runtime.shutdownTimeoutMs | quote }} }
+            {{- if or .Values.oidc.issuer .Values.oidc.audience }}
+            {{- if not (and .Values.oidc.issuer .Values.oidc.audience) }}
+            {{- fail "oidc.issuer and oidc.audience must be configured together" }}
+            {{- end }}
+            - { name: OPENSLACK_MCP_OIDC_ISSUER, value: {{ .Values.oidc.issuer | quote }} }
+            - { name: OPENSLACK_MCP_OIDC_AUDIENCE, value: {{ .Values.oidc.audience | quote }} }
+            {{- end }}
+            {{- if .Values.oidc.caSecretName }}
+            - { name: NODE_EXTRA_CA_CERTS, value: "/etc/openslack-mcp/oidc-ca/ca.crt" }
+            {{- end }}
+            {{- if or .Values.authoring.enabled (eq .Values.runtime.quotaBackend "postgres") }}
+            {{- if .Values.authoring.enabled }}
+            - { name: OPENSLACK_MCP_AUTHORING_ENABLED, value: "1" }
+            - { name: OPENSLACK_MCP_AUTHORING_SCRATCH_DIR, value: {{ .Values.authoring.scratchDir | quote }} }
+            {{- end }}
+            - name: OPENSLACK_MCP_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.urlKey | quote }} }
+            {{- end }}
+            {{- if .Values.governed.enabled }}
+            - { name: OPENSLACK_MCP_GOVERNED_PRINCIPAL_REF, value: {{ .Values.governed.principalRef | quote }} }
+            - { name: OPENSLACK_MCP_GOVERNED_STATE_ROOT, value: {{ .Values.governed.stateRoot | quote }} }
+            {{- end }}
+            {{- if .Values.governed.humanAttestation.enabled }}
+            - { name: OPENSLACK_MCP_HUMAN_PRINCIPAL_ID, value: {{ .Values.governed.humanAttestation.principalId | quote }} }
+            - { name: OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256, value: {{ .Values.governed.humanAttestation.clientCertificateSha256 | quote }} }
+            {{- end }}
+          startupProbe:
+            tcpSocket: { port: https }
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            tcpSocket: { port: https }
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            tcpSocket: { port: https }
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: state, mountPath: {{ .Values.runtime.stateRoot | quote }} }
+            - { name: workspace, mountPath: {{ .Values.runtime.workspaceRoot | quote }}, readOnly: true }
+            - { name: tls, mountPath: /etc/openslack-mcp/tls, readOnly: true }
+            {{- if .Values.oidc.caSecretName }}
+            - { name: oidc-ca, mountPath: /etc/openslack-mcp/oidc-ca, readOnly: true }
+            {{- end }}
+            - { name: scope-policy, mountPath: /etc/openslack-mcp/scope, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: {{ required "workspace.existingClaim is required" .Values.workspace.existingClaim | quote }}
+            readOnly: true
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - { key: {{ .Values.tls.privateKeyKey | quote }}, path: tls.key }
+              - { key: {{ .Values.tls.certificateKey | quote }}, path: tls.crt }
+              - { key: {{ .Values.tls.caKey | quote }}, path: ca.crt }
+        {{- if .Values.oidc.caSecretName }}
+        - name: oidc-ca
+          secret:
+            secretName: {{ .Values.oidc.caSecretName | quote }}
+            defaultMode: 0440
+            items:
+              - { key: {{ .Values.oidc.caKey | quote }}, path: ca.crt }
+        {{- end }}
+        - name: scope-policy
+          configMap:
+            name: {{ include "mcp-http.fullname" . }}-scope-policy
+            defaultMode: 0440
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: {{ .Values.temporary.sizeLimit }} }
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if .Values.persistence.storageClassName }}
+        storageClassName: {{ .Values.persistence.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}

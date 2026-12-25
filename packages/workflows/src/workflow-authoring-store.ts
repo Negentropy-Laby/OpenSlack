@@ -24,6 +24,26 @@ export interface WorkflowAuthoringDraft {
   updatedAt: string;
 }
 
+export interface CreateWorkflowAuthoringDraftInput {
+  readonly spec: unknown;
+  readonly prompt?: string;
+  readonly provenance: WorkflowAuthoringProvenance;
+}
+
+export interface UpdateWorkflowAuthoringDraftInput {
+  readonly draftId: string;
+  readonly expectedRevision: number;
+  readonly spec: unknown;
+  readonly prompt?: string;
+}
+
+/** Storage boundary for local files and future tenant-scoped remote adapters. */
+export interface WorkflowAuthoringRepository {
+  create(input: CreateWorkflowAuthoringDraftInput): Promise<WorkflowAuthoringDraft>;
+  get(draftId: string): Promise<WorkflowAuthoringDraft>;
+  update(input: UpdateWorkflowAuthoringDraftInput): Promise<WorkflowAuthoringDraft>;
+}
+
 const DRAFT_ID_PATTERN = /^draft-[a-z0-9-]{8,64}$/;
 
 function safeDraftId(draftId: string): string {
@@ -33,7 +53,7 @@ function safeDraftId(draftId: string): string {
   return draftId;
 }
 
-function parseDraft(raw: unknown): WorkflowAuthoringDraft {
+export function parseWorkflowAuthoringDraft(raw: unknown): WorkflowAuthoringDraft {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('WORKFLOW_DRAFT_INVALID');
   }
@@ -61,7 +81,7 @@ function parseDraft(raw: unknown): WorkflowAuthoringDraft {
  * written here; publishing goes through WorkflowAuthoringService after
  * validation and deterministic compilation.
  */
-export class WorkflowAuthoringStore {
+export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
   readonly #rootDir: string;
   readonly #now: () => Date;
   readonly #locks = new Map<string, Promise<void>>();
@@ -110,11 +130,7 @@ export class WorkflowAuthoringStore {
     }
   }
 
-  async create(input: {
-    spec: unknown;
-    prompt?: string;
-    provenance: WorkflowAuthoringProvenance;
-  }): Promise<WorkflowAuthoringDraft> {
+  async create(input: CreateWorkflowAuthoringDraftInput): Promise<WorkflowAuthoringDraft> {
     let draftId = `draft-${randomUUID()}`;
     if (!DRAFT_ID_PATTERN.test(draftId)) draftId = `draft-${randomUUID().replaceAll('-', '-')}`;
     const path = this.#pathFor(draftId);
@@ -156,20 +172,15 @@ export class WorkflowAuthoringStore {
       }
       throw error;
     }
-    return parseDraft(JSON.parse(content));
+    return parseWorkflowAuthoringDraft(JSON.parse(content));
   }
 
-  async update(input: {
-    draftId: string;
-    expectedRevision: number;
-    spec: unknown;
-    prompt?: string;
-  }): Promise<WorkflowAuthoringDraft> {
+  async update(input: UpdateWorkflowAuthoringDraftInput): Promise<WorkflowAuthoringDraft> {
     const path = this.#pathFor(input.draftId);
     return this.#withLock(path, async () => {
       let current: WorkflowAuthoringDraft;
       try {
-        current = parseDraft(JSON.parse(await readFile(path, 'utf8')));
+        current = parseWorkflowAuthoringDraft(JSON.parse(await readFile(path, 'utf8')));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           throw new Error('WORKFLOW_DRAFT_NOT_FOUND');

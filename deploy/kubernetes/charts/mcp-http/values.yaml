@@ -1,0 +1,123 @@
+nameOverride: ''
+fullnameOverride: ''
+imagePullSecrets: []
+replicaCount: 1
+
+image:
+  repository: openslack-mcp-http
+  digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  name: ''
+
+service:
+  port: 8443
+
+persistence:
+  size: 1Gi
+  storageClassName: ''
+
+temporary:
+  sizeLimit: 64Mi
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+
+probes:
+  startup:
+    periodSeconds: 2
+    timeoutSeconds: 2
+    failureThreshold: 30
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+
+runtime:
+  listenHost: 0.0.0.0
+  listenPort: 8443
+  # sqlite is node-local; postgres uses pg_advisory_xact_lock and supports replicas > 1.
+  quotaBackend: sqlite
+  workspaceRoot: /workspace
+  workspaceId: workspace.test
+  tenantId: workspace.test
+  subject: mcp-client
+  scopes: workflow:read
+  clientCertificateSha256: '0000000000000000000000000000000000000000000000000000000000000000'
+  quotaCapacity: 60
+  quotaRefillPerSecond: 1
+  shutdownTimeoutMs: 10000
+  stateRoot: /var/lib/openslack-mcp
+
+tls:
+  existingSecret: mcp-http-tls
+  privateKeyKey: tls.key
+  certificateKey: tls.crt
+  caKey: ca.crt
+
+# Optional dual authentication: when enabled, every mTLS principal must also
+# present a signed OIDC bearer token with matching subject/tenant/workspace/scopes.
+oidc:
+  issuer: ''
+  audience: ''
+  # Optional CA bundle for a private/self-hosted HTTPS issuer (mounted read-only;
+  # Node reads it through NODE_EXTRA_CA_CERTS at process startup).
+  caSecretName: ''
+  caKey: ca.crt
+  # Destination port on issuer pods selected by oidc.egressPeers.
+  port: 443
+  egressPeers: []
+
+# Optional workflow-authoring profile backed by PostgreSQL JSONB + revision CAS.
+authoring:
+  enabled: false
+  # Kept on the writable emptyDir /tmp volume because the workspace mount is read-only.
+  scratchDir: /tmp/openslack-authoring
+
+# Optional production agent-bound governed mutation profile. The authenticated
+# subject must equal governed.principalRef; the workspace remains read-only and
+# mutable governed state lives under runtime.stateRoot.
+governed:
+  enabled: false
+  principalRef: ''
+  stateRoot: /var/lib/openslack-mcp/governed
+  # Adds the independent per-decision human workflow-effect decision channel.
+  # The human client certificate must differ from the agent certificate; both
+  # are chain-verified by the same configured CA.
+  humanAttestation:
+    enabled: false
+    principalId: ''
+    clientCertificateSha256: ''
+
+# Shared PostgreSQL secret reference for authoring and/or PostgreSQL quota.
+database:
+  existingSecret: mcp-http-database
+  urlKey: database-url
+
+workspace:
+  existingClaim: mcp-http-workspace
+
+scopePolicy:
+  openslack_list_work_items:
+    - workflow:read
+
+networkPolicy:
+  enabled: true
+  egressPeers: []
+  ingressPeers:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: openslack-system }
+
+migration:
+  enabled: false

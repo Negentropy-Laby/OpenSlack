@@ -60,7 +60,15 @@ export async function callWorkflowAuthoringTool(
 ): Promise<OpenSlackMcpResult> {
   const principal = context.workflowAuthoringPrincipal;
   if (!principal) throw new Error('WORKFLOW_AUTHORING_PROFILE_REQUIRED');
-  const service = new WorkflowAuthoringService({ rootDir: context.workspaceRoot });
+  const service = new WorkflowAuthoringService({
+    rootDir: context.workspaceRoot,
+    ...(context.workflowAuthoringRepository === undefined
+      ? {}
+      : { repository: context.workflowAuthoringRepository }),
+    ...(context.workflowAuthoringScratchDir === undefined
+      ? {}
+      : { scratchDir: context.workflowAuthoringScratchDir }),
+  });
 
   if (name === 'openslack_list_workflow_capabilities') {
     return createOpenSlackMcpResult({

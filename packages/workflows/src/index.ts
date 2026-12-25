@@ -1201,11 +1201,26 @@ export { executeWorkflowSpec, previewWorkflowSpec } from './workflow-spec-execut
 export {
   WorkflowAuthoringStore,
   WORKFLOW_AUTHORING_DRAFT_SCHEMA,
+  parseWorkflowAuthoringDraft,
 } from './workflow-authoring-store.js';
 export type {
+  CreateWorkflowAuthoringDraftInput,
+  UpdateWorkflowAuthoringDraftInput,
   WorkflowAuthoringDraft,
   WorkflowAuthoringProvenance,
+  WorkflowAuthoringRepository,
 } from './workflow-authoring-store.js';
+export {
+  WorkflowAuthoringPostgresRepository,
+  WORKFLOW_AUTHORING_POSTGRES_SCHEMA_SQL,
+} from './workflow-authoring-postgres.js';
+export type { WorkflowAuthoringPostgresRepositoryOptions } from './workflow-authoring-postgres.js';
+export { WORKFLOW_AUTHORING_PUBLISHED_SCHEMA } from './workflow-authoring-artifacts.js';
+export type {
+  PublishWorkflowAuthoringArtifactInput,
+  WorkflowAuthoringArtifactRepository,
+  WorkflowAuthoringPublishedArtifact,
+} from './workflow-authoring-artifacts.js';
 export { WorkflowAuthoringService } from './workflow-authoring-service.js';
 export type {
   WorkflowAuthoringValidationReport,

@@ -59,6 +59,8 @@ export interface OpenSlackMcpToolCallResult {
 export interface OpenSlackMcpCoreOptions {
   readonly timeoutMs?: number;
   readonly maxOutputBytes?: number;
+  /** Host-supplied authorization gate evaluated before any tool executes. */
+  readonly authorizeTool?: (toolName: string, args: unknown) => boolean | Promise<boolean>;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -429,6 +431,9 @@ export class OpenSlackMcpCore {
   readonly #timeoutMs: number;
   readonly #maxOutputBytes: number;
   readonly #catalog: ReturnType<typeof getOpenSlackToolCatalog>;
+  readonly #authorizeTool:
+    | ((toolName: string, args: unknown) => boolean | Promise<boolean>)
+    | undefined;
 
   constructor(context: OpenSlackMcpContext, options: OpenSlackMcpCoreOptions = {}) {
     assertFrozenCatalog(
@@ -438,6 +443,7 @@ export class OpenSlackMcpCore {
       context.workflowAuthoringPrincipal !== undefined,
     );
     this.#context = context;
+    this.#authorizeTool = options.authorizeTool;
     this.#catalog = getOpenSlackToolCatalog({
       includeDemoReset: context.demoReset !== undefined,
       includeGovernedMutations: context.governedMutations !== undefined,
@@ -487,6 +493,9 @@ export class OpenSlackMcpCore {
     }
     const definition = this.#catalog.find((tool) => tool.name === name);
     if (!definition) throw new OpenSlackMcpProtocolError(-32602, `Unknown tool: ${name}`);
+    if (this.#authorizeTool && !(await this.#authorizeTool(name, args))) {
+      throw new OpenSlackMcpProtocolError(-32602, 'Tool not authorized');
+    }
 
     let input: Readonly<Record<string, unknown>>;
     try {

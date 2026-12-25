@@ -6,7 +6,7 @@ authority: canonical
 audience:
   - contributors
 owner: architecture
-updated: 2026-08-03
+updated: 2026-12-25
 sources:
   - docs/reference/document-path-migration-v1.yaml
   - packages/operator/contracts/governed-plan-authority/v1/manifest.json
@@ -38,8 +38,10 @@ It must not:
 - turn Qoder connector permission into OpenSlack confirmation or GitHub review.
 
 STDIO is the interview transport. It opens no listening socket and does not authenticate a Qoder
-end user. A later remote transport requires HTTPS, OAuth subject mapping, revocable scopes, and a
-separate qualification; it does not weaken this contract.
+end user. The separate remote HTTPS service (`apps/mcp/src/http-service.ts` and the
+`mcp-http` chart) requires mTLS with an optional matching OIDC assertion, fixed server-side
+tenant/workspace/subject mapping, exact-tool scopes, persistent audit, and admission quotas. It
+does not weaken this contract.
 
 ## Catalog Evolution
 
@@ -130,6 +132,56 @@ persists only a one-way subject hash and human principal ID. Each decision opens
 or `CON`, displays the exact decision scope, and requires `APPROVE` or `REJECT`; MCP stdin/stdout
 never carry the human response. Missing TTY, unsafe ownership/ACL, subject or mapping drift,
 assertion mismatch, abort, or expiry fails the requested profile with no 16/12-tool fallback.
+
+## Remote HTTPS profile
+
+The remote `mcp-http` service can select only one action profile at startup:
+
+- default: the exact 12-tool read-only profile;
+- `OPENSLACK_MCP_AUTHORING_ENABLED=1`: the separate 21-tool workflow-authoring profile backed
+  by PostgreSQL drafts;
+- `OPENSLACK_MCP_GOVERNED_PRINCIPAL_REF=<agent-id>` plus
+  `OPENSLACK_MCP_GOVERNED_STATE_ROOT=<absolute-writable-directory>`: the exact 16-tool
+  production agent-bound governed-mutation profile; adding the independent human channel below
+  selects the exact 17-tool human-attested profile.
+
+For the remote governed profile the authenticated mTLS/OIDC subject configured as
+`OPENSLACK_MCP_SUBJECT` must equal the principal reference. The server composes the same
+production `createOpenSlackAgentBoundMutationComposition()` from the read-only workspace
+registry and a runtime identity whose provider is `webhook`, asserts the configured workspace
+ID against canonical `openslack.yaml`, and rejects missing, inactive, mismatched, or
+unauthorized principals before listening. The remote transport never accepts actor, principal,
+workspace, permission, capability, or correlation authority from JSON-RPC input.
+
+Mutable `.openslack.local` governed plans, Scenario instances, and governed audit events live
+under the server-private state root rather than the read-only workspace mount. Exact-tool scopes
+remain deny-by-default: the scope policy must explicitly grant the four governed mutation tool
+names in addition to whatever read tools the client may call. Authoring and governed mutation
+profiles are mutually exclusive, and startup failure exposes no partial or fallback catalog.
+
+The remote governed profile optionally enables the independent per-decision human channel with
+`OPENSLACK_MCP_HUMAN_PRINCIPAL_ID` and
+`OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256`. The human principal must differ from the agent
+principal, and the human client certificate fingerprint must differ from the agent certificate
+fingerprint. Both certificates are chain-verified by the HTTPS server CA, but only the separately
+configured human certificate can use `/human-attestations`; the agent certificate receives
+`401 MCP_HTTP_HUMAN_UNAUTHENTICATED`. The human certificate must be held by the human approver
+and never mounted into the agent workload. Agent OIDC or mTLS authentication by itself is never
+human attestation.
+
+With the human channel enabled, `openslack_decide_workflow_approval` is advertised as the 17th
+tool. An agent call creates an opaque, bounded challenge for the exact run, approval, requested
+decision, raw reason, reason hash, required capability, business correlation, approval expiry,
+human principal, and workspace. The human independently reads `GET /human-attestations` or
+`GET /human-attestations/{challengeId}` and confirms with
+`POST /human-attestations/{challengeId}` carrying `{"confirmation":"APPROVE"}` or
+`{"confirmation":"REJECT"}`. The confirmation word must match the decision requested by the
+tool call; a wrong word returns `409` without issuing a binding. Correct confirmation issues one
+nominal short-lived `HumanWorkflowEffectDecisionBinding` for the exact decision, which the
+isolated v2 approval store commits by CAS. Expired, aborted, replayed, or wrong-subject attempts
+fail without a binding. The human route exposes raw reason text only to that separately
+authenticated human certificate; the agent MCP result contains only the bounded reason hash and
+decision projection.
 
 All three profiles may additionally opt into GS3-A differential observation with
 `--graph-read-mirror-origin <origin>`. This option does not select a different catalog or backend:

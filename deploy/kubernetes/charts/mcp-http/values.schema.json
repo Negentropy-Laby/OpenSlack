@@ -1,0 +1,313 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "image",
+    "serviceAccount",
+    "replicaCount",
+    "service",
+    "persistence",
+    "resources",
+    "probes",
+    "runtime",
+    "tls",
+    "scopePolicy",
+    "networkPolicy",
+    "database",
+    "governed"
+  ],
+  "properties": {
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "repository",
+        "digest",
+        "pullPolicy"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^@\\s]+$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "pullPolicy": {
+          "enum": [
+            "IfNotPresent",
+            "Always",
+            "Never"
+          ]
+        }
+      }
+    },
+    "serviceAccount": {
+      "type": "object"
+    },
+    "service": {
+      "type": "object"
+    },
+    "persistence": {
+      "type": "object"
+    },
+    "temporary": {
+      "type": "object"
+    },
+    "resources": {
+      "type": "object"
+    },
+    "probes": {
+      "type": "object"
+    },
+    "tls": {
+      "type": "object",
+      "required": [
+        "existingSecret",
+        "privateKeyKey",
+        "certificateKey",
+        "caKey"
+      ],
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "privateKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "certificateKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "caKey": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "workspace": {
+      "type": "object",
+      "required": [
+        "existingClaim"
+      ],
+      "properties": {
+        "existingClaim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        }
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "audience": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "caSecretName": {
+          "type": "string",
+          "maxLength": 253
+        },
+        "caKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "egressPeers": {
+          "type": "array",
+          "maxItems": 64
+        }
+      }
+    },
+    "authoring": {
+      "type": "object",
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "scratchDir": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": [
+        "existingSecret",
+        "urlKey"
+      ],
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "urlKey": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "required": [
+        "listenHost",
+        "listenPort",
+        "workspaceRoot",
+        "workspaceId",
+        "tenantId",
+        "subject",
+        "scopes",
+        "clientCertificateSha256",
+        "quotaBackend",
+        "quotaCapacity",
+        "quotaRefillPerSecond",
+        "shutdownTimeoutMs",
+        "stateRoot"
+      ],
+      "properties": {
+        "listenHost": {
+          "const": "0.0.0.0"
+        },
+        "listenPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "workspaceRoot": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "workspaceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "scopes": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientCertificateSha256": {
+          "type": "string",
+          "pattern": "^(sha256:)?[0-9a-fA-F:]{64,95}$"
+        },
+        "quotaBackend": {
+          "enum": [
+            "sqlite",
+            "postgres"
+          ]
+        },
+        "quotaCapacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "quotaRefillPerSecond": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+        },
+        "shutdownTimeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "stateRoot": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    },
+    "scopePolicy": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "networkPolicy": {
+      "type": "object"
+    },
+    "migration": {
+      "type": "object"
+    },
+    "governed": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "principalRef",
+        "stateRoot",
+        "humanAttestation"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "principalRef": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "stateRoot": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "humanAttestation": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "principalId",
+            "clientCertificateSha256"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "principalId": {
+              "type": "string",
+              "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+            },
+            "clientCertificateSha256": {
+              "type": "string",
+              "pattern": "^$|^(sha256:)?[0-9a-fA-F]{64}$|^([0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

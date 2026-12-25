@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -897,6 +898,31 @@ describe('production agent-bound governed mutation composition', () => {
       governance: { blocker: 'GOVERNED_WORKFLOW_TARGET_NOT_REGISTERED' },
     });
     expect(await new LocalGovernedPlanStore(composition.governedPlanRoot).list()).toEqual([]);
+  });
+
+  it('keeps mutable governed state on a separate writable stateRoot', async () => {
+    const workspaceRoot = realpathSync(createWorkspace());
+    const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'openslack-governed-state-')));
+    roots.push(stateRoot);
+    const composition = await createOpenSlackAgentBoundMutationComposition({
+      workspaceRoot,
+      stateRoot,
+      principalRef: PRINCIPAL_REF,
+      workspaceIdAssertion: WORKSPACE_ID,
+    });
+    expect(composition.governedPlanRoot).toBe(governedPlanStoreRoot(stateRoot));
+    expect(composition.scenarioInstanceRoot).toContain(stateRoot);
+    expect(existsSync(join(stateRoot, '.openslack.local', 'operator'))).toBe(true);
+    expect(existsSync(join(stateRoot, '.openslack.local', 'collaboration', 'events.jsonl'))).toBe(
+      true,
+    );
+    expect(existsSync(join(workspaceRoot, '.openslack.local', 'operator'))).toBe(false);
+    expect(existsSync(join(workspaceRoot, '.openslack.local', 'collaboration'))).toBe(false);
+    const core = new OpenSlackMcpCore(context(workspaceRoot, composition.governedMutations));
+    expect(core.listTools().map((tool) => tool.name)).toEqual([
+      ...OPENSLACK_READ_TOOL_NAMES,
+      ...OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
+    ]);
   });
 
   it('runs preview, confirm, and durable Scenario readback over the official MCP SDK', async () => {
