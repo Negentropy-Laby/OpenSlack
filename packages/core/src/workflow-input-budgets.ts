@@ -4,6 +4,7 @@ export const WORKFLOW_AUTHORING_INPUT_BUDGET = Object.freeze({
   maxNodes: 131_072,
   maxObjectKeys: 4_096,
   maxArrayItems: 4_096,
+  maxKeyLength: 160,
 });
 
 export const WORKFLOW_OUTPUT_SCHEMA_BUDGET = Object.freeze({
@@ -13,3 +14,7 @@ export const WORKFLOW_OUTPUT_SCHEMA_BUDGET = Object.freeze({
 });
 
 export const WORKFLOW_SPEC_MAX_SOURCE_BYTES = 4 * 1024 * 1024;
+
+export const WORKFLOW_SPEC_MAX_CANONICAL_DEPTH = 96;
+export const WORKFLOW_AUTHORING_DRAFT_MAX_DEPTH = 160;
+export const WORKFLOW_SPEC_MAX_POLICY_TOKENS = 131_072;

@@ -630,4 +630,69 @@ describe('WorkflowSpec hardening', () => {
       }),
     ).toEqual([]);
   });
+
+  it('rejects malformed supported keyword values and accepts standard annotations', () => {
+    const malformed: Array<Record<string, unknown>> = [
+      { required: 'ok' },
+      { type: 123 },
+      { enum: 'x' },
+      { additionalProperties: 'no' },
+      { minLength: '3' },
+      { items: 'string' },
+      { allOf: [] },
+    ];
+    for (const [index, outputSchema] of malformed.entries()) {
+      const spec = aggregateSpec(`malformed-keyword-${index}`);
+      spec.outputSchema = outputSchema as never;
+      expect(validateWorkflowSpec(spec).ok).toBe(false);
+    }
+    const annotated = aggregateSpec('annotated-schema');
+    annotated.outputSchema = {
+      type: 'object',
+      $comment: 'annotation',
+      properties: { pattern: { type: 'string', contentMediaType: 'text/plain' } },
+    };
+    expect(validateWorkflowSpec(annotated).ok).toBe(true);
+    const agent = aggregateSpec('bad-agent-schema') as unknown as {
+      nodes: Array<{ kind: string; config: Record<string, unknown> }>;
+    };
+    agent.nodes[0]!.kind = 'agent';
+    agent.nodes[0]!.config = { prompt: ['ok'], schema: { type: 'object', uniqueItems: true } };
+    expect(validateWorkflowSpec(agent).ok).toBe(false);
+  });
+
+  it('stops oversized dependency graphs without recursive stack overflow', () => {
+    const spec = aggregateSpec('oversized-chain') as unknown as { nodes: unknown[] };
+    spec.nodes = Array.from({ length: 10_000 }, (_, index) => ({
+      id: `n${index}`,
+      kind: 'aggregate',
+      phase: 'phase-1',
+      ...(index === 0 ? {} : { needs: [`n${index - 1}`] }),
+      config: { fields: { value: { kind: 'literal', value: index } } },
+    }));
+    const started = Date.now();
+    const result = validateWorkflowSpec(spec);
+    expect(result.ok).toBe(false);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(result.diagnostics.some((entry) => entry.code === 'WORKFLOW_SPEC_NODE_LIMIT')).toBe(
+      true,
+    );
+  });
+
+  it('rejects non-finite executor deadlines directly', async () => {
+    await expect(
+      executeWorkflowSpec(
+        fakeRuntime({ deadlineAtMs: Number.NaN }),
+        aggregateSpec('nan-deadline'),
+        {},
+      ),
+    ).rejects.toThrow('WORKFLOW_SPEC_DEADLINE_INVALID');
+    await expect(
+      executeWorkflowSpec(
+        fakeRuntime({ deadlineAtMs: Number.POSITIVE_INFINITY }),
+        aggregateSpec('inf-deadline'),
+        {},
+      ),
+    ).rejects.toThrow('WORKFLOW_SPEC_DEADLINE_INVALID');
+  });
 });

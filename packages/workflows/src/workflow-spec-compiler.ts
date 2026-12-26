@@ -73,13 +73,20 @@ export function compileWorkflowSpec(
   const source = renderWorkflowSpecSource(spec, meta);
   try {
     assertWorkflowRunnerSourceIsSelfContained(new TextEncoder().encode(source));
-  } catch {
+  } catch (error) {
+    const tokenLimit = error instanceof Error && error.message.includes('token limit');
     throw new WorkflowSpecCompileError([
-      {
-        code: 'WORKFLOW_SPEC_SOURCE_TOO_LARGE',
-        path: '$',
-        message: 'compiled workflow source exceeds the 4 MiB runner policy limit',
-      },
+      tokenLimit
+        ? {
+            code: 'WORKFLOW_SPEC_SOURCE_TOO_MANY_TOKENS',
+            path: '$',
+            message: 'compiled workflow source exceeds the runner policy token limit',
+          }
+        : {
+            code: 'WORKFLOW_SPEC_SOURCE_TOO_LARGE',
+            path: '$',
+            message: 'compiled workflow source exceeds the 4 MiB runner policy byte limit',
+          },
     ]);
   }
   return {

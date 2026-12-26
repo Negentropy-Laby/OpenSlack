@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { link, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadWorkflow } from './loader.js';
 import { executeDryRun } from './execute.js';
@@ -103,6 +103,30 @@ function slug(value: string): string {
     .replace(/^-|-$/gu, '')
     .slice(0, 40);
   return result || 'phase';
+}
+
+async function createOwnedTemporaryFile(basePath: string, content: string): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const candidate = `${basePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    let handle;
+    try {
+      handle = await open(candidate, 'wx', 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw error;
+    }
+    try {
+      await handle.writeFile(content, 'utf8');
+      await handle.sync();
+      await handle.close();
+      return candidate;
+    } catch (error) {
+      await handle.close().catch(() => undefined);
+      await rm(candidate, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+  throw new Error('WORKFLOW_PUBLISH_TEMPORARY_NAME_EXHAUSTED');
 }
 
 async function removeOwnedFinal(
@@ -511,19 +535,15 @@ export class WorkflowAuthoringService {
           throw new Error('WORKFLOW_PUBLISH_CONFLICT');
         }
       } else {
-        const specTemp = `${specPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-        const moduleTemp = `${modulePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+        let specTemp: string | undefined;
+        let moduleTemp: string | undefined;
         let specTempStat: { readonly dev: bigint; readonly ino: bigint } | undefined;
         let moduleTempStat: { readonly dev: bigint; readonly ino: bigint } | undefined;
         let linkedSpec = false;
         let linkedModule = false;
         try {
-          await writeFile(specTemp, specContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-          await writeFile(moduleTemp, compiled.source, {
-            encoding: 'utf8',
-            mode: 0o600,
-            flag: 'wx',
-          });
+          specTemp = await createOwnedTemporaryFile(specPath, specContent);
+          moduleTemp = await createOwnedTemporaryFile(modulePath, compiled.source);
           [specTempStat, moduleTempStat] = await Promise.all([
             stat(specTemp, { bigint: true }),
             stat(moduleTemp, { bigint: true }),
@@ -559,7 +579,10 @@ export class WorkflowAuthoringService {
           if (linkedModule && moduleTempStat) await removeOwnedFinal(modulePath, moduleTempStat);
           throw error;
         } finally {
-          await Promise.all([rm(specTemp, { force: true }), rm(moduleTemp, { force: true })]);
+          await Promise.all([
+            specTemp === undefined ? Promise.resolve() : rm(specTemp, { force: true }),
+            moduleTemp === undefined ? Promise.resolve() : rm(moduleTemp, { force: true }),
+          ]);
         }
       }
     } finally {

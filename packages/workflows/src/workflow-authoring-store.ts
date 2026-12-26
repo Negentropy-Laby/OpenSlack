@@ -1,8 +1,9 @@
 import { realpathSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { canonicalJson } from './internal/canonical-json.js';
+import { WORKFLOW_AUTHORING_DRAFT_MAX_DEPTH } from '@openslack/core';
 import {
   acquireOwnerJournalLock,
   ensureOwnerDirectory,
@@ -82,12 +83,21 @@ export function parseWorkflowAuthoringDraft(raw: unknown): WorkflowAuthoringDraf
   return value as unknown as WorkflowAuthoringDraft;
 }
 
-/** Canonicalize an existing workspace root so macOS /var and symlinked checkouts share one lock namespace. */
+/** Canonicalize an existing ancestor and append any not-yet-created suffix. */
 export function canonicalWorkflowRootDir(rootDir: string): string {
-  try {
-    return realpathSync.native(rootDir);
-  } catch {
-    return rootDir;
+  const absolute = resolve(rootDir);
+  const missing: string[] = [];
+  let cursor = absolute;
+  for (;;) {
+    try {
+      const realAncestor = realpathSync.native(cursor);
+      return missing.length === 0 ? realAncestor : join(realAncestor, ...missing.reverse());
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) return absolute;
+      missing.push(relative(parent, cursor));
+      cursor = parent;
+    }
   }
 }
 
@@ -153,7 +163,7 @@ export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
   async #write(path: string, draft: WorkflowAuthoringDraft): Promise<void> {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    const body = `${canonicalJson(draft, { maxDepth: 96 })}\n`;
+    const body = `${canonicalJson(draft, { maxDepth: WORKFLOW_AUTHORING_DRAFT_MAX_DEPTH })}\n`;
     try {
       await writeFile(temporary, body, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
       await rename(temporary, path);
@@ -165,7 +175,7 @@ export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
   async #writeExclusive(path: string, draft: WorkflowAuthoringDraft): Promise<void> {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    const body = `${canonicalJson(draft, { maxDepth: 96 })}\n`;
+    const body = `${canonicalJson(draft, { maxDepth: WORKFLOW_AUTHORING_DRAFT_MAX_DEPTH })}\n`;
     try {
       await writeFile(temporary, body, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
       await link(temporary, path);

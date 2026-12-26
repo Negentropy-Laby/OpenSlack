@@ -326,6 +326,12 @@ export async function executeWorkflowSpec(
   if (runtime.mode !== 'execute' && runtime.mode !== 'dry-run') {
     throw new Error(`WORKFLOW_SPEC_MODE_DENIED: ${runtime.mode}`);
   }
+  if (
+    runtime.deadlineAtMs !== undefined &&
+    (typeof runtime.deadlineAtMs !== 'number' || !Number.isFinite(runtime.deadlineAtMs))
+  ) {
+    throw new Error('WORKFLOW_SPEC_DEADLINE_INVALID');
+  }
   const spec = validation.spec;
   const args: Record<string, unknown> = {};
   for (const [name, input] of Object.entries(spec.inputs)) {

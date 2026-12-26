@@ -17,10 +17,11 @@ import {
 } from './workflow-capability.js';
 import { WORKFLOW_JSON_SCHEMA_PATTERN_LIMITS } from './workflow-json-schema-isolated.js';
 import { validateJsonSchemaKeywords } from './workflow-json-schema.js';
-import { WORKFLOW_SPEC_MAX_SOURCE_BYTES } from '@openslack/core';
+import { WORKFLOW_AUTHORING_INPUT_BUDGET, WORKFLOW_SPEC_MAX_SOURCE_BYTES } from '@openslack/core';
 import { WORKFLOW_SPEC_COMPILER_VERSION, computeDefinitionLockDigest } from './workflow-spec.js';
 import { workflowCapabilityCatalogDigest } from './workflow-capability.js';
 import { buildWorkflowSpecMeta, renderWorkflowSpecSource } from './workflow-spec-source.js';
+import { measureWorkflowRunnerSource } from './workflow-runner-source-policy.js';
 
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 const NODE_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -259,29 +260,26 @@ function validateValueMap(
   }
 }
 
-function validateAuthoredOutputSchemaBounds(
+function validateAuthoredSchemaBounds(
   schema: JsonRecord,
   diagnostics: WorkflowSpecDiagnostic[],
+  schemaPath = '$.outputSchema',
+  codePrefix = 'WORKFLOW_SPEC_OUTPUT_SCHEMA',
 ): void {
   const limits = WORKFLOW_JSON_SCHEMA_PATTERN_LIMITS;
   let serialized: string;
   try {
     serialized = JSON.stringify(schema);
   } catch {
-    diagnostic(
-      diagnostics,
-      'WORKFLOW_SPEC_OUTPUT_SCHEMA',
-      '$.outputSchema',
-      'outputSchema must be JSON-serializable',
-    );
+    diagnostic(diagnostics, codePrefix, schemaPath, 'schema must be JSON-serializable');
     return;
   }
   if (Buffer.byteLength(serialized, 'utf8') > limits.maxSchemaBytes) {
     diagnostic(
       diagnostics,
-      'WORKFLOW_SPEC_OUTPUT_SCHEMA_LIMIT',
-      '$.outputSchema',
-      `outputSchema exceeds ${limits.maxSchemaBytes} bytes`,
+      `${codePrefix}_LIMIT`,
+      schemaPath,
+      `schema exceeds ${limits.maxSchemaBytes} bytes`,
     );
   }
   let nodes = 0;
@@ -328,27 +326,58 @@ function validateAuthoredOutputSchemaBounds(
   if (countExceeded) {
     diagnostic(
       diagnostics,
-      'WORKFLOW_SPEC_OUTPUT_SCHEMA_LIMIT',
-      '$.outputSchema',
-      `outputSchema exceeds ${limits.maxSchemaNodes} nodes`,
+      `${codePrefix}_LIMIT`,
+      schemaPath,
+      `schema exceeds ${limits.maxSchemaNodes} nodes`,
     );
   }
   if (depthExceeded) {
     diagnostic(
       diagnostics,
-      'WORKFLOW_SPEC_OUTPUT_SCHEMA_LIMIT',
-      '$.outputSchema',
-      `outputSchema exceeds depth ${limits.maxSchemaDepth}`,
+      `${codePrefix}_LIMIT`,
+      schemaPath,
+      `schema exceeds depth ${limits.maxSchemaDepth}`,
     );
   }
   if (patternExceeded) {
     diagnostic(
       diagnostics,
-      'WORKFLOW_SPEC_OUTPUT_SCHEMA_PATTERN',
-      '$.outputSchema',
+      `${codePrefix}_PATTERN`,
+      schemaPath,
       `outputSchema pattern must be a string of at most ${limits.maxPatternLength} characters`,
     );
   }
+}
+
+function validateWorkflowDataBudget(value: unknown, diagnostics: WorkflowSpecDiagnostic[]): void {
+  const limits = WORKFLOW_AUTHORING_INPUT_BUDGET;
+  let nodes = 0;
+  const stack: unknown[] = [value];
+  let violation: string | undefined;
+  while (stack.length > 0 && violation === undefined) {
+    const current = stack.pop();
+    nodes += 1;
+    if (nodes > limits.maxNodes) violation = `specification exceeds ${limits.maxNodes} value nodes`;
+    else if (Array.isArray(current)) {
+      if (current.length > limits.maxArrayItems)
+        violation = `array exceeds ${limits.maxArrayItems} items`;
+      else for (const entry of current) stack.push(entry);
+    } else if (isRecord(current)) {
+      const entries = Object.entries(current);
+      if (entries.length > limits.maxObjectKeys)
+        violation = `object exceeds ${limits.maxObjectKeys} keys`;
+      else {
+        for (const [key, entry] of entries) {
+          if (key.length > limits.maxKeyLength) {
+            violation = `key exceeds ${limits.maxKeyLength} characters`;
+            break;
+          }
+          stack.push(entry);
+        }
+      }
+    }
+  }
+  if (violation !== undefined) diagnostic(diagnostics, 'WORKFLOW_SPEC_INPUT_LIMIT', '$', violation);
 }
 
 function validateCondition(condition: unknown, context: ValueReferenceContext): void {
@@ -436,7 +465,9 @@ function validateGraph(graph: unknown, context: GraphValidationContext): void {
 
   const localIds = new Set<string>();
   const byId = new Map<string, JsonRecord>();
+  let structuralLimitExceeded = false;
   for (let index = 0; index < graph.nodes.length; index += 1) {
+    if (structuralLimitExceeded) return;
     const raw = graph.nodes[index];
     const path = `${context.path}.nodes[${index}]`;
     if (!isRecord(raw)) {
@@ -476,6 +507,8 @@ function validateGraph(graph: unknown, context: GraphValidationContext): void {
         `${path}.id`,
         'total node limit exceeded',
       );
+      structuralLimitExceeded = true;
+      return;
     }
     if (checkString(raw.phase, `${path}.phase`, context.diagnostics)) {
       if (!context.phaseIndex.has(raw.phase)) {
@@ -521,6 +554,8 @@ function validateGraph(graph: unknown, context: GraphValidationContext): void {
           `${path}.needs`,
           'total edge limit exceeded',
         );
+        structuralLimitExceeded = true;
+        return;
       }
     }
     checkKeys(
@@ -530,6 +565,12 @@ function validateGraph(graph: unknown, context: GraphValidationContext): void {
       path,
       context.diagnostics,
     );
+  }
+  if (
+    context.totalNodes.value > WORKFLOW_SPEC_LIMITS.maxNodes ||
+    context.totalEdges.value > WORKFLOW_SPEC_LIMITS.maxEdges
+  ) {
+    return;
   }
   const deps = new Map<string, string[]>();
   for (const [id, node] of byId) {
@@ -601,11 +642,14 @@ function validateGraph(graph: unknown, context: GraphValidationContext): void {
     );
   }
 
-  const closure = (id: string, seen = new Set<string>()): Set<string> => {
-    for (const dependency of deps.get(id) ?? []) {
+  const closure = (id: string): Set<string> => {
+    const seen = new Set<string>();
+    const stack = [...(deps.get(id) ?? [])].reverse();
+    while (stack.length > 0) {
+      const dependency = stack.pop()!;
       if (seen.has(dependency)) continue;
       seen.add(dependency);
-      closure(dependency, seen);
+      for (const parent of [...(deps.get(dependency) ?? [])].reverse()) stack.push(parent);
     }
     return seen;
   };
@@ -707,13 +751,31 @@ function validateNode(
         }
       });
     }
-    if (config.schema !== undefined && !isRecord(config.schema)) {
-      diagnostic(
-        context.diagnostics,
-        'WORKFLOW_SPEC_SCHEMA',
-        `${configPath}.schema`,
-        'schema must be an object',
-      );
+    if (config.schema !== undefined) {
+      if (!isRecord(config.schema)) {
+        diagnostic(
+          context.diagnostics,
+          'WORKFLOW_SPEC_SCHEMA',
+          `${configPath}.schema`,
+          'schema must be an object',
+        );
+      } else {
+        const schemaPath = `${configPath}.schema`;
+        validateAuthoredSchemaBounds(
+          config.schema,
+          context.diagnostics,
+          schemaPath,
+          'WORKFLOW_SPEC_SCHEMA',
+        );
+        for (const issue of validateJsonSchemaKeywords(config.schema, schemaPath)) {
+          diagnostic(
+            context.diagnostics,
+            'WORKFLOW_SPEC_SCHEMA_KEYWORD',
+            issue.path,
+            issue.message,
+          );
+        }
+      }
     }
     if (config.agentType !== undefined)
       checkString(config.agentType, `${configPath}.agentType`, context.diagnostics, {
@@ -1225,7 +1287,7 @@ export function validateWorkflowSpec(raw: unknown): WorkflowSpecValidationResult
     );
   }
   if (isRecord(raw.outputSchema)) {
-    validateAuthoredOutputSchemaBounds(raw.outputSchema, diagnostics);
+    validateAuthoredSchemaBounds(raw.outputSchema, diagnostics);
     for (const issue of validateJsonSchemaKeywords(raw.outputSchema, '$.outputSchema')) {
       diagnostic(diagnostics, 'WORKFLOW_SPEC_OUTPUT_SCHEMA_KEYWORD', issue.path, issue.message);
     }
@@ -1256,6 +1318,8 @@ export function validateWorkflowSpec(raw: unknown): WorkflowSpecValidationResult
   if (diagnostics.length > 0) return { ok: false, diagnostics };
 
   const spec = JSON.parse(canonical) as WorkflowSpec;
+  validateWorkflowDataBudget(spec, diagnostics);
+  if (diagnostics.length > 0) return { ok: false, diagnostics };
   const permissions: WorkflowPermissions = {};
   let maxRisk: WorkflowSpecRisk = 'low';
   const sideEffects = new Set<string>();
@@ -1288,12 +1352,25 @@ export function validateWorkflowSpec(raw: unknown): WorkflowSpecValidationResult
       definitionLockDigest,
     ),
   );
-  if (Buffer.byteLength(source, 'utf8') > WORKFLOW_SPEC_MAX_SOURCE_BYTES) {
+  const sourceMeasurement = measureWorkflowRunnerSource(source);
+  if (
+    sourceMeasurement.exceedsBytes ||
+    Buffer.byteLength(source, 'utf8') > WORKFLOW_SPEC_MAX_SOURCE_BYTES
+  ) {
     diagnostic(
       diagnostics,
       'WORKFLOW_SPEC_SOURCE_TOO_LARGE',
       '$',
-      'compiled workflow source exceeds the 4 MiB runner policy limit',
+      'compiled workflow source exceeds the 4 MiB runner policy byte limit',
+    );
+    return { ok: false, diagnostics };
+  }
+  if (sourceMeasurement.exceedsTokens) {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_SOURCE_TOO_MANY_TOKENS',
+      '$',
+      `compiled workflow source exceeds the ${sourceMeasurement.tokenLimit} token runner policy limit`,
     );
     return { ok: false, diagnostics };
   }

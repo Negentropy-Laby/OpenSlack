@@ -7,14 +7,47 @@ const MAX_PATTERN_LENGTH = 256;
 const MAX_PATTERN_VALUE_LENGTH = 16 * 1024;
 
 const WORKER_SOURCE = String.raw`
-const { parentPort, workerData } = require('node:worker_threads');
+import { parentPort } from 'node:worker_threads';
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 const supportedKeywords = new Set(['type','enum','const','minimum','maximum','exclusiveMinimum','exclusiveMaximum','minLength','maxLength','pattern','items','minItems','maxItems','properties','required','additionalProperties','allOf','anyOf','oneOf']);
-const annotationKeywords = new Set(['$schema','$id','title','description','default','examples','deprecated','readOnly','writeOnly','format']);
+const annotationKeywords = new Set(['$schema','$id','title','description','default','examples','deprecated','readOnly','writeOnly','format','$comment','$anchor','contentEncoding','contentMediaType']);
+const schemaTypes = new Set(['object','array','string','number','integer','boolean','null']);
+function keywordShapeIssues(schema, path) {
+  const issues = [];
+  const add = (key, message) => issues.push({ path: path + '.' + key, message });
+  if (schema.type !== undefined) {
+    const validType = (typeof schema.type === 'string' && schemaTypes.has(schema.type)) || (Array.isArray(schema.type) && schema.type.length > 0 && schema.type.every((entry) => typeof entry === 'string' && schemaTypes.has(entry)) && new Set(schema.type).size === schema.type.length);
+    if (!validType) add('type', 'type must be a JSON Schema type name or non-empty unique array');
+  }
+  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || schema.enum.length === 0)) add('enum', 'enum must be a non-empty array');
+  for (const key of ['minimum','maximum','exclusiveMinimum','exclusiveMaximum']) {
+    if (schema[key] !== undefined && (typeof schema[key] !== 'number' || !Number.isFinite(schema[key]))) add(key, key + ' must be a finite number');
+  }
+  for (const key of ['minLength','maxLength','minItems','maxItems']) {
+    if (schema[key] !== undefined && (typeof schema[key] !== 'number' || !Number.isSafeInteger(schema[key]) || schema[key] < 0)) add(key, key + ' must be a non-negative safe integer');
+  }
+  if (schema.pattern !== undefined && typeof schema.pattern !== 'string') add('pattern', 'pattern must be a string');
+  if (schema.required !== undefined && (!Array.isArray(schema.required) || !schema.required.every((entry) => typeof entry === 'string') || new Set(schema.required).size !== schema.required.length)) add('required', 'required must be an array of unique strings');
+  if (schema.properties !== undefined && !isRecord(schema.properties)) add('properties', 'properties must be an object of schemas');
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean' && !isRecord(schema.additionalProperties)) add('additionalProperties', 'additionalProperties must be a boolean or schema');
+  if (Array.isArray(schema.items)) add('items', 'tuple schema items are not supported');
+  else if (schema.items !== undefined && typeof schema.items !== 'boolean' && !isRecord(schema.items)) add('items', 'items must be a schema or boolean');
+  for (const key of ['allOf','anyOf','oneOf']) {
+    if (schema[key] !== undefined && (!Array.isArray(schema[key]) || schema[key].length === 0 || schema[key].some((branch) => typeof branch !== 'boolean' && !isRecord(branch)))) add(key, key + ' must be a non-empty array of schemas');
+  }
+  for (const key of ['$schema','$id','$anchor','title','description','format','$comment','contentEncoding','contentMediaType']) {
+    if (schema[key] !== undefined && typeof schema[key] !== 'string') add(key, key + ' must be a string annotation');
+  }
+  for (const key of ['deprecated','readOnly','writeOnly']) {
+    if (schema[key] !== undefined && typeof schema[key] !== 'boolean') add(key, key + ' must be a boolean annotation');
+  }
+  if (schema.examples !== undefined && !Array.isArray(schema.examples)) add('examples', 'examples must be an array annotation');
+  return issues;
+}
 
 function typeMatches(expected, value) {
   switch (expected) {
@@ -39,14 +72,7 @@ function validate(schema, value, path) {
       issues.push({ path: path + '.' + key, message: 'schema keyword "' + key + '" is not supported' });
     }
   }
-  if (Array.isArray(schema.items)) {
-    issues.push({ path: path + '.items', message: 'tuple schema items are not supported' });
-  }
-  for (const keyword of ['exclusiveMinimum', 'exclusiveMaximum']) {
-    if (schema[keyword] !== undefined && typeof schema[keyword] !== 'number') {
-      issues.push({ path: path + '.' + keyword, message: keyword + ' must be a number in the supported JSON Schema subset' });
-    }
-  }
+  issues.push(...keywordShapeIssues(schema, path));
   const expected = schema.type;
   if (typeof expected === 'string') {
     if (!typeMatches(expected, value)) return [{ path, message: 'expected type ' + expected }];
@@ -171,6 +197,7 @@ interface IsolatedJob {
   readonly deadlineAtMs?: number;
   readonly resolve: (issues: JsonSchemaValidationIssue[]) => void;
   timer?: NodeJS.Timeout;
+  timeoutDeadlineAtMs?: number;
   signal?: AbortSignal;
   onAbort?: () => void;
 }
@@ -205,25 +232,65 @@ function retireIsolatedWorker(reason: JsonSchemaValidationIssue[]): void {
   if (isolatedQueue.length > 0) ensureIsolatedWorker();
 }
 
+function parkIsolatedWorkerIfIdle(): void {
+  if (isolatedActive !== undefined || isolatedQueue.length > 0 || isolatedWorker === undefined)
+    return;
+  const worker = isolatedWorker;
+  isolatedWorker = undefined;
+  isolatedReady = false;
+  if (isolatedStartupTimer !== undefined) clearTimeout(isolatedStartupTimer);
+  isolatedStartupTimer = undefined;
+  // Explicitly terminate idle workers. A MessagePort ref acquired by on('message')
+  // prevents unref() from guaranteeing natural one-shot CLI process exit.
+  void worker.terminate().catch(() => undefined);
+}
+
+function timeoutQueuedIsolatedJob(job: IsolatedJob): void {
+  const index = isolatedQueue.indexOf(job);
+  if (index < 0) return;
+  isolatedQueue.splice(index, 1);
+  finishIsolatedJob(job, [{ path: job.path, message: 'schema validation timed out' }]);
+}
+
+function armQueuedIsolatedJob(job: IsolatedJob): void {
+  if (job.timeoutDeadlineAtMs === undefined) {
+    job.timeoutDeadlineAtMs = Date.now() + job.timeoutMs;
+  }
+  const deadline =
+    job.deadlineAtMs === undefined
+      ? job.timeoutDeadlineAtMs
+      : Math.min(job.timeoutDeadlineAtMs, job.deadlineAtMs);
+  job.timer = setTimeout(() => timeoutQueuedIsolatedJob(job), Math.max(1, deadline - Date.now()));
+}
+
 function dispatchNextIsolatedJob(): void {
   if (!isolatedReady || isolatedActive !== undefined || isolatedWorker === undefined) return;
   const job = isolatedQueue.shift();
-  if (job === undefined) return;
+  if (job === undefined) {
+    parkIsolatedWorkerIfIdle();
+    return;
+  }
   if (job.signal?.aborted) {
     finishIsolatedJob(job, [{ path: job.path, message: 'schema validation aborted' }]);
     dispatchNextIsolatedJob();
     return;
   }
+  if (job.timer !== undefined) clearTimeout(job.timer);
+  job.timer = undefined;
+  if (job.timeoutDeadlineAtMs === undefined) {
+    job.timeoutDeadlineAtMs = Date.now() + job.timeoutMs;
+  }
   const remainingDeadline =
     job.deadlineAtMs === undefined
-      ? job.timeoutMs
-      : Math.min(job.timeoutMs, job.deadlineAtMs - Date.now());
+      ? job.timeoutDeadlineAtMs - Date.now()
+      : Math.min(job.timeoutDeadlineAtMs, job.deadlineAtMs) - Date.now();
   if (remainingDeadline <= 0) {
     finishIsolatedJob(job, [{ path: job.path, message: 'schema validation timed out' }]);
     dispatchNextIsolatedJob();
     return;
   }
   isolatedActive = job;
+  isolatedWorker.ref?.();
   const limit = Math.max(1, Math.ceil(remainingDeadline));
   job.timer = setTimeout(() => {
     if (isolatedActive !== job) return;
@@ -233,7 +300,6 @@ function dispatchNextIsolatedJob(): void {
     // RegExp. Tear down only that worker; queued jobs receive a fresh one.
     retireIsolatedWorker([]);
   }, limit);
-  job.timer.unref?.();
   try {
     isolatedWorker.postMessage({
       id: job.id,
@@ -268,7 +334,6 @@ function ensureIsolatedWorker(): void {
   }
   isolatedWorker = worker;
   isolatedReady = false;
-  worker.unref?.();
   isolatedStartupTimer = setTimeout(() => {
     if (isolatedWorker === worker && !isolatedReady) {
       for (const job of isolatedQueue.splice(0)) {
@@ -279,7 +344,6 @@ function ensureIsolatedWorker(): void {
       retireIsolatedWorker([]);
     }
   }, ISOLATED_STARTUP_TIMEOUT_MS);
-  isolatedStartupTimer.unref?.();
   worker.on('message', (message: unknown) => {
     if (isolatedWorker !== worker) return;
     if (
@@ -290,6 +354,7 @@ function ensureIsolatedWorker(): void {
       isolatedReady = true;
       if (isolatedStartupTimer !== undefined) clearTimeout(isolatedStartupTimer);
       isolatedStartupTimer = undefined;
+      for (const job of isolatedQueue) armQueuedIsolatedJob(job);
       dispatchNextIsolatedJob();
       return;
     }
@@ -312,14 +377,22 @@ function ensureIsolatedWorker(): void {
       (message as { issues: JsonSchemaValidationIssue[] }).issues.slice(0, 20),
     );
     dispatchNextIsolatedJob();
+    parkIsolatedWorkerIfIdle();
   });
   worker.on('error', () => {
     if (isolatedWorker !== worker) return;
-    retireIsolatedWorker(
-      isolatedActive === undefined
-        ? []
-        : [{ path: isolatedActive.path, message: 'isolated schema validator failed' }],
-    );
+    if (isolatedActive === undefined) {
+      for (const job of isolatedQueue.splice(0)) {
+        finishIsolatedJob(job, [
+          { path: job.path, message: 'isolated schema validator unavailable' },
+        ]);
+      }
+      retireIsolatedWorker([]);
+      return;
+    }
+    retireIsolatedWorker([
+      { path: isolatedActive.path, message: 'isolated schema validator failed' },
+    ]);
   });
   worker.on('exit', (code) => {
     if (isolatedWorker !== worker) return;
@@ -332,9 +405,14 @@ function ensureIsolatedWorker(): void {
     } else {
       isolatedWorker = undefined;
       isolatedReady = false;
+      if (isolatedStartupTimer !== undefined) clearTimeout(isolatedStartupTimer);
+      isolatedStartupTimer = undefined;
       if (isolatedQueue.length > 0) ensureIsolatedWorker();
     }
   });
+  // on('message') refs the MessagePort again; unref only after all listeners
+  // are installed. dispatchNextIsolatedJob() refs it while work is active.
+  worker.unref?.();
 }
 
 /**
@@ -403,6 +481,9 @@ export function validateJsonSchemaSubsetIsolated(
       };
       options.signal.addEventListener('abort', job.onAbort, { once: true });
     }
+    if (isolatedReady) armQueuedIsolatedJob(job);
+    // Once startup completes, waiting is caller-visible and included in the
+    // job deadline; only initial thread startup is excluded.
     isolatedQueue.push(job);
     ensureIsolatedWorker();
     dispatchNextIsolatedJob();

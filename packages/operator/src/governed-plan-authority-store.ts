@@ -1440,10 +1440,75 @@ class RoutedGovernedPlanStore implements GovernedPlanStore {
   }
 
   async list(): Promise<readonly GovernedPlanRecord[]> {
-    // The v1 authority API intentionally has no unbounded list route. Local and
-    // legacy records remain inspectable; Go records are addressed by immutable ID.
     await this.#assertPrepared();
-    return this.#local.list();
+    let local: readonly GovernedPlanRecord[] | undefined;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        local = await this.#local.list();
+        break;
+      } catch (error) {
+        lastError = error;
+        if (
+          !(error instanceof Error) ||
+          !['GOVERNED_PLAN_STORE_FILE_CHANGED', 'GOVERNED_PLAN_STORE_BUSY'].includes(
+            String((error as { code?: unknown }).code),
+          )
+        ) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
+      }
+    }
+    if (local === undefined) throw lastError;
+    const merged = new Map(local.map((record) => [record.planId, record] as const));
+    const names = (await readdir(this.#prepared.routesReal))
+      .filter((name) => ROUTE_FILE.test(name))
+      .sort();
+    if (names.length > MAX_ROUTE_FILES) {
+      return fail(
+        'GOVERNED_PLAN_AUTHORITY_ROUTE_UNSAFE',
+        'Governance authority route enumeration exceeds its bounded limit.',
+      );
+    }
+    for (const name of names) {
+      const value = await readCanonical(
+        join(this.#prepared.routesReal, name),
+        this.#prepared.routesReal,
+      );
+      const planId =
+        value !== null && typeof value === 'object' && !Array.isArray(value)
+          ? (value as Readonly<Record<string, unknown>>).planId
+          : undefined;
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId)) {
+        return fail(
+          'GOVERNED_PLAN_AUTHORITY_ROUTE_UNSAFE',
+          'Governance authority sidecar plan identity is invalid during list.',
+        );
+      }
+      const route = parseRoute(value, planId);
+      if (route.backend !== 'go') continue;
+      const record = await this.#goPort().load(planId, route);
+      if (record === null) {
+        return fail(
+          'GOVERNED_PLAN_AUTHORITY_ROUTE_UNSAFE',
+          'A Go-routed governed plan disappeared from its durable authority.',
+        );
+      }
+      if (record.planId !== planId) {
+        return fail(
+          'GOVERNED_PLAN_AUTHORITY_ROUTE_UNSAFE',
+          'A Go authority returned a record for a different plan identity.',
+        );
+      }
+      merged.set(record.planId, record);
+    }
+    return Object.freeze(
+      [...merged.values()].sort(
+        (left, right) =>
+          left.createdAt.localeCompare(right.createdAt) || left.planId.localeCompare(right.planId),
+      ),
+    );
   }
 
   async #transition(
