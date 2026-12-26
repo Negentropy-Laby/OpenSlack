@@ -5,7 +5,7 @@
       "command": "C:\\absolute\\path\\to\\bun.exe",
       "args": [
         "--cwd",
-        "C:\\Users\\WSMAN\\Desktop\\Coding Task\\OpenSlack",
+        "C:\\absolute\\path with spaces\\OpenSlack",
         "run",
         "openslack",
         "mcp",

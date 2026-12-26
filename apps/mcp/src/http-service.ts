@@ -16,7 +16,9 @@ import {
   type OpenSlackMcpContext,
 } from './context.js';
 import { createGovernedPlanCollaborationAuditSink } from './audit.js';
+import { MIN_WORKFLOW_DECISION_TIMEOUT_MS } from './core.js';
 import { createMtlsMcpHttpAuthorizer } from './http-auth.js';
+import { sameGovernedPath } from './path-equivalence.js';
 import { openPersistentMcpHttpAuditSink, type PersistentMcpHttpAuditSink } from './http-audit.js';
 import type { OpenSlackMcpHttpAuditEvent, OpenSlackMcpHttpPrincipal } from './http-host.js';
 import { openSqliteMcpHttpQuota, type SqliteMcpHttpQuota } from './http-quota.js';
@@ -198,9 +200,9 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
     quotaRefillPerSecond > 100_000 ||
     shutdownTimeoutMs < 100 ||
     shutdownTimeoutMs > 60_000 ||
-    workflowAuthoringTimeoutMs < 1_000 ||
+    workflowAuthoringTimeoutMs < MIN_WORKFLOW_DECISION_TIMEOUT_MS ||
     workflowAuthoringTimeoutMs > 3_600_000 ||
-    workflowApprovalTimeoutMs < 1_000 ||
+    workflowApprovalTimeoutMs < MIN_WORKFLOW_DECISION_TIMEOUT_MS ||
     workflowApprovalTimeoutMs > 3_600_000
   ) {
     throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:numeric');
@@ -381,16 +383,18 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
   });
 }
 
-async function ensureGovernedStateRoot(path: string): Promise<void> {
+async function ensureGovernedStateRoot(path: string): Promise<string> {
   try {
     await mkdir(path, { mode: 0o700 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
   const stat = await lstat(path);
-  if (!stat.isDirectory() || stat.isSymbolicLink() || (await realpath(path)) !== path) {
+  const real = await realpath(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !sameGovernedPath(real, path)) {
     throw new Error('MCP_HTTP_SERVICE_GOVERNED_UNAVAILABLE');
   }
+  return real;
 }
 
 async function loadScopePolicy(path: string): Promise<Readonly<Record<string, readonly string[]>>> {
@@ -518,12 +522,17 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
       }
     }
     let governedMutations: OpenSlackGovernedMutationPort | undefined;
+    let readGovernedPlans:
+      | Awaited<
+          ReturnType<typeof createOpenSlackAgentBoundMutationComposition>
+        >['readGovernedPlans']
+      | undefined;
     if (config.governed !== undefined) {
       try {
-        await ensureGovernedStateRoot(config.governed.stateRoot);
+        const governedStateRoot = await ensureGovernedStateRoot(config.governed.stateRoot);
         const composition = await createOpenSlackAgentBoundMutationComposition({
           workspaceRoot: config.workspaceRoot,
-          stateRoot: config.governed.stateRoot,
+          stateRoot: governedStateRoot,
           principalRef: config.governed.principalRef,
           provider: config.governed.provider,
           workspaceIdAssertion: config.workspaceId,
@@ -532,6 +541,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
           throw new Error('MCP_HTTP_SERVICE_GOVERNED_UNAVAILABLE');
         }
         governedMutations = composition.governedMutations;
+        readGovernedPlans = composition.readGovernedPlans;
       } catch {
         throw new Error('MCP_HTTP_SERVICE_GOVERNED_UNAVAILABLE');
       }
@@ -650,6 +660,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
           ...(config.governed === undefined
             ? {}
             : { governedStateRoot: config.governed.stateRoot }),
+          ...(readGovernedPlans === undefined ? {} : { readGovernedPlans }),
           ...(governedMutations === undefined ? {} : { governedMutations }),
           ...(workflowApprovalAuthority === undefined ? {} : { workflowApprovalAuthority }),
           ...(authoringRepository === undefined || config.authoring === undefined

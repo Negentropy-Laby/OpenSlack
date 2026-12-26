@@ -188,7 +188,18 @@ export function createOidcMcpHttpAuthorizer(
           return undefined;
         }
       }
-      const kid = nonemptyBounded(header.kid, 256);
+      let kid: string | undefined;
+      if (Object.hasOwn(header, 'kid')) {
+        if (
+          typeof header.kid !== 'string' ||
+          header.kid.length === 0 ||
+          header.kid.length > 256 ||
+          /[\u0000-\u001f\u007f]/u.test(header.kid)
+        ) {
+          return undefined;
+        }
+        kid = header.kid;
+      }
       const selectKey = async (
         jwks: OidcJwks,
       ): Promise<ReturnType<typeof createPublicKey> | undefined> => {
@@ -219,7 +230,7 @@ export function createOidcMcpHttpAuthorizer(
       let publicKey = await selectKey(await options.jwks());
       if (publicKey === undefined && options.jwks.refresh !== undefined) {
         const refreshNow = now();
-        const negativeKey = kid ?? '\u0000';
+        const negativeKey = kid === undefined ? 'kidless' : `kid:${kid}`;
         if (
           Number.isFinite(refreshNow) &&
           refreshNow >= 0 &&

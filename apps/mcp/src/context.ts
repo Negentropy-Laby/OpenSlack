@@ -35,8 +35,11 @@ import {
   type GraphReadAuthorityPort,
   type GraphReadMirrorPort,
 } from '@openslack/organization-graph';
-import type {
-  ActionRegistryPort,
+import {
+  LocalGovernedPlanStore,
+  governedPlanStoreRoot,
+  type GovernedPlanRecord,
+  type ActionRegistryPort,
   ConversationStoreBindingPort,
   LLMPlannerProviderRegistryPort,
 } from '@openslack/operator';
@@ -169,6 +172,8 @@ export interface CreateOpenSlackMcpContextOptions {
   readonly workflowAuthoringRepository?: WorkflowAuthoringRepository;
   /** Requires workflowAuthoringPrincipal; keeps dry-run modules off a read-only workspace. */
   readonly workflowAuthoringScratchDir?: string;
+  /** Authoritative governed-plan reader (including Go-routed plans) for pending approvals. */
+  readonly readGovernedPlans?: () => Promise<readonly GovernedPlanRecord[]>;
 }
 
 export interface OpenSlackMcpRuntimePort {
@@ -301,6 +306,7 @@ function directoryIdentity(path: string): string {
   return `${stat.dev}:${stat.ino}`;
 }
 
+import { sameGovernedPath } from './path-equivalence.js';
 function canonicalGovernedStateRoot(value: string): string {
   if (
     typeof value !== 'string' ||
@@ -318,7 +324,7 @@ function canonicalGovernedStateRoot(value: string): string {
   } catch {
     throw new TypeError('governedStateRoot must be an existing real directory.');
   }
-  if (!stat.isDirectory() || stat.isSymbolicLink() || real !== value) {
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !sameGovernedPath(real, value)) {
     throw new TypeError('governedStateRoot must be a canonical non-symbolic directory.');
   }
   return real;
@@ -897,13 +903,14 @@ function fallbackRoom(
   };
 }
 
-function safeReadPendingPlans(rootDir: string, limit: number): unknown[] {
+function safeReadPendingPlans(rootDir: string, limit: number, skipGoverned = false): unknown[] {
   const now = Date.now();
   const plans: Array<Record<string, unknown>> = [];
   for (const [directory, governed] of [
     [join(rootDir, '.openslack.local', 'operator', 'plans'), false],
     [join(rootDir, '.openslack.local', 'operator', 'governed-plans', 'records'), true],
   ] as const) {
+    if (governed && skipGoverned) continue;
     const files = readBoundedDirectoryFilesSync(directory, {
       extensions: ['.json'],
       maxItems: MCP_MAX_LOCAL_DIRECTORY_ITEMS,
@@ -983,8 +990,56 @@ function safeReadPendingPlans(rootDir: string, limit: number): unknown[] {
   return plans.sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)));
 }
 
-function pendingGovernance(events: CollaborationEvent[], rootDir: string, limit: number): unknown {
-  const openSlackConfirmations = safeReadPendingPlans(rootDir, limit);
+async function pendingGovernance(
+  events: CollaborationEvent[],
+  rootDir: string,
+  limit: number,
+  readGovernedPlans?: () => Promise<readonly GovernedPlanRecord[]>,
+): Promise<unknown> {
+  let governedPlans: readonly GovernedPlanRecord[] | undefined;
+  if (readGovernedPlans !== undefined) {
+    governedPlans = await readGovernedPlans();
+  } else if (existsSync(governedPlanStoreRoot(rootDir))) {
+    governedPlans = await new LocalGovernedPlanStore(governedPlanStoreRoot(rootDir)).list();
+  }
+  const openSlackConfirmations = safeReadPendingPlans(rootDir, limit, governedPlans !== undefined);
+  if (governedPlans !== undefined) {
+    const now = Date.now();
+    for (const record of governedPlans) {
+      if (openSlackConfirmations.length >= limit) break;
+      const state =
+        record.state === 'pending' && new Date(record.expiresAt).getTime() < now
+          ? 'expired'
+          : record.state;
+      if (state !== 'pending') continue;
+      const risks: readonly string[] = record.canonicalPlan.effects.map((effect) => effect.risk);
+      const risk = risks.includes('high')
+        ? 'high'
+        : risks.includes('medium')
+          ? 'medium'
+          : risks.includes('low')
+            ? 'low'
+            : 'unknown';
+      (openSlackConfirmations as Array<Record<string, unknown>>).push({
+        planId: record.planId.slice(0, 160),
+        actorId:
+          typeof record.bindings.actorId === 'string'
+            ? record.bindings.actorId.slice(0, 160)
+            : undefined,
+        goal:
+          typeof record.canonicalPlan.goal === 'string'
+            ? record.canonicalPlan.goal.slice(0, 500)
+            : 'not recorded',
+        risk,
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+        evidenceRef: `plan:${record.planId.slice(0, 160)}`,
+      });
+    }
+    (openSlackConfirmations as Array<Record<string, unknown>>).sort((left, right) =>
+      String(right.createdAt).localeCompare(String(left.createdAt)),
+    );
+  }
   const workflowTrust = events
     .filter(
       (event) =>
@@ -1676,6 +1731,7 @@ export function createOpenSlackMcpContext(
     graphReadCanary: options.graphReadCanary,
     graphReadAuthority: options.graphReadAuthority,
   });
+  const stateRootDir = governedStateRoot ?? workspaceRoot;
   const runtime = Object.freeze({
     now: clock,
     nextCorrelationId: canonicalCorrelationFactory(options.correlationIdFactory),
@@ -1724,7 +1780,21 @@ export function createOpenSlackMcpContext(
   return Object.freeze({
     workspaceRoot,
     operator: options.operator,
-    readers: Object.freeze({ ...defaults, ...options.readers }),
+    readers: Object.freeze({
+      ...defaults,
+      ...(options.readGovernedPlans === undefined
+        ? {}
+        : {
+            pendingApprovals: ({ limit }: { limit: number }) =>
+              pendingGovernance(
+                eventsForWindow(stateRootDir, 0),
+                stateRootDir,
+                limit,
+                options.readGovernedPlans,
+              ),
+          }),
+      ...options.readers,
+    }),
     runtime,
     ...(governedMutations ? { governedMutations } : {}),
     ...(workflowApprovalAuthority ? { workflowApprovalAuthority } : {}),

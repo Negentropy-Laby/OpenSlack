@@ -1112,7 +1112,7 @@ describe('governed mutation failure classification', () => {
     const slowHuman = await approvalHarness(workspaceRoot, 180);
     const core = new OpenSlackMcpCore(slowHuman.context, {
       timeoutMs: 100,
-      workflowApprovalTimeoutMs: 1_000,
+      workflowApprovalTimeoutMs: 5_000,
     });
     const decided = await core.callTool('openslack_decide_workflow_approval', {
       runId: 'run-contract-001',
@@ -1123,10 +1123,10 @@ describe('governed mutation failure classification', () => {
     expect(decided.structuredContent.status).toBe('completed');
 
     const expiredRoot = root();
-    const tooSlow = await approvalHarness(expiredRoot, 1_200);
+    const tooSlow = await approvalHarness(expiredRoot, 5_200);
     const expiredCore = new OpenSlackMcpCore(tooSlow.context, {
       timeoutMs: 100,
-      workflowApprovalTimeoutMs: 1_000,
+      workflowApprovalTimeoutMs: 5_000,
     });
     const timedOut = await expiredCore.callTool('openslack_decide_workflow_approval', {
       runId: 'run-contract-001',

@@ -5,7 +5,7 @@
       "command": "C:\\Windows\\System32\\wsl.exe",
       "args": [
         "--cd",
-        "/mnt/d/Users/WSMAN/Desktop/Coding Task/OpenSlack",
+        "/mnt/d/absolute/path with spaces/OpenSlack",
         "--",
         "/absolute/path/to/bun",
         "run",

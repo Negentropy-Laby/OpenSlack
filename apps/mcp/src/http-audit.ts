@@ -14,6 +14,7 @@ const OUTCOMES = new Set<OpenSlackMcpHttpAuditEvent['outcome']>([
   'rate_limited',
   'conflict',
   'expired',
+  'decision_pending',
   'completed',
   'unavailable',
 ]);
@@ -126,33 +127,79 @@ export async function openPersistentMcpHttpAuditSink(
     await handle.close().catch(() => undefined);
     throw error;
   }
-  let tail: Promise<void> = Promise.resolve();
+  interface PendingFrame {
+    readonly frame: Buffer;
+    readonly resolve: () => void;
+    readonly reject: (error: unknown) => void;
+  }
+  const pending: PendingFrame[] = [];
+  let pendingBytes = 0;
+  let draining = false;
+  let drainTask: Promise<void> = Promise.resolve();
   let closed = false;
+  const MAX_QUEUE_EVENTS = 4_096;
+  const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
+  const MAX_BATCH_EVENTS = 64;
   let closeTask: Promise<void> | undefined;
+  const drain = async (): Promise<void> => {
+    // Yield once so concurrent writers can share one fsync without ever
+    // holding more than the bounded queue in memory.
+    await Promise.resolve();
+    while (pending.length > 0) {
+      const batch: PendingFrame[] = [];
+      let bytes = 0;
+      while (pending.length > 0 && batch.length < MAX_BATCH_EVENTS) {
+        const next = pending[0]!;
+        if (batch.length > 0 && bytes + next.frame.byteLength > 1024 * 1024) break;
+        batch.push(pending.shift()!);
+        bytes += next.frame.byteLength;
+      }
+      pendingBytes -= bytes;
+      try {
+        const joined = Buffer.concat(batch.map((entry) => entry.frame));
+        let offset = 0;
+        while (offset < joined.byteLength) {
+          const { bytesWritten } = await handle.write(joined, offset, joined.byteLength - offset);
+          if (bytesWritten <= 0) throw new Error('MCP_HTTP_AUDIT_SINK_SHORT_WRITE');
+          offset += bytesWritten;
+        }
+        await handle.sync();
+        for (const entry of batch) entry.resolve();
+      } catch (error) {
+        for (const entry of batch) entry.reject(error);
+      }
+    }
+  };
   return Object.freeze({
     path,
     async write(event: OpenSlackMcpHttpAuditEvent): Promise<void> {
       if (closed) throw new Error('MCP_HTTP_AUDIT_SINK_CLOSED');
       const projected = projectMcpHttpAuditEvent(event);
-      const body = Buffer.from(`${JSON.stringify(projected)}\n`, 'utf8');
-      if (body.byteLength > maxEventBytes) throw new Error('MCP_HTTP_AUDIT_EVENT_TOO_LARGE');
-      const operation = tail.then(async () => {
-        if (closed) throw new Error('MCP_HTTP_AUDIT_SINK_CLOSED');
-        let offset = 0;
-        while (offset < body.byteLength) {
-          const { bytesWritten } = await handle.write(body, offset, body.byteLength - offset);
-          if (bytesWritten <= 0) throw new Error('MCP_HTTP_AUDIT_SINK_SHORT_WRITE');
-          offset += bytesWritten;
+      const frame = Buffer.from(`${JSON.stringify(projected)}\n`, 'utf8');
+      if (frame.byteLength > maxEventBytes) {
+        throw new Error('MCP_HTTP_AUDIT_EVENT_TOO_LARGE');
+      }
+      if (
+        pending.length + (draining ? MAX_BATCH_EVENTS : 0) >= MAX_QUEUE_EVENTS ||
+        pendingBytes + frame.byteLength > MAX_QUEUE_BYTES
+      ) {
+        throw new Error('MCP_HTTP_AUDIT_SINK_BACKPRESSURE');
+      }
+      await new Promise<void>((resolve, reject) => {
+        pending.push({ frame, resolve, reject });
+        pendingBytes += frame.byteLength;
+        if (!draining) {
+          draining = true;
+          drainTask = drain().finally(() => {
+            draining = false;
+          });
         }
-        await handle.sync();
       });
-      tail = operation.catch(() => undefined);
-      return operation;
     },
     close(): Promise<void> {
       closeTask ??= (async () => {
-        await tail;
         closed = true;
+        await drainTask;
         await handle.close();
       })();
       return closeTask;

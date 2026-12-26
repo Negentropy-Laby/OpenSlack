@@ -17,6 +17,7 @@ import {
   createOpenSlackMcpContext,
   type createOpenSlackMcpServer,
   createOpenSlackMcpStdioHost,
+  MIN_WORKFLOW_DECISION_TIMEOUT_MS,
   McpStdioProfileError,
   McpStdioLifecycleError,
   type OpenSlackMcpContext,
@@ -338,11 +339,15 @@ class McpProfileArgumentError extends Error {
 function parseWorkflowTimeoutOption(value: string | undefined, name: string): number | undefined {
   if (value === undefined) return undefined;
   if (!/^[0-9]{1,9}$/u.test(value)) {
-    throw new McpProfileArgumentError(`${name} must be an integer between 1000 and 3600000.`);
+    throw new McpProfileArgumentError(
+      `${name} must be an integer between ${MIN_WORKFLOW_DECISION_TIMEOUT_MS} and 3600000.`,
+    );
   }
   const parsed = Number(value);
-  if (parsed < 1_000 || parsed > 3_600_000) {
-    throw new McpProfileArgumentError(`${name} must be an integer between 1000 and 3600000.`);
+  if (parsed < MIN_WORKFLOW_DECISION_TIMEOUT_MS || parsed > 3_600_000) {
+    throw new McpProfileArgumentError(
+      `${name} must be an integer between ${MIN_WORKFLOW_DECISION_TIMEOUT_MS} and 3600000.`,
+    );
   }
   return parsed;
 }

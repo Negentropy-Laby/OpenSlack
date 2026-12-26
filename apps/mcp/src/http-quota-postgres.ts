@@ -159,7 +159,8 @@ export async function openPostgresMcpHttpQuota(
           const at = atInteger;
           const current = await client.query<BucketRow>(
             `SELECT tokens, updated_at::text AS updated_at FROM ${TABLE}
-             WHERE tenant_id = $1 AND workspace_id = $2 AND subject = $3`,
+             WHERE tenant_id = $1 AND workspace_id = $2 AND subject = $3
+             FOR UPDATE`,
             [tenantId, workspaceId, subject],
           );
           let tokens: number;
@@ -177,7 +178,8 @@ export async function openPostgresMcpHttpQuota(
                  FROM ${TABLE}
                  WHERE LEAST($1::double precision, tokens + GREATEST(0, $2::double precision - updated_at::double precision) / 1000.0 * $3::double precision) >= $1::double precision
                  ORDER BY updated_at ASC, subject ASC
-                 LIMIT 1`,
+                 LIMIT 1
+                 FOR UPDATE SKIP LOCKED`,
                 [options.capacity, at, options.refillPerSecond],
               );
               const evict = candidate.rows[0];
@@ -185,10 +187,18 @@ export async function openPostgresMcpHttpQuota(
                 await client.query('COMMIT');
                 return false;
               }
-              await client.query(
-                `DELETE FROM ${TABLE} WHERE tenant_id = $1 AND workspace_id = $2 AND subject = $3`,
-                [evict.tenant_id, evict.workspace_id, evict.subject],
+              // The capacity lock excludes competing admissions; the row lock
+              // excludes an existing principal's concurrent SELECT FOR UPDATE.
+              // Recheck occupancy after locking before evicting the candidate.
+              const lockedCount = await client.query<{ count: string }>(
+                `SELECT count(*)::text AS count FROM ${TABLE}`,
               );
+              if (Number(lockedCount.rows[0]!.count) >= maxPrincipals) {
+                await client.query(
+                  `DELETE FROM ${TABLE} WHERE tenant_id = $1 AND workspace_id = $2 AND subject = $3`,
+                  [evict.tenant_id, evict.workspace_id, evict.subject],
+                );
+              }
             }
             tokens = options.capacity;
             admitted = tokens >= 1;

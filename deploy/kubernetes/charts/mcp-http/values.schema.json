@@ -33,11 +33,7 @@
     },
     "image": {
       "type": "object",
-      "required": [
-        "repository",
-        "digest",
-        "pullPolicy"
-      ],
+      "required": ["repository", "digest", "pullPolicy"],
       "properties": {
         "repository": {
           "type": "string",
@@ -49,11 +45,7 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "pullPolicy": {
-          "enum": [
-            "IfNotPresent",
-            "Always",
-            "Never"
-          ]
+          "enum": ["IfNotPresent", "Always", "Never"]
         }
       }
     },
@@ -77,12 +69,7 @@
     },
     "tls": {
       "type": "object",
-      "required": [
-        "existingSecret",
-        "privateKeyKey",
-        "certificateKey",
-        "caKey"
-      ],
+      "required": ["existingSecret", "privateKeyKey", "certificateKey", "caKey"],
       "properties": {
         "existingSecret": {
           "type": "string",
@@ -104,9 +91,7 @@
     },
     "workspace": {
       "type": "object",
-      "required": [
-        "existingClaim"
-      ],
+      "required": ["existingClaim"],
       "properties": {
         "existingClaim": {
           "type": "string",
@@ -148,9 +133,7 @@
     },
     "authoring": {
       "type": "object",
-      "required": [
-        "enabled"
-      ],
+      "required": ["enabled"],
       "properties": {
         "enabled": {
           "type": "boolean"
@@ -163,10 +146,7 @@
     },
     "database": {
       "type": "object",
-      "required": [
-        "existingSecret",
-        "urlKey"
-      ],
+      "required": ["existingSecret", "urlKey"],
       "properties": {
         "existingSecret": {
           "type": "string",
@@ -230,10 +210,7 @@
           "pattern": "^(sha256:)?[0-9a-fA-F:]{64,95}$"
         },
         "quotaBackend": {
-          "enum": [
-            "sqlite",
-            "postgres"
-          ]
+          "enum": ["sqlite", "postgres"]
         },
         "quotaCapacity": {
           "type": "integer",
@@ -268,12 +245,7 @@
     },
     "governed": {
       "type": "object",
-      "required": [
-        "enabled",
-        "principalRef",
-        "stateRoot",
-        "humanAttestation"
-      ],
+      "required": ["enabled", "principalRef", "stateRoot", "humanAttestation"],
       "properties": {
         "enabled": {
           "type": "boolean"
@@ -288,11 +260,7 @@
         },
         "humanAttestation": {
           "type": "object",
-          "required": [
-            "enabled",
-            "principalId",
-            "clientCertificateSha256"
-          ],
+          "required": ["enabled", "principalId", "clientCertificateSha256"],
           "properties": {
             "enabled": {
               "type": "boolean"

@@ -28,6 +28,7 @@ export interface OpenSlackMcpHttpAuditEvent {
     | 'rate_limited'
     | 'conflict'
     | 'expired'
+    | 'decision_pending'
     | 'completed'
     | 'unavailable';
   readonly toolName?: string;
@@ -227,9 +228,9 @@ export function createOpenSlackMcpHttpHandler(
               tenantId: principal.tenantId,
             },
           }),
-      method: request.method ?? '',
+      method: /^[A-Z]{1,16}$/u.test(request.method ?? '') ? request.method! : 'OTHER',
       // Audit only the pathname: query strings can contain bearer material.
-      path: auditRequestPath(request),
+      path: auditRequestPath(request).slice(0, 2048),
       outcome,
       ...(toolName === undefined ? {} : { toolName }),
       ...(challengeId === undefined ? {} : { challengeId }),
@@ -263,19 +264,25 @@ export function createOpenSlackMcpHttpHandler(
   };
   return async (request, response) => {
     try {
+      let route: string;
       try {
-        const route = new URL(request.url ?? '/', 'http://localhost').pathname;
-        if (route === '/human-attestations' || route.startsWith('/human-attestations/')) {
-          if (!options.humanAttestation) {
-            await audit(undefined, 'not_found', request);
-            sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
-            return;
-          }
-          await options.humanAttestation(request, response);
-          return;
-        }
+        route = new URL(request.url ?? '/', 'http://localhost').pathname;
       } catch {
         sendJson(response, 400, { error: 'MCP_HTTP_BODY_INVALID' });
+        return;
+      }
+      if (route === '/human-attestations' || route.startsWith('/human-attestations/')) {
+        if (!options.humanAttestation) {
+          sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
+          return;
+        }
+        try {
+          await options.humanAttestation(request, response);
+        } catch {
+          if (!response.headersSent) {
+            sendJson(response, 503, { error: 'MCP_HTTP_UNAVAILABLE' });
+          }
+        }
         return;
       }
       let principal: OpenSlackMcpHttpPrincipal | undefined;
@@ -329,6 +336,7 @@ export function createOpenSlackMcpHttpHandler(
         return;
       }
       let mcpServer: OpenSlackMcpServer | undefined;
+      let executed = false;
       try {
         const context = await options.createContext(principal);
         mcpServer = createMcpServer(context, principal, request);
@@ -338,12 +346,24 @@ export function createOpenSlackMcpHttpHandler(
         });
         await mcpServer.sdkServer.connect(transport);
         await transport.handleRequest(request, response, body);
-        await audit(principal, 'completed', request);
+        executed = true;
       } catch {
-        await audit(principal, 'unavailable', request);
+        try {
+          await audit(principal, 'unavailable', request);
+        } catch {
+          // The primary execution failure still maps to the unavailable response.
+        }
         failUnavailableRequest(response);
       } finally {
         await mcpServer?.close().catch(() => undefined);
+      }
+      if (executed) {
+        try {
+          await audit(principal, 'completed', request);
+        } catch {
+          // The response is already delivered. Never destroy it or emit a false
+          // unavailable event after the governed tool may have mutated state.
+        }
       }
     } catch {
       failUnavailableRequest(response);

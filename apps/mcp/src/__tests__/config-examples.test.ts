@@ -148,4 +148,45 @@ describe('generic MCP client config examples', () => {
       expect(server.args.some((argument) => /\s/.test(argument))).toBe(true);
     },
   );
+
+  it.each([
+    ['windows', 'C:\\absolute\\path\\to\\bun.exe', 'C:\\absolute\\path with spaces\\OpenSlack'],
+    ['wsl', 'C:\\Windows\\System32\\wsl.exe', '/mnt/d/absolute/path with spaces/OpenSlack'],
+    ['unix', '/absolute/path/to/bun', '/absolute/path/with spaces/OpenSlack'],
+  ])(
+    'launches the %s workflow-authoring profile with a platform-valid cwd and explicit bun executable',
+    (platform, command, cwd) => {
+      const config = JSON.parse(
+        readFileSync(
+          resolve(
+            process.cwd(),
+            'templates',
+            'mcp-clients',
+            'examples',
+            `mcp-config.workflow-authoring.${platform}.json`,
+          ),
+          'utf8',
+        ),
+      ) as { mcpServers: { openslack: Record<string, unknown> } };
+      const launcher =
+        platform === 'wsl'
+          ? ['--cd', cwd, '--', '/absolute/path/to/bun', 'run']
+          : ['--cwd', cwd, 'run'];
+      expect(config.mcpServers.openslack).toEqual({
+        type: 'stdio',
+        command,
+        args: [
+          ...launcher,
+          'openslack',
+          'mcp',
+          'serve',
+          '--stdio',
+          '--profile',
+          'workflow-authoring',
+          '--principal-ref',
+          '<agent-id>',
+        ],
+      });
+    },
+  );
 });

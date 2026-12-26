@@ -70,7 +70,7 @@ const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 30_000;
 const DEFAULT_WORKFLOW_APPROVAL_TIMEOUT_MS = 300_000;
 const DEFAULT_WORKFLOW_AUTHORING_TIMEOUT_MS = 330_000;
-const MIN_WORKFLOW_DECISION_TIMEOUT_MS = 1_000;
+export const MIN_WORKFLOW_DECISION_TIMEOUT_MS = 5_000;
 const MAX_WORKFLOW_DECISION_TIMEOUT_MS = 3_600_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 512 * 1024;
 const MIN_MAX_OUTPUT_BYTES = 16 * 1024;
@@ -541,7 +541,11 @@ export class OpenSlackMcpCore {
         : workflowAuthoring
           ? this.#workflowAuthoringTimeoutMs
           : this.#timeoutMs;
-      const deadlineAt = new Date(callTime.getTime() + effectiveTimeoutMs).toISOString();
+      // Executor deadlines and wall-clock timers use Date.now(); do not derive an authoring
+      // deadline from an injectable runtime clock on a different time base.
+      const deadlineAt = new Date(
+        (workflowAuthoring ? Date.now() : callTime.getTime()) + effectiveTimeoutMs,
+      ).toISOString();
       if (demoReset) {
         result = await withTimeout(
           Promise.resolve(
@@ -580,12 +584,11 @@ export class OpenSlackMcpCore {
         );
         result = mutationMetadata.result;
       } else if (workflowApproval) {
-        const decisionBudgetMs = Math.max(
-          MIN_WORKFLOW_DECISION_TIMEOUT_MS / 2,
-          this.#workflowApprovalTimeoutMs -
-            Math.min(2_000, Math.floor(this.#workflowApprovalTimeoutMs * 0.1)),
-        );
-        const executionDeadlineAt = new Date(callTime.getTime() + decisionBudgetMs).toISOString();
+        // Reserve nothing from the human decision window: attestation requires at
+        // least MIN_BINDING_TTL_MS remaining after confirmation. The outer timer
+        // supplies the separate response grace.
+        const decisionBudgetMs = this.#workflowApprovalTimeoutMs;
+        const executionDeadlineAt = new Date(Date.now() + decisionBudgetMs).toISOString();
         mutationMetadata = await withTimeout(
           callWorkflowApprovalTool(
             workflowApproval,

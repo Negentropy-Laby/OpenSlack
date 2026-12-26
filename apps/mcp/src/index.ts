@@ -39,7 +39,7 @@ export type {
   WorkflowApprovalDecisionResult,
 } from './workflow-approvals.js';
 
-export { OpenSlackMcpCore } from './core.js';
+export { OpenSlackMcpCore, MIN_WORKFLOW_DECISION_TIMEOUT_MS } from './core.js';
 export type {
   OpenSlackMcpContent,
   OpenSlackMcpCoreOptions,
