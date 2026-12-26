@@ -6,6 +6,7 @@ import { analyzeStaticMeta } from '../internal/workflow-file-loader.js';
 import { executeDryRun } from '../execute.js';
 import { loadWorkflow } from '../loader.js';
 import { compileWorkflowSpec } from '../workflow-spec-compiler.js';
+import { WorkflowAuthoringService } from '../workflow-authoring-service.js';
 import { executeWorkflowSpec } from '../workflow-spec-executor.js';
 import { validateJsonSchemaSubset } from '../workflow-json-schema.js';
 import {
@@ -478,6 +479,14 @@ describe('WorkflowSpec hardening', () => {
     expect(loaded.meta.inputs?.objective?.default).toBe(tricky);
     const dryRun = await executeDryRun(loaded, { manifest: loaded.meta, args: {}, rootDir: root });
     expect(dryRun.errors).toEqual([]);
+    const service = new WorkflowAuthoringService({ rootDir: root });
+    const draft = await service.createDraft({ spec });
+    await service.publishDraft({ draftId: draft.draftId, expectedRevision: 1 });
+    const published = await loadWorkflow(
+      join(root, '.openslack', 'workflows', 'escape-roundtrip.mjs'),
+    );
+    expect(published.meta.description).toBe(tricky);
+    expect(published.meta.inputs?.objective?.default).toBe(tricky);
   });
 
   it('aborts executor work when the supplied runtime deadline has expired', async () => {
