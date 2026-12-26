@@ -1,0 +1,14 @@
+.git
+.github
+**/node_modules
+**/dist
+.openslack.local
+**/.openslack.local
+**/*.pem
+**/*.key
+**/.env
+**/.env.*
+secrets
+credentials
+coverage
+**/*.tsbuildinfo

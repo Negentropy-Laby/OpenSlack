@@ -28,5 +28,5 @@ Go verifier repeats PostgreSQL runner-store, restart, Prometheus, distribution a
 image gates.
 
 Passing these gates is `LOCAL_PASS` for the default-off lifecycle path. It is not evidence of GS9
-Workflow Control authority, authenticated Qoder Desktop, remote Connector, external effects,
+Workflow Control authority, authenticated MCP desktop client, remote Connector, external effects,
 release, live deployment, production readiness, review closure, or independent human approval.

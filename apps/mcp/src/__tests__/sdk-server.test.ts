@@ -17,7 +17,7 @@ import {
   type GraphQueryInput,
   type GraphReadMirrorObservation,
 } from '@openslack/organization-graph';
-import { OPENSLACK_READ_TOOL_NAMES, type OpenSlackReadToolName } from '@openslack/qoder-adapter';
+import { OPENSLACK_READ_TOOL_NAMES, type OpenSlackReadToolName } from '@openslack/mcp-adapter';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createOpenSlackMcpContext,

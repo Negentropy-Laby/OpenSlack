@@ -985,7 +985,7 @@ exhaustion is refused before barrier/archive publication. No evidence is trimmed
 | 23      | Shared: activity and display window use one cutoff function; visibility anchors remain independent.                                                 | MCP context/activity visibility and old-active-run cases.                                                         |
 | 24      | Shared: capture one execution row and consume the frozen unavailable-reason authority.                                                              | MCP projection/result-schema and runtime observation suites.                                                      |
 | 25      | Shared: lexical anti-alias and resolved-path equality remain distinct functions.                                                                    | Explicit Windows/POSIX path matrix; native alias/observer cases.                                                  |
-| 26      | Shared: MCP, Qoder and plugin consume the same confirmation grammar through a pure leaf.                                                            | Core grammar bounds, Qoder result schema and plugin confirmation cases.                                           |
+| 26      | Shared: MCP, MCP client and plugin consume the same confirmation grammar through a pure leaf.                                                       | Core grammar bounds, MCP client result schema and plugin confirmation cases.                                      |
 | 27      | Internal clock port added; default remains real UTC. No claim to fix clock skew or renew authority.                                                 | Independent host/peer clocks at expiry and invalid-clock boundaries.                                              |
 | 28      | Finite-clock denial retained in shared logic; no unreachable-production or clock-safety claim.                                                      | Single-sample clock counters and malformed-clock negatives.                                                       |
 | 29      | Named pending confirmation limit remains exactly 128 and independent of evidence limits.                                                            | Core fixed-value assertion and Vault capacity/expiry cases.                                                       |
@@ -1220,3 +1220,7 @@ independent review are recorded separately in the external simplification
 batch and PR body after publication, keeping this prepublication ledger entry
 and the candidate's own history immutable. This entry is not a new full native
 run, a human approval, a release decision or a real-model qualification.
+
+## 勘误：历史命名脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械替换了厂商专属名称、标签和路径，以保持当前工作树零残留。替换后的 `MCP client`/`MCP_STDIO_CONFORMANCE_PASS` 等措辞以及当前链接只表示脱敏后的可读引用，不是原始历史事实，也不证明任何新的兼容性或运行结果。原始文本可由该提交的父对象按路径恢复；当前替代证据/契约应查阅 `docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md`、`docs/security/mcp-trust-boundary.md` 与 `docs/evidence/mcp-client-evidence.md`。历史结论仍以原始对象和真实 GitHub merge commit 为准，本次编辑不改写历史结论。

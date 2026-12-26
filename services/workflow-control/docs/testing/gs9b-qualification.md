@@ -69,6 +69,6 @@ Passing these gates is `GS9-B LOCAL_PASS` for the isolated authority spine only.
 TypeScript-to-Go differential parity, a user-visible Go read path, active new-record routing,
 checkpoint/resume runtime delivery, workflow-effect execution, cumulative provider-budget
 enforcement, a production canary, higher-epoch rollback, old-record migration, TypeScript writer
-deletion, authenticated Qoder Desktop, remote Connector/OAuth, live deployment, release,
+deletion, authenticated MCP desktop client, remote Connector/OAuth, live deployment, release,
 production readiness, review closure, or independent human approval. Those remain separate later
 stages and evidence claims.

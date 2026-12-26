@@ -7,18 +7,22 @@ import {
   OPENSLACK_READ_TOOL_NAMES,
   OPENSLACK_TOOL_CATALOG_COMPOSITION,
   OPENSLACK_WORKFLOW_APPROVAL_TOOL_NAMES,
+  OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION,
+  OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES,
   ToolInputValidationError,
   assertNominalOpenSlackToolCatalog,
   createOpenSlackMcpResult,
   getOpenSlackToolCatalog,
   isOpenSlackMutationToolName,
   isOpenSlackReadToolName,
+  isOpenSlackWorkflowAuthoringToolName,
   upgradeOpenSlackMcpResult,
   validateToolInput,
   type OpenSlackMcpResult,
   type OpenSlackMcpResultV2,
   type OpenSlackToolName,
-} from '@openslack/qoder-adapter';
+  type OpenSlackWorkflowAuthoringToolName,
+} from '@openslack/mcp-adapter';
 import type { OpenSlackMcpContext } from './context.js';
 import { OpenSlackMcpProtocolError, safeToolError, type OpenSlackMcpToolError } from './errors.js';
 import { projectToolData } from './projections.js';
@@ -39,6 +43,7 @@ import {
   type WorkflowApprovalToolResult,
 } from './tools/workflow-approvals.js';
 import { evidenceFrom, normalizeEvidenceReferences } from './tools/shared.js';
+import { callWorkflowAuthoringTool } from './tools/workflow-authoring.js';
 
 export interface OpenSlackMcpContent {
   readonly type: 'text';
@@ -53,12 +58,20 @@ export interface OpenSlackMcpToolCallResult {
 
 export interface OpenSlackMcpCoreOptions {
   readonly timeoutMs?: number;
+  readonly workflowApprovalTimeoutMs?: number;
+  readonly workflowAuthoringTimeoutMs?: number;
   readonly maxOutputBytes?: number;
+  /** Host-supplied authorization gate evaluated before any tool executes. */
+  readonly authorizeTool?: (toolName: string, args: unknown) => boolean | Promise<boolean>;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 30_000;
+const DEFAULT_WORKFLOW_APPROVAL_TIMEOUT_MS = 300_000;
+const DEFAULT_WORKFLOW_AUTHORING_TIMEOUT_MS = 330_000;
+export const MIN_WORKFLOW_DECISION_TIMEOUT_MS = 5_000;
+const MAX_WORKFLOW_DECISION_TIMEOUT_MS = 3_600_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 512 * 1024;
 const MIN_MAX_OUTPUT_BYTES = 16 * 1024;
 const MAX_MAX_OUTPUT_BYTES = 512 * 1024;
@@ -303,6 +316,30 @@ const AUTHORITY_SOURCES = Object.freeze({
   openslack_cancel_plan: Object.freeze(['openslack.governed_plan_store']),
   openslack_decide_workflow_approval: Object.freeze(['openslack.workflow_effect_approval_v2']),
   openslack_demo_reset: Object.freeze(['openslack.local_demo_fixture']),
+  openslack_list_workflow_capabilities: Object.freeze(['openslack.workflow_spec_contract']),
+  openslack_list_workflow_templates: Object.freeze([
+    'openslack.workflow_authoring_store',
+    'openslack.workflow_spec_contract',
+  ]),
+  openslack_create_workflow_draft: Object.freeze(['openslack.workflow_authoring_store']),
+  openslack_get_workflow_draft: Object.freeze(['openslack.workflow_authoring_store']),
+  openslack_update_workflow_draft: Object.freeze(['openslack.workflow_authoring_store']),
+  openslack_validate_workflow_draft: Object.freeze([
+    'openslack.workflow_authoring_store',
+    'openslack.workflow_spec_contract',
+  ]),
+  openslack_preview_workflow_draft: Object.freeze([
+    'openslack.workflow_authoring_store',
+    'openslack.workflow_spec_contract',
+  ]),
+  openslack_dry_run_workflow_draft: Object.freeze([
+    'openslack.workflow_authoring_store',
+    'openslack.workflow_spec_contract',
+  ]),
+  openslack_publish_workflow_draft: Object.freeze([
+    'openslack.workflow_authoring_store',
+    'openslack.workflow_spec_contract',
+  ]),
 }) satisfies Readonly<Record<OpenSlackToolName, readonly string[]>>;
 
 function observedAt(value: unknown, fallback: Date): string {
@@ -320,14 +357,45 @@ function assertFrozenCatalog(
   includeDemoReset: boolean,
   includeGovernedMutations: boolean,
   includeWorkflowApproval: boolean,
+  includeWorkflowAuthoring: boolean,
 ): void {
   const catalog = getOpenSlackToolCatalog({
     includeDemoReset,
     includeGovernedMutations,
     includeWorkflowApproval,
+    includeWorkflowAuthoring,
   });
   assertNominalOpenSlackToolCatalog(catalog);
   const { components, profiles } = OPENSLACK_TOOL_CATALOG_COMPOSITION;
+  if (includeWorkflowAuthoring) {
+    const expectedLength = OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION.profileTotal;
+    if (
+      includeDemoReset ||
+      includeGovernedMutations ||
+      includeWorkflowApproval ||
+      catalog.length !== expectedLength ||
+      OPENSLACK_READ_TOOL_NAMES.length !== components.read ||
+      OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES.length !==
+        OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION.authoringTools ||
+      components.read + OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION.authoringTools !==
+        expectedLength ||
+      !Object.isFrozen(catalog)
+    ) {
+      throw new Error('READ_TOOL_CATALOG_INVALID');
+    }
+    const catalogNames = catalog.map((tool) => tool.name);
+    if (
+      new Set(catalogNames).size !== expectedLength ||
+      OPENSLACK_READ_TOOL_NAMES.some((name) => !catalogNames.includes(name)) ||
+      OPENSLACK_READ_TOOL_NAMES.some((name) => !(name in OPENSLACK_READ_TOOL_HANDLERS)) ||
+      OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES.some((name) => !catalogNames.includes(name)) ||
+      catalogNames.includes(OPENSLACK_DEMO_RESET_TOOL_NAME) ||
+      OPENSLACK_MUTATION_TOOL_NAMES.some((name) => catalogNames.includes(name))
+    ) {
+      throw new Error('READ_TOOL_CATALOG_DRIFT');
+    }
+    return;
+  }
   const expectedProfileLength = includeWorkflowApproval
     ? profiles.humanAttested
     : includeGovernedMutations
@@ -367,20 +435,28 @@ function assertFrozenCatalog(
 export class OpenSlackMcpCore {
   readonly #context: OpenSlackMcpContext;
   readonly #timeoutMs: number;
+  readonly #workflowApprovalTimeoutMs: number;
+  readonly #workflowAuthoringTimeoutMs: number;
   readonly #maxOutputBytes: number;
   readonly #catalog: ReturnType<typeof getOpenSlackToolCatalog>;
+  readonly #authorizeTool:
+    | ((toolName: string, args: unknown) => boolean | Promise<boolean>)
+    | undefined;
 
   constructor(context: OpenSlackMcpContext, options: OpenSlackMcpCoreOptions = {}) {
     assertFrozenCatalog(
       context.demoReset !== undefined,
       context.governedMutations !== undefined,
       context.workflowApprovalAuthority !== undefined,
+      context.workflowAuthoringPrincipal !== undefined,
     );
     this.#context = context;
+    this.#authorizeTool = options.authorizeTool;
     this.#catalog = getOpenSlackToolCatalog({
       includeDemoReset: context.demoReset !== undefined,
       includeGovernedMutations: context.governedMutations !== undefined,
       includeWorkflowApproval: context.workflowApprovalAuthority !== undefined,
+      includeWorkflowAuthoring: context.workflowAuthoringPrincipal !== undefined,
     });
     this.#timeoutMs = boundedInteger(
       options.timeoutMs,
@@ -388,6 +464,20 @@ export class OpenSlackMcpCore {
       MIN_TIMEOUT_MS,
       MAX_TIMEOUT_MS,
       'timeoutMs',
+    );
+    this.#workflowApprovalTimeoutMs = boundedInteger(
+      options.workflowApprovalTimeoutMs,
+      DEFAULT_WORKFLOW_APPROVAL_TIMEOUT_MS,
+      MIN_WORKFLOW_DECISION_TIMEOUT_MS,
+      MAX_WORKFLOW_DECISION_TIMEOUT_MS,
+      'workflowApprovalTimeoutMs',
+    );
+    this.#workflowAuthoringTimeoutMs = boundedInteger(
+      options.workflowAuthoringTimeoutMs,
+      DEFAULT_WORKFLOW_AUTHORING_TIMEOUT_MS,
+      MIN_WORKFLOW_DECISION_TIMEOUT_MS,
+      MAX_WORKFLOW_DECISION_TIMEOUT_MS,
+      'workflowAuthoringTimeoutMs',
     );
     this.#maxOutputBytes = boundedInteger(
       options.maxOutputBytes,
@@ -410,11 +500,24 @@ export class OpenSlackMcpCore {
       this.#context.governedMutations;
     const workflowApproval =
       name === 'openslack_decide_workflow_approval' && this.#context.workflowApprovalAuthority;
-    if (!isOpenSlackReadToolName(name) && !demoReset && !governedMutation && !workflowApproval) {
+    const workflowAuthoring =
+      isOpenSlackWorkflowAuthoringToolName(name) && this.#context.workflowAuthoringPrincipal
+        ? name
+        : undefined;
+    if (
+      !isOpenSlackReadToolName(name) &&
+      !demoReset &&
+      !governedMutation &&
+      !workflowApproval &&
+      !workflowAuthoring
+    ) {
       throw new OpenSlackMcpProtocolError(-32602, `Unknown tool: ${name}`);
     }
     const definition = this.#catalog.find((tool) => tool.name === name);
     if (!definition) throw new OpenSlackMcpProtocolError(-32602, `Unknown tool: ${name}`);
+    if (this.#authorizeTool && !(await this.#authorizeTool(name, args))) {
+      throw new OpenSlackMcpProtocolError(-32602, 'Tool not authorized');
+    }
 
     let input: Readonly<Record<string, unknown>>;
     try {
@@ -433,7 +536,16 @@ export class OpenSlackMcpCore {
     let mutationMetadata: GovernedMutationToolResult | WorkflowApprovalToolResult | undefined;
     try {
       const controller = new AbortController();
-      const deadlineAt = new Date(callTime.getTime() + this.#timeoutMs).toISOString();
+      const effectiveTimeoutMs = workflowApproval
+        ? this.#workflowApprovalTimeoutMs
+        : workflowAuthoring
+          ? this.#workflowAuthoringTimeoutMs
+          : this.#timeoutMs;
+      // Executor deadlines and wall-clock timers use Date.now(); do not derive an authoring
+      // deadline from an injectable runtime clock on a different time base.
+      const deadlineAt = new Date(
+        (workflowAuthoring ? Date.now() : callTime.getTime()) + effectiveTimeoutMs,
+      ).toISOString();
       if (demoReset) {
         result = await withTimeout(
           Promise.resolve(
@@ -472,9 +584,11 @@ export class OpenSlackMcpCore {
         );
         result = mutationMetadata.result;
       } else if (workflowApproval) {
-        const executionDeadlineAt = new Date(
-          callTime.getTime() + Math.max(50, Math.floor(this.#timeoutMs * 0.8)),
-        ).toISOString();
+        // Reserve nothing from the human decision window: attestation requires at
+        // least MIN_BINDING_TTL_MS remaining after confirmation. The outer timer
+        // supplies the separate response grace.
+        const decisionBudgetMs = this.#workflowApprovalTimeoutMs;
+        const executionDeadlineAt = new Date(Date.now() + decisionBudgetMs).toISOString();
         mutationMetadata = await withTimeout(
           callWorkflowApprovalTool(
             workflowApproval,
@@ -484,11 +598,23 @@ export class OpenSlackMcpCore {
               deadlineAt: executionDeadlineAt,
             }),
           ),
-          this.#timeoutMs,
+          this.#workflowApprovalTimeoutMs,
           controller,
           'WORKFLOW_APPROVAL_TIMEOUT',
         );
         result = mutationMetadata.result;
+      } else if (workflowAuthoring) {
+        result = await withTimeout(
+          callWorkflowAuthoringTool(
+            this.#context,
+            workflowAuthoring as OpenSlackWorkflowAuthoringToolName,
+            input,
+            Object.freeze({ signal: controller.signal, deadlineAt }),
+          ),
+          this.#workflowAuthoringTimeoutMs,
+          controller,
+          'WORKFLOW_AUTHORING_TIMEOUT',
+        );
       } else {
         result = await withTimeout(
           OPENSLACK_READ_TOOL_HANDLERS[name as keyof typeof OPENSLACK_READ_TOOL_HANDLERS](
@@ -595,6 +721,11 @@ export class OpenSlackMcpCore {
           const safe = safeToolError(error);
           result = toolErrorResult(safe);
         }
+      } else if (workflowAuthoring && error instanceof ToolDeadlineExceededError) {
+        result = failedResult(
+          'WORKFLOW_AUTHORING_TIMEOUT',
+          'The workflow authoring deadline expired; the request was cancelled and scratch state will be cleaned.',
+        );
       } else {
         const safe = safeToolError(error);
         result = toolErrorResult(safe);
@@ -606,7 +737,7 @@ export class OpenSlackMcpCore {
       const projectedRawData =
         safeRawData === undefined
           ? undefined
-          : demoReset || governedMutation || workflowApproval
+          : demoReset || governedMutation || workflowApproval || workflowAuthoring
             ? safeRawData
             : projectToolData(name as Parameters<typeof projectToolData>[0], safeRawData);
       const projectedData =
@@ -629,7 +760,9 @@ export class OpenSlackMcpCore {
         correlationId: mutationMetadata?.correlationId ?? requestCorrelationId,
         authority: {
           mode:
-            demoReset || governedMutation || workflowApproval ? 'governed_mutation' : 'projection',
+            demoReset || governedMutation || workflowApproval || workflowAuthoring
+              ? 'governed_mutation'
+              : 'projection',
           sources: AUTHORITY_SOURCES[toolName],
           observedAt: observedAt(projectedData, callTime),
         },
@@ -666,7 +799,7 @@ export class OpenSlackMcpCore {
                 correlationId: mutationMetadata?.correlationId ?? requestCorrelationId,
                 authority: {
                   mode:
-                    demoReset || governedMutation || workflowApproval
+                    demoReset || governedMutation || workflowApproval || workflowAuthoring
                       ? 'governed_mutation'
                       : 'projection',
                   sources: AUTHORITY_SOURCES[toolName],
@@ -701,7 +834,7 @@ export class OpenSlackMcpCore {
               correlationId: mutationMetadata?.correlationId ?? requestCorrelationId,
               authority: {
                 mode:
-                  demoReset || governedMutation || workflowApproval
+                  demoReset || governedMutation || workflowApproval || workflowAuthoring
                     ? 'governed_mutation'
                     : 'projection',
                 sources: AUTHORITY_SOURCES[toolName],

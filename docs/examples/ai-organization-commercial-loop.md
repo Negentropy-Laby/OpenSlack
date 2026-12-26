@@ -15,7 +15,7 @@ sources:
 
 ## Product claim
 
-Qoder Work is the manager-facing conversational entry point. OpenSlack owns workflow execution,
+MCP client is the manager-facing conversational entry point. OpenSlack owns workflow execution,
 agent routing, governance, evidence, and projections. GitHub owns formal Issues, Pull Requests,
 Reviews, and merge state. A read-only console may display projections but never becomes a second
 write path or source of truth.
@@ -79,7 +79,7 @@ version. They are not observed savings or revenue.
 
 | Surface            | Authority                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------- |
-| Qoder Work         | Describe goals, invoke allowlisted tools, display results                             |
+| MCP client         | Describe goals, invoke allowlisted tools, display results                             |
 | OpenSlack Workflow | Call configured agents and return structured artifact data                            |
 | Rehearsal adapter  | Materialize artifacts and, only in explicit live mode, request governed GitHub writes |
 | GitHub             | Store formal tasks, review decisions, PR state, and adoption                          |
@@ -92,7 +92,7 @@ its draft PR uses OpenSlack governed delivery with exact-head evidence.
 ## Evidence vocabulary
 
 - `LOCAL_PASS`: schemas, fixtures, workflow routing, and local rehearsal are verified.
-- `QODER_VERIFIED`: a current Qoder installation has exercised the MCP and Skill path.
+- `MCP_STDIO_CONFORMANCE_PASS`: a current MCP client installation has exercised the standard MCP stdio path.
 - `GITHUB_REHEARSED`: the named repository contains the bot-authored Issues and synchronized draft
   PR from a successful live rehearsal.
 - `INTERVIEW_READY`: the current live and recorded fallback paths have both passed the checklist.

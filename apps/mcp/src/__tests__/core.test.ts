@@ -15,7 +15,7 @@ import {
   OPENSLACK_READ_TOOL_NAMES,
   validateOpenSlackMcpResultV2,
   type OpenSlackReadToolName,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import {
   createOpenSlackMcpContext,
   type OpenSlackReadModelPorts,

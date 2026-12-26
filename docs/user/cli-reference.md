@@ -40,7 +40,7 @@ Complete CLI reference for the OpenSlack Agent Company OS.
 | See team state across events and PRs             | `openslack collaboration dashboard`                                              | Projection-only; does not create dashboard-specific state.                                           |
 | Read evidence-backed business outcomes           | `openslack collaboration business-outcomes --format markdown`                    | Every metric retains observed, configured-estimate, or unknown basis and evidence.                   |
 | Build bounded local graph evidence               | `openslack graph snapshot build --scenario <registered-id> --from <json>`        | Sealed Software Delivery or Contract-to-Delivery import with CAS; replacements require exact cursor. |
-| Connect Qoder Work                               | `openslack mcp serve --stdio`                                                    | Defaults to exactly 12 read-only v2 business/graph tools over local stdio.                           |
+| Connect MCP client                               | `openslack mcp serve --stdio`                                                    | Defaults to exactly 12 read-only v2 business/graph tools over local stdio.                           |
 | Record a handoff or decision                     | `openslack collaboration handoff ...` / `openslack collaboration decision ...`   | Creates auditable collaboration objects.                                                             |
 | Keep the org profile in sync                     | `openslack collaboration workflow profile-sync check`                            | Profile Sync Robot checks and previews are read-only; `run` requires confirmation.                   |
 | Start a conversation with an agent               | `openslack conversation start --title "..."`                                     | Creates a typed thread with JSONL persistence and secret scanning.                                   |
@@ -854,105 +854,33 @@ Steward still re-runs PRMS and blocks unless all gates pass.
 
 When an LLM provider is configured (`OPENSLACK_LLM_PROVIDER`, `OPENSLACK_LLM_MODEL`, `OPENSLACK_LLM_API_KEY`), OpenSlack uses LLM-first intent classification. The deterministic keyword router serves as fallback when the LLM is unavailable or returns an invalid response. Without LLM configuration, all routing uses the keyword router. LLM output is restricted to registered OpenSlack actions; raw shell commands are rejected.
 
-## Qoder Work MCP
+## OpenSlack MCP
 
-| Command                                                                                                                                                                                                                                                                                                                                                                                     | Purpose                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `openslack mcp serve --stdio`                                                                                                                                                                                                                                                                                                                                                               | Default to the frozen 12-tool, read-only `openslack.mcp_result.v2` catalog                                           |
-| `openslack mcp serve --stdio --profile read-only`                                                                                                                                                                                                                                                                                                                                           | Explicitly select the same exact 12-tool read-only catalog                                                           |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> [--workspace-id <asserted-workspace-id>]`                                                                                                                                                                                                                                                                     | Select the exact 16-tool governed agent catalog from an active registry/runtime binding                              |
-| `openslack mcp serve --stdio --graph-read-mirror-origin http://127.0.0.1:18181`                                                                                                                                                                                                                                                                                                             | Mirror successful Graph query/explain reads to Go for bounded differential audit while returning TypeScript results  |
-| `openslack mcp serve --stdio --graph-read-canary-backend go --graph-read-canary-routing-epoch <n> --graph-read-canary-tenant <workspace-id> --graph-read-canary-scenarios <ids> --graph-read-canary-expires-at <timestamp> --graph-read-canary-origin <origin> --graph-read-canary-build-sha <sha>`                                                                                         | Route only the exact bounded scenario allowlist to the epoch/build-bound Go read authority without fallback          |
-| `openslack mcp serve --stdio --graph-read-canary-backend ts-local --graph-read-canary-routing-epoch <higher-n> --graph-read-canary-tenant <workspace-id> --graph-read-canary-scenarios <ids> --graph-read-canary-expires-at <timestamp>`                                                                                                                                                    | Explicitly roll the selected scenarios back to TypeScript under a higher routing epoch                               |
-| `openslack mcp serve --stdio --graph-read-authority-backend go --graph-read-authority-routing-epoch <n> --graph-read-authority-tenant <workspace-id> --graph-read-authority-expires-at <timestamp> --graph-read-authority-origin <origin> --graph-read-authority-build-sha <sha>`                                                                                                           | Select the Go-owned Graph head/query/explain authority globally for every scenario without fallback                  |
-| `openslack mcp serve --stdio --graph-read-authority-backend ts-local --graph-read-authority-routing-epoch <higher-n> --graph-read-authority-tenant <workspace-id> --graph-read-authority-expires-at <timestamp>`                                                                                                                                                                            | Explicitly roll the global Graph read authority back to TypeScript under a higher epoch                              |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> --governance-authority-backend go --governance-authority-routing-epoch <n> --governance-authority-tenant <workspace-id> --governance-authority-origin <origin> --governance-authority-build-sha <sha> --governance-authority-caller <caller-id> --governance-authority-expires-at <timestamp>`                | Route only newly created governed plans to the epoch-bound Go/PostgreSQL writer; existing plans keep their writer    |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> --governance-authority-backend ts-local --governance-authority-routing-epoch <higher-n> --governance-authority-tenant <workspace-id> [--governance-authority-origin <origin> --governance-authority-build-sha <sha> --governance-authority-caller <caller-id> --governance-authority-expires-at <timestamp>]` | Route only new plans back to TypeScript; retain the complete Go transport while older Go plans drain                 |
-| `openslack mcp attestation status`                                                                                                                                                                                                                                                                                                                                                          | Inspect sanitized local human-subject mapping and controlling-TTY readiness                                          |
-| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                                                                                                                                                                                                                                                                                                       | Bind the current OS subject hash to one asserted human principal; no raw subject or credential is persisted          |
-| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id> [--workspace-id <asserted-workspace-id>]`                                                                                                                                                                                                                                     | Select the exact 17-tool profile only after both the agent binding and independent local human attestation self-test |
+OpenSlack serves standard Model Context Protocol clients over local STDIO and optionally over
+remote HTTPS. The client product is not part of the profile or authorization model. Profiles
+are fixed at process startup; use a new process and client session to discover another catalog.
 
-Build current graph evidence explicitly before querying it:
+| Command                                                                                                        | Purpose                                                                                              |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `openslack mcp serve --stdio`                                                                                  | Start the default fixed 12-tool read-only profile.                                                   |
+| `openslack mcp serve --stdio --profile read-only`                                                              | Explicitly select the same 12 read-only tools.                                                       |
+| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                 | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools.  |
+| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>` | Add independent local TTY human attestation to the governed profile; 17 tools.                       |
+| `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                          | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools in this profile. |
+| `openslack mcp serve --stdio --profile human-attested ... --workflow-approval-timeout-ms <ms>`                 | Set the human decision window (default 300000; 5000–3600000).                                        |
+| `openslack mcp serve --stdio --profile workflow-authoring ... --workflow-authoring-timeout-ms <ms>`            | Set the authoring call/dry-run deadline (default 330000; 5000–3600000).                              |
+| `openslack mcp attestation status`                                                                             | Inspect local human-subject mapping status.                                                          |
+| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                          | Bind the current local OS subject to a human principal assertion.                                    |
 
-```bash
-openslack graph snapshot build \
-  --scenario software-delivery \
-  --from ./evidence/software-delivery.json \
-  --scenario-instance <scenario-instance-id> \
-  --format json
-```
+Optional Graph read mirror/canary and governance-authority routing flags remain available as
+separate explicit authorities and cannot grant principal or mutation permissions. Remote HTTPS
+profiles, authentication, and quota are configured at service startup. A service instance binds
+one verified subject to one configured principal; deploy separately for independent agents.
 
-Use `--from-stdin` instead of `--from <path>` for a bounded pipeline. Exactly
-one source is required. The importer reads at most 4 MiB, rejects symlink or
-reparse sources and files that change identity while being read, applies the
-strict Software Delivery source contract, and publishes only through the local
-graph store's compare-and-swap boundary.
-
-To publish the same deterministic projection to the GS3-C Go authority, add the complete
-`--authority-backend go`, `--authority-routing-epoch`, `--authority-tenant`,
-`--authority-origin`, and `--authority-build-sha` binding. The command succeeds only after an exact
-durable `accepted` or `duplicate` ingest receipt; `reconciliation_required`, conflict, transport,
-or invalid receipt fails closed. `--authority-backend ts-local` is explicit documentation of the
-local writer and accepts none of the Go transport flags.
-
-The sealed host dispatch accepts `software-delivery` and
-`contract-to-delivery-lite` under the same locked 4 MiB input ceiling. Pack
-files cannot provide code or select a projector. For the checked-in composite
-fixture:
-
-```bash
-openslack graph snapshot build \
-  --scenario contract-to-delivery-lite \
-  --from packages/organization-graph/src/fixtures/contract-to-delivery-source.json \
-  --scenario-instance scenario-contract-delivery-001 \
-  --format json
-```
-
-The first publication omits `--expected-cursor`. Every replacement must supply
-the exact current cursor:
-
-```bash
-openslack graph snapshot build \
-  --scenario software-delivery \
-  --from ./evidence/software-delivery-next.json \
-  --scenario-instance <scenario-instance-id> \
-  --expected-cursor <current-cursor>
-```
-
-There is no force or overwrite option. A missing, stale, or concurrently
-changed expected cursor returns `GRAPH_STORE_CURSOR_CONFLICT`. The command
-writes only to `.openslack.local/graph` in the current workspace, performs no
-GitHub or live-evidence collection, and is intentionally side-effecting. It is
-not an MCP read tool.
-
-Repository contributors can exercise the complete credential-free governed local path with:
-
-```bash
-bun run demo:contract-delivery
-```
-
-The path-free result distinguishes real governed local-store evidence from the
-`demo_fixture` business chain and reports live GitHub and Qoder Desktop as `not_run`.
-
-Repository qualification entrypoints are intentionally separate from the product MCP command:
-
-```bash
-bun run qualification:human-attested -- \
-  --human-principal human:founder \
-  --confirm
-
-bun run qualification:qoder-desktop -- prepare --format json
-bun run qualification:qoder-desktop -- verify --receipt <local-receipt.json>
-```
-
-The first command requires a real controlling `CON` or `/dev/tty`, an exact human `APPROVE`
-response, the production 17-tool composition, durable CAS/audit readback, and cleanup of its
-isolated temporary authority. The Desktop `prepare` command requires a clean Windows checkout and
-generates a credential-free stock Connector, fixed 12-tool call plan, sealed manifest, stale and
-missing graph fixtures, and pending local receipt. `verify` rejects tool-order, blocker,
-permission, Skill-trigger, candidate, Qoder-build, Config, call-plan, Skill-hash, timestamp, or
-credential drift. Neither command grants live GitHub, notification, policy, shell, or registry
-authority.
+Read-only projections are not mutations. Governed mutations require registry/runtime identity,
+permission snapshots, and the separate confirmation capability. Effect approval is distinct
+from both client prompts and GitHub review. Workflow publication is untrusted; it does not grant
+trust, dynamically register tools, activate execution, or approve effects.
 
 Every MCP profile reserves stdout for protocol frames and opens no listening
 socket. Default and explicit `read-only` accept no authority-binding argument
@@ -961,8 +889,8 @@ and expose no mutation tool. `agent-bound` requires
 entry and matching CLI runtime identity. An optional `--workspace-id` is an
 equality assertion against canonical `openslack.yaml`, never an override.
 
-`--graph-read-mirror-origin` is a GS3-A differential-qualification option available to all three
-profiles. The default accepts one exact credential-free loopback HTTP IP origin. Add
+`--graph-read-mirror-origin` is a GS3-A differential-qualification option available to every
+profile. The default accepts one exact credential-free loopback HTTP IP origin. Add
 `--graph-read-mirror-network internal` only to opt into a private or link-local IP literal; the
 network option without an origin, DNS/public/wildcard targets, URLs with credentials or paths, and
 redirects fail closed. Origins require canonical URL spelling: use `[::1]` for IPv6 loopback;
@@ -980,7 +908,7 @@ mirror audit event. Audit append failure emits the fixed
 option is not a Go read-authority cutover or per-request fallback switch.
 
 `--graph-read-canary-backend` is the separately reviewed GS3-B authority selector and is also
-available to all three unchanged profiles. Supplying any canary flag requires the complete common
+available to every profile. Supplying any canary flag requires the complete common
 policy: backend, positive canonical safe-integer routing epoch, canonical workspace/tenant
 assertion, one to 16 comma-separated scenario-instance IDs, and an expiry in the next seven days.
 The policy is immutable for the process. `go` additionally requires an exact credential-free
@@ -997,8 +925,7 @@ freshness gate as TypeScript before the result or served audit is released; stal
 cursors retain the five-minute TTL and bind routing epoch in v2: v1 and cross-epoch tokens return
 `GRAPH_QUERY_CURSOR_MISMATCH`, while expired same-epoch tokens return
 `GRAPH_QUERY_CURSOR_EXPIRED`. No cursor is translated across backends. The canary does not change
-tool names, input schemas, `openslack.mcp_result.v2`, Qoder Skill behavior, profile counts, or
-mutation/approval authority.
+tool names, input schemas, `openslack.mcp_result.v2`, profile counts, or mutation/approval authority.
 
 `--graph-read-authority-backend` is the GS3-C global selector. Its common policy requires backend,
 positive canonical routing epoch, canonical workspace/tenant assertion, and an expiry in the next
@@ -1008,7 +935,7 @@ The policy selects every scenario and is mutually exclusive with mirror and cana
 Authority query cursors are v2 tokens bound to the epoch; old v1, expired, and cross-epoch tokens
 fail without translation. A successful Go read or explicit rollback must commit its redacted audit
 before release. This moves only the derived Graph head/query/explain authority and changes no
-12/16/17 catalog, tool schema, Qoder Skill, plan confirmation, Workflow effect approval, local
+12/16/17 catalog, tool schema, plan confirmation, Workflow effect approval, local
 human attestation, GitHub review, remote Connector, live, release, or production claim.
 
 Go-authority publication and `ts-local` publication are intentionally disjoint; there is no hidden
@@ -1048,21 +975,20 @@ reconciled and its pending audit delivery is recorded. A Go or PostgreSQL outage
 create, confirm, cancel, and transition work for affected Go-routed plan IDs; it never triggers a
 local write or per-request fallback.
 
-Governed-plan enumeration is intentionally local-only in GS6. The Go authority exposes bounded
-point reads by known `planId`, not an unbounded list route, so local plan lists and dashboards that
-use the routed store's `list()` do not include Go-routed records and must not be treated as a total
-plan count. Preserve the `planId` from MCP preview/confirmation receipts and correlate it with the
-Governance Control point read and Collaboration audit evidence during drain and reconciliation.
+The governed MCP composition reads pending plans through the routed governed-plan store, including
+Go-routed records visible through that authoritative reader. Point reads remain bounded by a known
+`planId`; preserve the `planId` from preview/confirmation receipts and correlate it with the
+Governance Control read and Collaboration audit evidence during drain and reconciliation.
 
 The 16-tool profile adds only Scenario/Workflow preview plus plan
 confirm/cancel. It exposes no shell, generic command, human workflow decision,
 GitHub approval/direct merge, policy, registry, or permission mutation. If
 principal, permission, workspace, catalog, audit, executor, or store
 initialization fails, startup fails without exposing a partial or read-only
-fallback catalog. Diagnostics use stderr only. Qoder MCP permission remains
+fallback catalog. Diagnostics use stderr only. Client permission prompts remain
 separate from OpenSlack plan confirmation and from an authorized human GitHub
-review. Connector examples for Windows, WSL, and Unix are documented in
-[`developer/qoder-mcp.md`](../architecture/integrations/qoder-mcp.md).
+review. Credential-free examples for Windows, WSL, and Unix are under
+[`templates/mcp-clients/examples`](../../templates/mcp-clients/examples/mcp-config.unix.json).
 
 `human-attested` additionally requires `--human-principal`, which is only an
 equality assertion against `.openslack.local/mcp/human-subjects.json`. The
@@ -1086,14 +1012,13 @@ observational audit event described above.
 Only an explicitly injected local demo composition advertises
 `openslack_demo_reset`. Default and explicit `read-only` always advertise
 production 12; explicit `agent-bound` advertises production 16; explicit
-`human-attested` advertises production 17 only after its startup self-test.
+`human-attested` advertises production 17 only after its startup self-test. Explicit
+`workflow-authoring` advertises 21 (12 read + 9 authoring).
 
-Qoder Work desktop discovers the checked-in Skill from
-`~/.qoderwork/skills/openslack-organization-control/`. qodercli uses the
-separate user path `~/.qoder/skills/openslack-organization-control/` or the
-project path `.qoder/skills/openslack-organization-control/`. Installing into
-one path does not configure or qualify the other. See the developer guide for
-installation, discovery, and current-build evidence requirements.
+Reader-facing setup templates are under
+[`templates/mcp-clients/examples`](../../templates/mcp-clients/examples/mcp-config.unix.json), with
+details in the [MCP client integration guide](../architecture/integrations/mcp-clients.md) and
+the [MCP client contract](../architecture/contracts/mcp-client.md).
 
 ## Chat Gateway
 
@@ -1287,66 +1212,73 @@ and fragments are rejected. The token is sent only in the loopback request and i
 the descriptor or RunStore. Missing or partial transport configuration fails before execution and
 does not fall back to direct in-process execution.
 
-| Command                                                                                     | Purpose                                                                                 |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `openslack collaboration workflow list`                                                     | List all available workflows (YAML templates and JS modules)                            |
-| `openslack collaboration workflow show <name>`                                              | Show detailed information about a workflow (phases, inputs, permissions, side effects)  |
-| `openslack collaboration workflow validate <name>`                                          | Validate a workflow template or JS module by name                                       |
-| `openslack collaboration workflow preview <file>`                                           | Preview a YAML workflow template without executing it                                   |
-| `openslack collaboration workflow preview <file> --input key=value`                         | Preview with template input values                                                      |
-| `openslack collaboration workflow preview-js <name>`                                        | Preview a JS workflow module in read-only mode                                          |
-| `openslack collaboration workflow preview-js <name> --input key=value`                      | Preview JS module with input values                                                     |
-| `openslack collaboration workflow preview-js <name> --budget-tokens 10000`                  | Preview with custom token budget                                                        |
-| `openslack collaboration workflow dry-run <name>`                                           | Simulate workflow execution without real side effects                                   |
-| `openslack collaboration workflow dry-run <name> --input key=value`                         | Dry-run with input values                                                               |
-| `openslack collaboration workflow dry-run <name> --budget-tokens 50000`                     | Dry-run with custom token budget                                                        |
-| `openslack collaboration workflow run <name>`                                               | Execute a workflow with real side effects                                               |
-| `openslack collaboration workflow run <name> --input key=value`                             | Execute with input values                                                               |
-| `openslack collaboration workflow run <name> --yes`                                         | Skip the legacy prompt; exact v2 effect authorization remains required                  |
-| `openslack collaboration workflow run <name> --agent-id <id>`                               | Bind the submitted runner admission to the named actor                                  |
-| `openslack collaboration workflow run <name> --budget-tokens 100000`                        | Execute with custom token budget                                                        |
-| `openslack collaboration workflow resume <runId>`                                           | Resume a paused workflow run from its last checkpoint                                   |
-| `openslack collaboration workflow resume <runId> --yes`                                     | Resume without the legacy prompt; exact v2 effect authorization remains required        |
-| `openslack collaboration workflow resume <runId> --agent-id <id>`                           | Bind the resume admission to the named actor                                            |
-| `openslack collaboration workflow approvals repair-security`                                | Audit legacy Windows effect-authority ACLs without modifying them                       |
-| `openslack collaboration workflow approvals repair-security --apply`                        | Rebuild exact owner-plus-SYSTEM ACLs after complete canonical lineage validation        |
-| `openslack collaboration workflow routes repair`                                            | Audit explicit route capacity, quarantine, and provably terminal active receipts        |
-| `openslack collaboration workflow routes repair --apply`                                    | Move only evidence-backed terminal route receipts into closed replay history            |
-| `openslack collaboration workflow start --prompt "..."`                                     | Start the Dynamic Workflow path from a prompt by generating a previewable draft         |
-| `openslack collaboration workflow start --pattern <pattern>`                                | Start from a known orchestration pattern without executing                              |
-| `openslack collaboration workflow start --saved <name>`                                     | Show preview, dry-run, and run commands for a saved workflow                            |
-| `openslack collaboration workflow patterns list`                                            | List dynamic workflow orchestration patterns                                            |
-| `openslack collaboration workflow patterns show <pattern>`                                  | Show a dynamic workflow pattern                                                         |
-| `openslack collaboration workflow catalog list`                                             | List workflow use-case catalog entries                                                  |
-| `openslack collaboration workflow catalog show <id>`                                        | Show when to use a catalog workflow and required evidence                               |
-| `openslack collaboration workflow catalog preview <id>`                                     | Preview the catalog phases and draft command without writing a draft                    |
-| `openslack collaboration workflow generate --prompt "..."`                                  | Generate a safe dynamic workflow draft without running it                               |
-| `openslack collaboration workflow generate --pattern fanout-synthesize --prompt "..."`      | Generate a draft from a specific pattern                                                |
-| `openslack collaboration workflow preview-draft <draftId>`                                  | Preview a generated draft's phases, budget, permissions, and side effects               |
-| `openslack collaboration workflow runs list`                                                | List recorded workflow runs                                                             |
-| `openslack collaboration workflow runs show <runId>`                                        | Show run-level phase evidence                                                           |
-| `openslack collaboration workflow runs show <runId> --detail progress`                      | Show run, phase, agent, transcript, and budget evidence                                 |
-| `openslack collaboration workflow runs show <runId> --detail progress --format json`        | Emit structured run progress evidence                                                   |
-| `openslack collaboration workflow runs control <runId> --action pause`                      | Record a workflow run control action                                                    |
-| `openslack collaboration workflow config show`                                              | Show project workflow policy                                                            |
-| `openslack collaboration workflow config enable --ultracode`                                | Enable workflows and ultracode draft triggers                                           |
-| `openslack collaboration workflow config disable`                                           | Disable workflow generation and execution                                               |
-| `openslack collaboration workflow save <name> --to project`                                 | Save a reusable workflow to project workflow storage                                    |
-| `openslack collaboration workflow save <name> --to claude-project`                          | Save a reusable workflow to `.claude/workflows/` for Claude-compatible project sharing  |
-| `openslack collaboration workflow save-run <runId> --to project`                            | Save the workflow script associated with a recorded run                                 |
-| `openslack collaboration workflow save-run <runId> --to project --evidence-source ts-local` | Select historical metadata explicitly when local evidence copies conflict               |
-| `openslack collaboration workflow export-skill <name> --out skills/<name>`                  | Export a workflow as a skill-style package                                              |
-| `openslack collaboration workflow trust <name>`                                             | View the current trust level for a workflow                                             |
-| `openslack collaboration workflow trust <name> --level <level>`                             | Set trust level (untrusted, trusted)                                                    |
-| `openslack collaboration inspect <runId>`                                                   | Inspect a workflow run (HTML, JSON, or Markdown)                                        |
-| `openslack collaboration inspect <runId> --format html`                                     | Inspect with self-contained HTML artifact                                               |
-| `openslack collaboration inspect <runId> --format json`                                     | Inspect as structured JSON                                                              |
-| `openslack collaboration inspect <runId> --format markdown`                                 | Inspect as Markdown (default)                                                           |
-| `openslack collaboration inspect <runId> --out <file>`                                      | Write output to file instead of stdout                                                  |
-| `openslack collaboration inspect <runId> --no-run-output`                                   | Exclude run output section from report                                                  |
-| `openslack collaboration inspect <runId> --no-log`                                          | Exclude log entries from report                                                         |
-| `openslack collaboration workflow runs repair-checkpoints <runId>`                          | Diagnose checkpoint cache damage and report provable repairs without writing            |
-| `openslack collaboration workflow runs repair-checkpoints <runId> --apply`                  | Preserve original files and rebuild a provable local cache after fresh authority checks |
+| Command                                                                                                  | Purpose                                                                                 |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `openslack collaboration workflow list`                                                                  | List all available workflows (YAML templates and JS modules)                            |
+| `openslack collaboration workflow show <name>`                                                           | Show detailed information about a workflow (phases, inputs, permissions, side effects)  |
+| `openslack collaboration workflow validate <name>`                                                       | Validate a workflow template or JS module by name                                       |
+| `openslack collaboration workflow preview <file>`                                                        | Preview a YAML workflow template without executing it                                   |
+| `openslack collaboration workflow preview <file> --input key=value`                                      | Preview with template input values                                                      |
+| `openslack collaboration workflow preview-js <name>`                                                     | Preview a JS workflow module in read-only mode                                          |
+| `openslack collaboration workflow preview-js <name> --input key=value`                                   | Preview JS module with input values                                                     |
+| `openslack collaboration workflow preview-js <name> --budget-tokens 10000`                               | Preview with custom token budget                                                        |
+| `openslack collaboration workflow dry-run <name>`                                                        | Simulate workflow execution without real side effects                                   |
+| `openslack collaboration workflow dry-run <name> --input key=value`                                      | Dry-run with input values                                                               |
+| `openslack collaboration workflow dry-run <name> --budget-tokens 50000`                                  | Dry-run with custom token budget                                                        |
+| `openslack collaboration workflow run <name>`                                                            | Execute a workflow with real side effects                                               |
+| `openslack collaboration workflow run <name> --input key=value`                                          | Execute with input values                                                               |
+| `openslack collaboration workflow run <name> --yes`                                                      | Skip the legacy prompt; exact v2 effect authorization remains required                  |
+| `openslack collaboration workflow run <name> --agent-id <id>`                                            | Bind the submitted runner admission to the named actor                                  |
+| `openslack collaboration workflow run <name> --budget-tokens 100000`                                     | Execute with custom token budget                                                        |
+| `openslack collaboration workflow resume <runId>`                                                        | Resume a paused workflow run from its last checkpoint                                   |
+| `openslack collaboration workflow resume <runId> --yes`                                                  | Resume without the legacy prompt; exact v2 effect authorization remains required        |
+| `openslack collaboration workflow resume <runId> --agent-id <id>`                                        | Bind the resume admission to the named actor                                            |
+| `openslack collaboration workflow approvals repair-security`                                             | Audit legacy Windows effect-authority ACLs without modifying them                       |
+| `openslack collaboration workflow approvals repair-security --apply`                                     | Rebuild exact owner-plus-SYSTEM ACLs after complete canonical lineage validation        |
+| `openslack collaboration workflow routes repair`                                                         | Audit explicit route capacity, quarantine, and provably terminal active receipts        |
+| `openslack collaboration workflow routes repair --apply`                                                 | Move only evidence-backed terminal route receipts into closed replay history            |
+| `openslack collaboration workflow start --prompt "..."`                                                  | Start the Dynamic Workflow path from a prompt by generating a previewable draft         |
+| `openslack collaboration workflow start --pattern <pattern>`                                             | Start from a known orchestration pattern without executing                              |
+| `openslack collaboration workflow start --saved <name>`                                                  | Show preview, dry-run, and run commands for a saved workflow                            |
+| `openslack collaboration workflow patterns list`                                                         | List dynamic workflow orchestration patterns                                            |
+| `openslack collaboration workflow patterns show <pattern>`                                               | Show a dynamic workflow pattern                                                         |
+| `openslack collaboration workflow catalog list`                                                          | List workflow use-case catalog entries                                                  |
+| `openslack collaboration workflow catalog show <id>`                                                     | Show when to use a catalog workflow and required evidence                               |
+| `openslack collaboration workflow catalog preview <id>`                                                  | Preview the catalog phases and draft command without writing a draft                    |
+| `openslack collaboration workflow generate --prompt "..."`                                               | Generate a safe dynamic workflow draft without running it                               |
+| `openslack collaboration workflow generate --pattern fanout-synthesize --prompt "..."`                   | Generate a draft from a specific pattern                                                |
+| `openslack collaboration workflow preview-draft <draftId>`                                               | Preview a generated draft's phases, budget, permissions, and side effects               |
+| `openslack collaboration workflow draft create [--prompt <text>] [--template <id>] [--spec-file <path>]` | Create a revisioned WorkflowSpec v1 draft in local authoring storage                    |
+| `openslack collaboration workflow draft get <draftId>`                                                   | Read a WorkflowSpec draft and its revision                                              |
+| `openslack collaboration workflow draft update <draftId> --revision <n> --spec-file <path>`              | Replace the draft spec with optimistic revision checking                                |
+| `openslack collaboration workflow draft validate <draftId>`                                              | Validate the graph, limits, capabilities, and derived policy                            |
+| `openslack collaboration workflow draft preview <draftId>`                                               | Preview a validated WorkflowSpec without executing nodes                                |
+| `openslack collaboration workflow draft dry-run <draftId> [--input <key=value>]`                         | Compile and dry-run a valid draft using registered read-only capabilities               |
+| `openslack collaboration workflow draft publish <draftId> --revision <n>`                                | Atomically publish an untrusted compiled workflow definition                            |
+| `openslack collaboration workflow runs list`                                                             | List recorded workflow runs                                                             |
+| `openslack collaboration workflow runs show <runId>`                                                     | Show run-level phase evidence                                                           |
+| `openslack collaboration workflow runs show <runId> --detail progress`                                   | Show run, phase, agent, transcript, and budget evidence                                 |
+| `openslack collaboration workflow runs show <runId> --detail progress --format json`                     | Emit structured run progress evidence                                                   |
+| `openslack collaboration workflow runs control <runId> --action pause`                                   | Record a workflow run control action                                                    |
+| `openslack collaboration workflow config show`                                                           | Show project workflow policy                                                            |
+| `openslack collaboration workflow config enable --ultracode`                                             | Enable workflows and ultracode draft triggers                                           |
+| `openslack collaboration workflow config disable`                                                        | Disable workflow generation and execution                                               |
+| `openslack collaboration workflow save <name> --to project`                                              | Save a reusable workflow to project workflow storage                                    |
+| `openslack collaboration workflow save <name> --to claude-project`                                       | Save a reusable workflow to `.claude/workflows/` for Claude-compatible project sharing  |
+| `openslack collaboration workflow save-run <runId> --to project`                                         | Save the workflow script associated with a recorded run                                 |
+| `openslack collaboration workflow save-run <runId> --to project --evidence-source ts-local`              | Select historical metadata explicitly when local evidence copies conflict               |
+| `openslack collaboration workflow export-skill <name> --out skills/<name>`                               | Export a workflow as a skill-style package                                              |
+| `openslack collaboration workflow trust <name>`                                                          | View the current trust level for a workflow                                             |
+| `openslack collaboration workflow trust <name> --level <level>`                                          | Set trust level (untrusted, trusted)                                                    |
+| `openslack collaboration inspect <runId>`                                                                | Inspect a workflow run (HTML, JSON, or Markdown)                                        |
+| `openslack collaboration inspect <runId> --format html`                                                  | Inspect with self-contained HTML artifact                                               |
+| `openslack collaboration inspect <runId> --format json`                                                  | Inspect as structured JSON                                                              |
+| `openslack collaboration inspect <runId> --format markdown`                                              | Inspect as Markdown (default)                                                           |
+| `openslack collaboration inspect <runId> --out <file>`                                                   | Write output to file instead of stdout                                                  |
+| `openslack collaboration inspect <runId> --no-run-output`                                                | Exclude run output section from report                                                  |
+| `openslack collaboration inspect <runId> --no-log`                                                       | Exclude log entries from report                                                         |
+| `openslack collaboration workflow runs repair-checkpoints <runId>`                                       | Diagnose checkpoint cache damage and report provable repairs without writing            |
+| `openslack collaboration workflow runs repair-checkpoints <runId> --apply`                               | Preserve original files and rebuild a provable local cache after fresh authority checks |
 
 | `openslack collaboration workflow runs reconcile-bindings <runId> [--binding-id <id>]` | Preview exact binding conclusions without business writes; requires recovery v2 |
 | `openslack collaboration workflow runs reconcile-bindings <runId> --apply` | Save provable closures, report partial results, and pause only a fully reconciled inactive run |

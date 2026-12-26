@@ -1,4 +1,4 @@
-import type { OpenSlackMcpResult, OpenSlackReadToolName } from '@openslack/qoder-adapter';
+import type { OpenSlackMcpResult, OpenSlackReadToolName } from '@openslack/mcp-adapter';
 import type { OpenSlackMcpContext } from '../context.js';
 import { getActivity } from './activity.js';
 import { listPendingApprovals } from './approvals.js';

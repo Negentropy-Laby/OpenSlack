@@ -1,5 +1,5 @@
 import { types as utilTypes } from 'node:util';
-import { createOpenSlackMcpResult, type OpenSlackMcpResult } from '@openslack/qoder-adapter';
+import { createOpenSlackMcpResult, type OpenSlackMcpResult } from '@openslack/mcp-adapter';
 import { normalizeTypedEvidenceReference, normalizeTypedEvidenceReferences } from '../sanitizer.js';
 
 export function numberArg(

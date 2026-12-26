@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "openslack": {
+      "type": "stdio",
+      "command": "C:\\absolute\\path\\to\\bun.exe",
+      "args": [
+        "--cwd",
+        "C:\\absolute\\path with spaces\\OpenSlack",
+        "run",
+        "openslack",
+        "mcp",
+        "serve",
+        "--stdio"
+      ]
+    }
+  }
+}

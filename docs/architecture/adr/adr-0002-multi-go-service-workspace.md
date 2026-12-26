@@ -84,7 +84,7 @@ eligible.
 
 Go is the preferred implementation language for ADR-approved services that own
 durable state, concurrency control, process supervision, or a remote network
-boundary. TypeScript remains the authority for Qoder Skill content, CLI/TUI,
+boundary. TypeScript remains the authority for MCP client guidance content, CLI/TUI,
 the Operator planner, the JavaScript Workflow DSL and runner, and provider
 adapters unless a later ADR changes one of those explicit boundaries.
 

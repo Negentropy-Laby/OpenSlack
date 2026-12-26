@@ -26,7 +26,7 @@ confirmation authority, execution claimant, mutation dispatcher, audit emitter, 
 runtime file store at `.openslack.local/operator/governed-plans`.
 
 This review does not authorize Go shadow persistence, a second writer, an HTTP or database
-service, Qoder mutation routing, governance receipts, Workflow authority, authenticated Desktop,
+service, MCP client mutation routing, governance receipts, Workflow authority, authenticated Desktop,
 remote Connector, release, live evidence, or production use. Those remain later migration stages.
 
 ## Review Summary
@@ -45,7 +45,7 @@ authority model. All three independent re-reviews now report no remaining code-l
 ## Architecture and Security Boundaries
 
 - `@openslack/operator` remains the only durable writer and execution authority. The Go module has
-  no filesystem store, database, HTTP server, credential, Qoder, GitHub, Workflow, or mutation
+  no filesystem store, database, HTTP server, credential, MCP client, GitHub, Workflow, or mutation
   capability.
 - Generated TypeScript artifacts and their Go mirrors are exact-byte equal and digest-bound. The
   generator rejects stale, missing, linked, or unexpected generated files.
@@ -83,4 +83,8 @@ merge. These are evidence ceilings, not local pass claims.
 **READY FOR INDEPENDENT HUMAN REVIEW.** The implementation review found no remaining code-level
 blocker. This record neither originates nor substitutes for independent human approval and does not
 claim PRMS readiness, merge completion, GS5 shadow state, GS6 Go mutation receipts, runtime
-cutover, Qoder qualification, release, live evidence, or production verification.
+cutover, MCP client qualification, release, live evidence, or production verification.
+
+## 勘误：历史命名脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械替换了厂商专属名称、标签和路径，以保持当前工作树零残留。替换后的 `MCP client`/`MCP_STDIO_CONFORMANCE_PASS` 等措辞以及当前链接只表示脱敏后的可读引用，不是原始历史事实，也不证明任何新的兼容性或运行结果。原始文本可由该提交的父对象按路径恢复；当前替代证据/契约应查阅 `docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md`、`docs/security/mcp-trust-boundary.md` 与 `docs/evidence/mcp-client-evidence.md`。历史结论仍以原始对象和真实 GitHub merge commit 为准，本次编辑不改写历史结论。

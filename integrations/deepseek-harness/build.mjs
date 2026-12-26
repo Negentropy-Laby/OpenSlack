@@ -19,7 +19,7 @@ if (!isAbsolute(wireModule) || !wireModule.endsWith('bridge-wire.js'))
 const wireTypes = wireModule.replace(/\.js$/, '.d.ts');
 const catalogModule =
   process.env.OPENSLACK_TOOL_CATALOG_MODULE ??
-  join(root, '../../packages/qoder-adapter/dist/harness-tool-catalog.js');
+  join(root, '../../packages/mcp-adapter/dist/harness-tool-catalog.js');
 if (!isAbsolute(catalogModule) || !catalogModule.endsWith('harness-tool-catalog.js'))
   throw new Error('The reviewed catalog must use its exact built pure subpath');
 const catalogTypes = catalogModule.replace(/\.js$/, '.d.ts');
@@ -29,7 +29,7 @@ if (!isAbsolute(coreLeafDirectory))
   throw new Error('Reviewed Core leaves require an absolute built directory');
 const pureModules = {
   '@openslack/agent-runtime/internal/bridge-wire': wireModule,
-  '@openslack/qoder-adapter/internal/harness-tool-catalog': catalogModule,
+  '@openslack/mcp-adapter/internal/harness-tool-catalog': catalogModule,
   '@openslack/core/internal/runtime-contracts': join(coreLeafDirectory, 'runtime-contracts.js'),
   '@openslack/core/internal/owned-file': join(coreLeafDirectory, 'owned-file.js'),
   '@openslack/core/internal/strict-json': join(coreLeafDirectory, 'strict-json.js'),
@@ -85,7 +85,7 @@ for (const name of readdirSync(typesDirectory).filter((name) => name.endsWith('.
     readFileSync(path, 'utf8')
       .replaceAll('@openslack/agent-runtime/internal/bridge-wire', './bridge-wire.js')
       .replaceAll(
-        '@openslack/qoder-adapter/internal/harness-tool-catalog',
+        '@openslack/mcp-adapter/internal/harness-tool-catalog',
         './harness-tool-catalog.js',
       )
       .replaceAll('@openslack/core/internal/runtime-contracts', './runtime-contracts.js')
@@ -101,7 +101,7 @@ const wirePlugin = {
       path: wireModule,
     }));
     builder.onResolve(
-      { filter: /^@openslack\/qoder-adapter\/internal\/harness-tool-catalog$/ },
+      { filter: /^@openslack\/mcp-adapter\/internal\/harness-tool-catalog$/ },
       () => ({ path: catalogModule }),
     );
     builder.onResolve(

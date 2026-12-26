@@ -871,7 +871,7 @@ no Windows result is presented as a substitute for it.
 ### One environment-induced test failure, reproduced and explained
 
 The first complete Vitest run reported 7,405 passed and **1 failed**:
-`apps/mcp/src/__tests__/qoder-skill.test.ts` — _runs the PowerShell installer
+`apps/mcp/src/__tests__/mcp-clients.test.ts` — _runs the PowerShell installer
 idempotently and rejects a relative override_.
 
 Cause, established by direct measurement rather than assumption:
@@ -1515,7 +1515,7 @@ platform-denial assertions are unchanged. Independent read-only review checked
 the six-case platform/inventory matrix and found no remaining registration
 issue. These failures are not closed by the environment correction or review:
 a fresh complete native Windows run must supply the execution evidence.
-The PowerShell Qoder case passed in that first full run under intentionally
+The PowerShell MCP client case passed in that first full run under intentionally
 polluted PSModulePath, including required PowerShell 5.1 and discovered pwsh 7.
 
 After suite-registration repair `df9d9314`, all 501 affected Linux cases passed
@@ -1546,7 +1546,7 @@ The final complete native Windows run closes both recorded Windows failures:
 7,546 applicable cases. Its JSON SHA256 is
 `82ed949cc41be3620e98706f65dc09bd4c3550b32040b307009eea7942bd56e7`.
 The parent deliberately retains PowerShell 7 PSModulePath pollution; the full
-Qoder test verifies required Windows PowerShell 5.1 and available pwsh 7 using
+MCP client test verifies required Windows PowerShell 5.1 and available pwsh 7 using
 only the child-specific normalization. The actual-Go budget case passes with
 measured Go 1.26.5 on its unchanged production path. No empty-suite allowance,
 new skip, retry, timeout relaxation or weakened assertion is introduced.
@@ -1591,3 +1591,7 @@ race/integration/vet, exact-byte contracts and hosted checks must belong to
 that candidate. Without fresh genuine target evidence, only source build
 proof may be delivered: no installable target package, inherited approval,
 installation, service, activation, Permit or live deletion is asserted.
+
+## 勘误：历史测试名称脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械改名脱敏，以保持当前工作树对已退役厂商名的零残留。该提交把一处历史测试文件引用改成了并不存在的 `apps/mcp/src/__tests__/mcp-clients.test.ts`；此文件在当前提交与全部历史中均未存在，因此第 874 行附近对该文件的描述不是历史事实，也不是通过的证据。原测试文件已随旧集成一起删除，不能声称它仍是替代测试。当前客户端无关的配置模板与 stdio 覆盖见 `apps/mcp/src/__tests__/config-examples.test.ts`、`apps/mcp/src/__tests__/stdio-host.test.ts` 与 `apps/mcp/src/__tests__/core.test.ts`；这些是当前覆盖，不是对旧 PowerShell 安装器失败的追溯性通过。`MCP_STDIO_CONFORMANCE_PASS` 等改名标签同样只是本次脱敏后的文字，不是原始历史事实；原文中的旧标签不应据此被当作已重命名后的真实历史运行结果。

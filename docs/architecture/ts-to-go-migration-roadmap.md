@@ -13,9 +13,9 @@ sources:
   - docs/architecture/adr/adr-0002-multi-go-service-workspace.md
   - docs/architecture/contracts/organization-graph.md
   - docs/architecture/contracts/governance-control.md
-  - docs/architecture/contracts/qoder-mcp.md
+  - docs/architecture/contracts/mcp-client.md
   - design/cdd/workstreams/organization-graph/README.md
-  - design/cdd/workstreams/qoder-work/README.md
+  - design/cdd/workstreams/mcp-clients/README.md
   - memory_bank/t2_execution/go-service-standard.md
 ---
 
@@ -32,7 +32,7 @@ The target split is:
 
 ```text
 TypeScript
-  Qoder Skill
+  MCP client instructions
   CLI and TUI
   Operator planner
   JavaScript Workflow DSL and sealed Go-authority v2 worker adapters
@@ -61,10 +61,10 @@ Gateway is a separate remote productization path.
    by a sealed host catalog.
 6. Pack discovery remains bounded and process-lifetime cached; file hot reload
    is outside this roadmap.
-7. OpenSlack confirmation, Workflow effect approval, Qoder permission, and
+7. OpenSlack confirmation, Workflow effect approval, MCP client permission, and
    GitHub human review remain distinct decisions.
-8. Local qualification, authenticated Qoder Desktop qualification,
-   `QODER_VERIFIED`, live deployment, release, and human approval remain
+8. Local qualification, authenticated MCP desktop client qualification,
+   `MCP_STDIO_CONFORMANCE_PASS`, live deployment, release, and human approval remain
    separate evidence levels.
 9. Removing a TypeScript writer, migrating existing state, and switching
    production authority are separate reviewed changes.
@@ -131,7 +131,7 @@ only the active secret signs newly emitted cursors. Versioned
 `openslack.graph_shadow_observation.v2` backlog observations report the actual
 TypeScript dispatch queue or `unknown`, never an invented zero or unchecked
 caller-supplied number.
-These gates do not create a Go read authority, a Qoder cutover, or a release,
+These gates do not create a Go read authority, an MCP client cutover, or a release,
 live, or production claim.
 
 ### GS2 — Projector Shadow
@@ -149,7 +149,7 @@ The generated contract manifest binds the schema, vectors, limits, algorithms,
 and authority declaration by SHA-256. TypeScript and Go tests independently
 replay the same checked-in mirror, so drift in either implementation or in the
 generated files fails qualification. GS2-A does not add an HTTP route, a store
-write, a Qoder path, or any user-visible read cutover; TypeScript remains the
+write, an MCP client path, or any user-visible read cutover; TypeScript remains the
 only calculation and local read authority.
 
 GS2-B follows the merged GS2-A parity gate and freezes the TypeScript
@@ -164,7 +164,7 @@ bytes, integrity, node and edge identities, completeness, warnings, and error
 metadata against 43 TypeScript-generated vectors.
 
 GS2-B adds no HTTP route, store writer, Scenario catalog entry, MCP routing, or
-Qoder read path. TypeScript remains the sole calculation and user-visible read
+MCP client read path. TypeScript remains the sole calculation and user-visible read
 authority. No GS2 shadow independently reads GitHub, Workflow, CRM, ERP, the
 environment, or the wall clock; every input remains composition-injected.
 
@@ -175,7 +175,7 @@ Then a bounded scenario or tenant canary selects Go without per-request
 fallback. Finally Go owns Graph head, query, and explain reads while TypeScript
 continues producing Snapshots through durable ingest receipts.
 
-The `12 / 16 / 17` MCP profiles, tool names, schemas, result envelope, Skill,
+The `12 / 16 / 17` MCP profiles, tool names, schemas, result envelope,
 and approval boundaries remain unchanged. Cursor issuer changes use an epoch
 and TTL drain, not implicit cursor translation.
 
@@ -221,7 +221,7 @@ production claim.
 
 GS3-C transfers only the local Organization Graph projection head/query/explain authority under an
 explicit activation policy. It does not transfer projector calculation, Scenario Pack execution,
-source-system mutation, Qoder identity, workflow approval, GitHub review, remote Connector, live,
+source-system mutation, MCP client identity, workflow approval, GitHub review, remote Connector, live,
 release, or production authority.
 
 ### GS4–GS6 — Governance Control
@@ -298,7 +298,7 @@ hide an older pending delivery, making the current-revision point read complete.
 process-stop recovery without a second plan writer, blind acknowledgement, or new list authority.
 
 The project Memory Bank remains outside every runtime plan store. GS6 does not
-establish authenticated Qoder Desktop, `QODER_VERIFIED`, remote Connector or
+establish authenticated MCP desktop client, `MCP_STDIO_CONFORMANCE_PASS`, remote Connector or
 OAuth, live deployment, release, production activation, old-record migration,
 or TypeScript writer deletion.
 

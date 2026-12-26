@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mcp-http.fullname" . }}-scope-policy
+  labels:
+    {{- include "mcp-http.labels" . | nindent 4 }}
+data:
+  scope-policy.json: |
+    {{ .Values.scopePolicy | toJson }}

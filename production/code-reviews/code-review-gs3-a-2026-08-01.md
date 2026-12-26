@@ -27,7 +27,7 @@ differential observation, and returns only the TypeScript authority result.
 
 This review does not authorize a canary, routing epoch, implicit cursor
 translation, per-request fallback, Graph-head transfer, Go read or write
-authority, an authenticated Qoder Desktop claim, a remote Connector, release,
+authority, an authenticated MCP desktop client claim, a remote Connector, release,
 live evidence, or production use.
 
 ## Review Summary
@@ -92,7 +92,7 @@ reported as cross-language qualification. The reviewed exact PR head must pass
 the mandatory hosted Go gate before approval or merge; any repair commit
 invalidates the prior hosted result and must be qualified again.
 
-The unchanged Qoder Skill PowerShell installer test also remains locally
+The unchanged MCP client guidance PowerShell installer test also remains locally
 blocked on its second idempotency run because that child PowerShell process does
 not resolve the system `Get-FileHash` command. The other 101 MCP tests pass, and
 the failing installer and test files are unchanged from the PR base; this is not
@@ -111,5 +111,9 @@ reported as a GS3-A pass or repaired in this batch.
 
 **READY FOR INDEPENDENT HUMAN REVIEW.** The implementation review found no
 code-level blocker. This verdict does not claim independent approval, PRMS
-readiness, merge completion, read cutover, Qoder qualification, release, live
+readiness, merge completion, read cutover, MCP client qualification, release, live
 evidence, or production verification.
+
+## 勘误：历史命名脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械替换了厂商专属名称、标签和路径，以保持当前工作树零残留。替换后的 `MCP client`/`MCP_STDIO_CONFORMANCE_PASS` 等措辞以及当前链接只表示脱敏后的可读引用，不是原始历史事实，也不证明任何新的兼容性或运行结果。原始文本可由该提交的父对象按路径恢复；当前替代证据/契约应查阅 `docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md`、`docs/security/mcp-trust-boundary.md` 与 `docs/evidence/mcp-client-evidence.md`。历史结论仍以原始对象和真实 GitHub merge commit 为准，本次编辑不改写历史结论。

@@ -22,7 +22,7 @@ sources:
 This review covers the GS2-B TypeScript-authoritative Contract-to-Delivery
 composite projector contract and its pure Go shadow implementation. It does not
 review or authorize a runtime cutover, Go-owned persistence, an HTTP endpoint,
-a Scenario catalog change, a Qoder read-path change, or a release.
+a Scenario catalog change, a MCP client read-path change, or a release.
 
 ## Review Summary
 
@@ -42,7 +42,7 @@ repository rules.
 - TypeScript remains the sole Contract-to-Delivery calculation and local read
   authority.
 - Go accepts only bounded caller-supplied bytes and performs no filesystem,
-  environment, wall-clock, network, database, Scenario, MCP, or Qoder work.
+  environment, wall-clock, network, database, Scenario, MCP, or MCP client work.
 - The existing pure Software Delivery Go projector is reused only after its
   strict source validation; the composite shadow cannot broaden its authority.
 - The package remains inside the independently verified
@@ -83,5 +83,9 @@ Any repair commit creates a new head and must pass that gate again.
 **READY FOR INDEPENDENT HUMAN REVIEW.** The implementation review found no
 code-level blocker, but an agent or bot cannot approve this PR. This verdict
 does not claim approval, PRMS readiness, merge completion, read cutover,
-runtime admission, Qoder qualification, release, live evidence, or production
+runtime admission, MCP client qualification, release, live evidence, or production
 verification.
+
+## 勘误：历史命名脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械替换了厂商专属名称、标签和路径，以保持当前工作树零残留。替换后的 `MCP client`/`MCP_STDIO_CONFORMANCE_PASS` 等措辞以及当前链接只表示脱敏后的可读引用，不是原始历史事实，也不证明任何新的兼容性或运行结果。原始文本可由该提交的父对象按路径恢复；当前替代证据/契约应查阅 `docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md`、`docs/security/mcp-trust-boundary.md` 与 `docs/evidence/mcp-client-evidence.md`。历史结论仍以原始对象和真实 GitHub merge commit 为准，本次编辑不改写历史结论。

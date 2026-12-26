@@ -1,4 +1,4 @@
-import { getReviewedHarnessToolCatalog } from '@openslack/qoder-adapter/internal/harness-tool-catalog';
+import { getReviewedHarnessToolCatalog } from '@openslack/mcp-adapter/internal/harness-tool-catalog';
 
 function canonical(value: unknown, depth = 0): unknown {
   if (depth > 32) throw new Error('Reviewed OpenSlack tool schema exceeds its bound');

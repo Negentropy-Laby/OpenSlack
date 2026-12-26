@@ -239,7 +239,7 @@ GS3-B adds a second, default-off route that is authoritative only for an exact p
 This canary does not change Graph-head or writer ownership. TypeScript projectors and the local
 publication path still feed the Go store through the existing durable ingest contract. It also does
 not change MCP tool names, input schemas, `openslack.mcp_result.v2`, the 12/16/17 profile counts,
-Qoder Skill behavior, or any confirmation, workflow-effect, or human-attestation boundary.
+MCP client instructions behavior, or any confirmation, workflow-effect, or human-attestation boundary.
 
 ### GS3-C global read-authority boundary
 
@@ -271,7 +271,7 @@ GS3-C is a separate all-scenario process policy, not an expanded canary allowlis
   `graph.read_authority.rolled_back`.
 
 This authority is limited to the derived Organization Graph projection. It grants no source-system
-mutation, Scenario/Workflow execution, Qoder identity, approval, GitHub review, remote transport,
+mutation, Scenario/Workflow execution, MCP client identity, approval, GitHub review, remote transport,
 live, release, or production authority.
 
 ## Local Store
@@ -329,7 +329,7 @@ Go shadow receives the same bounded typed-source bytes and replays a generated e
 bundle covering valid, missing, incomplete, `demo_fixture`, boundary, randomized, and invalid
 inputs. Qualification compares the complete canonical Snapshot bytes, integrity hash, node and edge
 identities, completeness, warnings, and fail-closed errors. The Go package has no external readers,
-HTTP route, durable writer, Scenario registration, or Qoder integration, so this shadow does not
+HTTP route, durable writer, Scenario registration, or MCP client integration, so this shadow does not
 create a read cutover or an authority transfer.
 
 GS2-B retains that boundary for the TypeScript Contract-to-Delivery projector. A second generated
@@ -339,7 +339,7 @@ randomized, and invalid vectors. The Go `contracttodelivery` package accepts onl
 strict JSON, delegates the nested projection to the qualified pure Go `softwaredelivery` package,
 and reproduces the full composite Snapshot bytes, integrity, identities, completeness, warnings,
 and blocking errors. It does not read GitHub, Workflow, CRM, ERP, environment state, or a clock and
-does not register an HTTP route, store writer, Scenario projector, MCP path, or Qoder cutover.
+does not register an HTTP route, store writer, Scenario projector, MCP path, or MCP client cutover.
 TypeScript remains the calculation and user-visible read authority.
 
 GS3-A retains that authority while adding the opt-in MCP read mirror described above. Official MCP
@@ -348,7 +348,7 @@ unchanged while matching Go query/explain observations are audited. The same opt
 composed for 12-, 16-, and 17-tool profiles without changing their tool names, schemas, permission,
 plan-confirmation, workflow-effect, or independent-human-attestation boundaries. GS3-A does not
 select Go for any request, transfer Graph-head ownership, change the cursor issuer, or claim a
-Qoder Desktop, remote Connector, release, live, or production qualification.
+MCP desktop client, remote Connector, release, live, or production qualification.
 
 GS3-B keeps TypeScript as the default and unselected-scenario read authority but permits the exact
 bounded canary policy above to return Go query/explain results. A hosted cross-language gate starts

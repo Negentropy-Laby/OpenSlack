@@ -574,7 +574,7 @@ function pendingRecord(): GovernedPlanRecord {
     expiresAt: '2026-08-02T06:15:00.000Z',
     canonicalPlan: plan,
     bindings: {
-      actorId: 'qoder.local',
+      actorId: 'agent.local',
       workspaceId: 'workspace.demo',
       correlationId: 'CORR-123e4567-e89b-42d3-a456-426614174000',
       inputHash: hashGovernedValue(plan.input),

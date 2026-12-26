@@ -37,6 +37,7 @@ import {
   type GovernedJsonValue,
   type GovernedPlanBindingContext,
   type GovernedPlanHostAuthority,
+  type GovernedPlanRecord,
   type GovernedPlanStore,
 } from '@openslack/operator';
 import { parseRuntimeIdentityText, resolveAgentPrincipal } from '@openslack/runtime';
@@ -96,6 +97,8 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 
 export interface CreateOpenSlackAgentBoundMutationCompositionOptions {
   readonly workspaceRoot: string;
+  /** Writable root for mutable governed state; defaults to workspaceRoot. */
+  readonly stateRoot?: string;
   readonly principalRef: string;
   readonly provider?: 'cli' | 'slack' | 'github' | 'webhook';
   readonly workspaceIdAssertion?: string;
@@ -119,6 +122,7 @@ export interface OpenSlackAgentBoundMutationComposition {
   readonly authority: GovernedPlanHostAuthority;
   readonly governedMutations: OpenSlackGovernedMutationPort;
   readonly governedPlanRoot: string;
+  readonly readGovernedPlans?: () => Promise<readonly GovernedPlanRecord[]>;
   readonly scenarioInstanceRoot: string;
   readonly scenarioIds: readonly string[];
 }
@@ -175,7 +179,7 @@ function inspectCompositionOptions(
   > &
     Pick<
       CreateOpenSlackAgentBoundMutationCompositionOptions,
-      'workspaceIdAssertion' | 'governanceAuthority' | 'harnessTaskHost'
+      'stateRoot' | 'workspaceIdAssertion' | 'governanceAuthority' | 'harnessTaskHost'
     >
 > {
   if (!value || typeof value !== 'object' || nodeTypes.isProxy(value)) {
@@ -184,6 +188,7 @@ function inspectCompositionOptions(
   const descriptors = Object.getOwnPropertyDescriptors(value);
   const allowed = [
     'workspaceRoot',
+    'stateRoot',
     'principalRef',
     'provider',
     'workspaceIdAssertion',
@@ -207,6 +212,7 @@ function inspectCompositionOptions(
     return fail('GOVERNED_COMPOSITION_INPUT_INVALID', 'Governed composition options are invalid.');
   }
   const workspaceRoot = descriptors.workspaceRoot.value;
+  const stateRoot = descriptors.stateRoot?.value;
   const principalRef = descriptors.principalRef.value;
   const provider = descriptors.provider?.value ?? 'cli';
   const workspaceIdAssertion = descriptors.workspaceIdAssertion?.value;
@@ -286,6 +292,7 @@ function inspectCompositionOptions(
   }
   if (
     typeof workspaceRoot !== 'string' ||
+    (stateRoot !== undefined && typeof stateRoot !== 'string') ||
     typeof principalRef !== 'string' ||
     !SAFE_REFERENCE.test(principalRef) ||
     !['cli', 'slack', 'github', 'webhook'].includes(provider) ||
@@ -296,6 +303,7 @@ function inspectCompositionOptions(
   }
   return Object.freeze({
     workspaceRoot,
+    ...(stateRoot === undefined ? {} : { stateRoot }),
     principalRef,
     provider: provider as 'cli' | 'slack' | 'github' | 'webhook',
     ...(workspaceIdAssertion === undefined ? {} : { workspaceIdAssertion }),
@@ -304,11 +312,7 @@ function inspectCompositionOptions(
   });
 }
 
-function samePath(left: string, right: string): boolean {
-  const normalize = (value: string) =>
-    process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value);
-  return normalize(left) === normalize(right);
-}
+import { sameGovernedPath } from './path-equivalence.js';
 
 function contained(parent: string, child: string): boolean {
   const value = relative(parent, child);
@@ -351,7 +355,7 @@ function bindRoot(workspaceRootValue: string): RootBinding {
       'Governed composition workspace root is unavailable.',
     );
   }
-  if (!stat.isDirectory() || stat.isSymbolicLink() || !samePath(workspaceRootValue, real)) {
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !sameGovernedPath(workspaceRootValue, real)) {
     return fail(
       'GOVERNED_COMPOSITION_WORKSPACE_INVALID',
       'Governed composition requires a canonical non-symbolic workspace root.',
@@ -360,13 +364,45 @@ function bindRoot(workspaceRootValue: string): RootBinding {
   return Object.freeze({ path: workspaceRootValue, real, stat });
 }
 
+function bindStateRoot(stateRootValue: string): RootBinding {
+  if (
+    typeof stateRootValue !== 'string' ||
+    !isAbsolute(stateRootValue) ||
+    resolve(stateRootValue) !== stateRootValue ||
+    stateRootValue.includes('\0')
+  ) {
+    return fail(
+      'GOVERNED_COMPOSITION_INPUT_INVALID',
+      'Governed composition requires a normalized absolute state root.',
+    );
+  }
+  let stat: Stats;
+  let real: string;
+  try {
+    stat = lstatSync(stateRootValue);
+    real = realpathSync.native(stateRootValue);
+  } catch {
+    return fail(
+      'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE',
+      'Governed composition state root is unavailable.',
+    );
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !sameGovernedPath(stateRootValue, real)) {
+    return fail(
+      'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE',
+      'Governed composition requires an existing canonical non-symbolic state root.',
+    );
+  }
+  return Object.freeze({ path: stateRootValue, real, stat });
+}
+
 function assertRootStable(binding: RootBinding): void {
   const current = lstatSync(binding.path);
   if (
     !current.isDirectory() ||
     current.isSymbolicLink() ||
     !sameIdentity(binding.stat, current) ||
-    !samePath(binding.real, realpathSync.native(binding.path))
+    !sameGovernedPath(binding.real, realpathSync.native(binding.path))
   ) {
     return fail(
       'GOVERNED_COMPOSITION_WORKSPACE_INVALID',
@@ -382,7 +418,7 @@ function readStableFile(path: string, maxBytes = MAX_BINDING_FILE_BYTES): Buffer
     initial.isSymbolicLink() ||
     initial.size < 1 ||
     initial.size > maxBytes ||
-    !samePath(path, realpathSync.native(path))
+    !sameGovernedPath(path, realpathSync.native(path))
   ) {
     return fail(
       'GOVERNED_COMPOSITION_WORKSPACE_INVALID',
@@ -405,7 +441,7 @@ function readStableFile(path: string, maxBytes = MAX_BINDING_FILE_BYTES): Buffer
       bytes.length !== opened.size ||
       !stableIdentity(opened, after) ||
       !stableIdentity(after, final) ||
-      !samePath(path, realpathSync.native(path))
+      !sameGovernedPath(path, realpathSync.native(path))
     ) {
       return fail(
         'GOVERNED_COMPOSITION_WORKSPACE_INVALID',
@@ -710,7 +746,7 @@ function ensureChild(parent: string, child: string): void {
   if (!contained(parent, child)) {
     return fail(
       'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE',
-      'Governed local state must remain inside the workspace.',
+      'Governed local state must remain inside its bound state root.',
     );
   }
   try {
@@ -725,7 +761,7 @@ function ensureChild(parent: string, child: string): void {
     symbolic.isSymbolicLink() ||
     !symbolic.isDirectory() ||
     !actual.isDirectory() ||
-    !samePath(child, real) ||
+    !sameGovernedPath(child, real) ||
     !contained(parent, real)
   ) {
     return fail(
@@ -891,6 +927,8 @@ export async function createOpenSlackAgentBoundMutationComposition(
   const safeOptions = inspectCompositionOptions(options);
   const provider = safeOptions.provider;
   const rootBinding = bindRoot(safeOptions.workspaceRoot);
+  const stateBinding =
+    safeOptions.stateRoot === undefined ? rootBinding : bindStateRoot(safeOptions.stateRoot);
   const initialWorkspace = currentWorkspace(rootBinding);
   if (
     safeOptions.workspaceIdAssertion !== undefined &&
@@ -981,13 +1019,14 @@ export async function createOpenSlackAgentBoundMutationComposition(
   let scenarioInstanceRoot: string;
   let workflowEventAppender: BoundCollaborationEventAppender;
   try {
-    audit = createGovernedPlanCollaborationAuditSink(rootBinding.real);
-    workflowEventAppender = createBoundEventAppender(rootBinding.real);
-    const localRoot = join(rootBinding.real, '.openslack.local');
-    ensureChild(rootBinding.real, localRoot);
+    const stateRootReal = stateBinding.real;
+    audit = createGovernedPlanCollaborationAuditSink(stateRootReal);
+    workflowEventAppender = createBoundEventAppender(stateRootReal);
+    const localRoot = join(stateRootReal, '.openslack.local');
+    ensureChild(stateRootReal, localRoot);
     const operatorRoot = join(localRoot, 'operator');
     ensureChild(localRoot, operatorRoot);
-    const planRoot = governedPlanStoreRoot(rootBinding.real);
+    const planRoot = governedPlanStoreRoot(stateRootReal);
     ensureChild(operatorRoot, planRoot);
     const localPlanStore = new LocalGovernedPlanStore(planRoot);
     const authorityPolicy = safeOptions.governanceAuthority ?? {
@@ -1020,7 +1059,7 @@ export async function createOpenSlackAgentBoundMutationComposition(
         })
       : undefined;
     planStore = await createRoutedGovernedPlanStore({
-      routeRoot: governedPlanAuthorityRoot(rootBinding.real),
+      routeRoot: governedPlanAuthorityRoot(stateRootReal),
       localStore: localPlanStore,
       backend: authorityPolicy.backend,
       routingEpoch: authorityPolicy.routingEpoch,
@@ -1028,10 +1067,10 @@ export async function createOpenSlackAgentBoundMutationComposition(
     });
     await planStore.recoverAudits?.(audit);
     await planStore.list();
-    scenarioInstanceRoot = scenarioInstanceStoreRoot(rootBinding.real);
+    scenarioInstanceRoot = scenarioInstanceStoreRoot(stateRootReal);
     if (scenarioSupport.status === 'ready') {
       try {
-        await initializeScenarioInstanceStoreRoot(rootBinding.real);
+        await initializeScenarioInstanceStoreRoot(stateRootReal);
       } catch (error) {
         if (!enabledFamilies.length) throw error;
         scenarioSupport = { status: 'unavailable' };
@@ -1532,7 +1571,8 @@ export async function createOpenSlackAgentBoundMutationComposition(
   return Object.freeze({
     authority,
     governedMutations,
-    governedPlanRoot: governedPlanStoreRoot(rootBinding.real),
+    governedPlanRoot: governedPlanStoreRoot(stateBinding.real),
+    readGovernedPlans: async () => planStore.list(),
     scenarioInstanceRoot,
     scenarioIds,
   });

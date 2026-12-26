@@ -304,7 +304,7 @@ func TestAuditContract(t *testing.T) {
 	  "occurredAt":"2026-08-02T06:00:00.000Z",
 	  "planId":"GPLAN-123e4567-e89b-42d3-a456-426614174000",
 	  "kind":"scenario.instantiate",
-	  "actorId":"qoder.local",
+	  "actorId":"agent.local",
 	  "workspaceId":"workspace.demo",
 	  "correlationId":"CORR-123e4567-e89b-42d3-a456-426614174000",
 	  "state":"pending",

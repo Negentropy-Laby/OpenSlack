@@ -21,9 +21,9 @@ allowed_paths:
   - packages/workflows/src/workflow-progress.ts
   - packages/workflows/src/__tests__/workflow-progress-strict.test.ts
   - apps/mcp/src/**
-  - packages/qoder-adapter/src/**
-  - packages/qoder-adapter/package.json
-  - packages/qoder-adapter/tsconfig.json
+  - packages/mcp-adapter/src/**
+  - packages/mcp-adapter/package.json
+  - packages/mcp-adapter/tsconfig.json
   - apps/mcp/package.json
   - apps/mcp/tsconfig.json
   - bun.lock

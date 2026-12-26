@@ -70,7 +70,7 @@ func TestGS6Qualification(t *testing.T) {
 	repository := authoritypostgres.New(pool)
 	service, err := app.New(app.Options{Store: shadowpostgres.New(pool), BuildSHA: qualificationBuildSHA,
 		AuthorityStore: repository, AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID,
-		AuthorityCallerID: "typescript:qoder-mcp", AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: true,
+		AuthorityCallerID: "typescript:mcp-client", AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: true,
 		AuthorityDrainEpochs: []int64{6}})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestGS6Qualification(t *testing.T) {
 	})
 	unknownService, err := app.New(app.Options{Store: shadowpostgres.New(pool), BuildSHA: qualificationBuildSHA,
 		AuthorityStore: unknownRepository, AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID,
-		AuthorityCallerID: "typescript:qoder-mcp", AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: true})
+		AuthorityCallerID: "typescript:mcp-client", AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestGS6CrossLanguageAuthorityCutover(t *testing.T) {
 		t.Skip("GS6 cross-language qualification is not enabled")
 	}
 	const workspaceID = "workspace.gs6.cross-language"
-	const callerID = "typescript:qoder-mcp"
+	const callerID = "typescript:mcp-client"
 	const routingEpoch = int64(7)
 	pool := testsupport.Open(t)
 	repository := authoritypostgres.New(pool)
@@ -259,7 +259,7 @@ func TestGS6CrossLanguageAuthorityCutover(t *testing.T) {
 		!receipt.Transport.OfficialMCPSDK || !receipt.Transport.ProductionMCPCommands || !receipt.Transport.ProductionComposition ||
 		!receipt.Transport.InMemoryMCPTransport || !receipt.Transport.RealGoAuthorityHTTP ||
 		receipt.Transport.CallerID != callerID || receipt.Transport.ServiceBuildSHA != qualificationBuildSHA ||
-		receipt.EvidenceCeiling.AuthenticatedQoderDesktop || receipt.EvidenceCeiling.QoderVerified ||
+		receipt.EvidenceCeiling.AuthenticatedMcpClientDesktop || receipt.EvidenceCeiling.McpClientVerified ||
 		receipt.EvidenceCeiling.RemoteConnector || receipt.EvidenceCeiling.ProductionDeployment {
 		t.Fatalf("GS6 MCP authority evidence boundary drift: %+v", receipt)
 	}
@@ -329,8 +329,8 @@ type gs6CrossLanguageReceipt struct {
 		ServiceBuildSHA       string `json:"serviceBuildSha"`
 	} `json:"transport"`
 	EvidenceCeiling struct {
-		AuthenticatedQoderDesktop bool `json:"authenticatedQoderDesktop"`
-		QoderVerified             bool `json:"qoderVerified"`
+		AuthenticatedMcpClientDesktop bool `json:"authenticatedMcpClientDesktop"`
+		McpClientVerified             bool `json:"mcpClientVerified"`
 		RemoteConnector           bool `json:"remoteConnector"`
 		ProductionDeployment      bool `json:"productionDeployment"`
 	} `json:"evidenceCeiling"`
@@ -467,7 +467,7 @@ func authorityQualificationHeaders() map[string]string {
 
 func authorityQualificationHeadersForEpoch(epoch int64) map[string]string {
 	return map[string]string{
-		app.HeaderGovernanceCallerID: "typescript:qoder-mcp", app.HeaderGovernanceWorkspaceID: testsupport.WorkspaceID,
+		app.HeaderGovernanceCallerID: "typescript:mcp-client", app.HeaderGovernanceWorkspaceID: testsupport.WorkspaceID,
 		app.HeaderGovernanceRoutingEpoch: strconv.FormatInt(epoch, 10), app.HeaderGovernanceExpectedBuild: qualificationBuildSHA,
 	}
 }

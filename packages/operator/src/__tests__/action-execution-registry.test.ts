@@ -24,7 +24,7 @@ function definition(
 const context = {
   planId: 'GPLAN-123e4567-e89b-42d3-a456-426614174000',
   executionId: 'GEXEC-123e4567-e89b-42d3-a456-426614174000',
-  actorId: 'qoder.local',
+  actorId: 'agent.local',
   workspaceId: 'workspace.demo',
   correlationId: 'CORR-123e4567-e89b-42d3-a456-426614174000',
   actionIndex: 0,

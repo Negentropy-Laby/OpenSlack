@@ -131,7 +131,7 @@ func TestSourceManifestBindsRepositoryInputsWithoutReleaseClaims(t *testing.T) {
 	requiredNonClaims := []string{
 		"LIVE_VERIFIED",
 		"PRODUCTION",
-		"QODER_VERIFIED",
+		"MCP_STDIO_CONFORMANCE_PASS",
 		"REGISTRY_INCLUSION",
 		"RELEASE",
 		"SIGNED_PROVENANCE",

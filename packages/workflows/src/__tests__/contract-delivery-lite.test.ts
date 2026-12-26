@@ -62,7 +62,7 @@ describe('reviewed Contract-to-Delivery local Workflow contract', () => {
         notificationDelivery: 'blocked_not_configured',
         liveGitHub: 'not_run',
         liveCapstone: 'LIVE_CAPSTONE_PENDING',
-        qoderDesktop: 'not_run',
+        externalMcpClient: 'not_run',
       },
     });
     expect(Object.isFrozen(first)).toBe(true);
@@ -120,7 +120,7 @@ describe('reviewed Contract-to-Delivery local Workflow contract', () => {
     const receipt = createContractDeliveryLiteWorkflowReceipt(compiled);
     expect(() =>
       validateContractDeliveryLiteWorkflowReceipt(
-        { ...receipt, evidenceLevel: 'QODER_VERIFIED' },
+        { ...receipt, evidenceLevel: 'MCP_STDIO_CONFORMANCE_PASS' },
         compiled,
       ),
     ).toThrow('does not match');

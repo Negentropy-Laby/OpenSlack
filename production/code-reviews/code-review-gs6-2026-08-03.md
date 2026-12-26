@@ -11,7 +11,7 @@ updated: 2026-08-03
 sources:
   - docs/architecture/ts-to-go-migration-roadmap.md
   - docs/architecture/contracts/governance-control.md
-  - docs/architecture/contracts/qoder-mcp.md
+  - docs/architecture/contracts/mcp-client.md
   - packages/operator/contracts/governed-plan-authority/v1/manifest.json
   - packages/operator/src/__tests__/governed-plan-authority-chain.test.ts
   - services/governance-control/docs/api/openapi.yaml
@@ -23,7 +23,7 @@ sources:
 
 ## Scope
 
-This review covers GS6 new-record routing from the Qoder MCP mutation profiles to the Go
+This review covers GS6 new-record routing from the OpenSlack MCP mutation profiles to the Go
 Governance Control durable plan authority. TypeScript remains the plan compiler, host binding and
 confirmation validator, sealed action dispatcher, and Collaboration audit projector. PostgreSQL is
 the only durable record writer for a plan whose immutable route is `go / governance-control`.
@@ -33,7 +33,7 @@ the local STDIO MCP 12/16/17 catalogs, exact-byte contracts, PostgreSQL migratio
 the exact hosted qualification workflow. It does not migrate existing TypeScript records or delete
 the TypeScript writer.
 
-This review does not establish authenticated Qoder Desktop, `QODER_VERIFIED`, remote MCP/OAuth,
+This review does not establish authenticated MCP desktop client, `MCP_STDIO_CONFORMANCE_PASS`, remote MCP/OAuth,
 release, live deployment, production activation, or independent human approval.
 
 ## Review Summary
@@ -130,3 +130,7 @@ blocker. Because `.github/**` is modified, the candidate remains Red Zone and re
 human approval after exact-head hosted checks. This record does not originate that approval and
 does not claim PRMS readiness, merge completion, authenticated Desktop, remote Connector, release,
 live evidence, or production verification.
+
+## 勘误：历史命名脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械替换了厂商专属名称、标签和路径，以保持当前工作树零残留。替换后的 `MCP client`/`MCP_STDIO_CONFORMANCE_PASS` 等措辞以及当前链接只表示脱敏后的可读引用，不是原始历史事实，也不证明任何新的兼容性或运行结果。原始文本可由该提交的父对象按路径恢复；当前替代证据/契约应查阅 `docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md`、`docs/security/mcp-trust-boundary.md` 与 `docs/evidence/mcp-client-evidence.md`。历史结论仍以原始对象和真实 GitHub merge commit 为准，本次编辑不改写历史结论。

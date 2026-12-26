@@ -20,9 +20,10 @@ also live beside their authority package and generated service mirror.
 - [Collaboration Events](collaboration-events.md)
 - [Governance Control](governance-control.md)
 - [Organization Graph](organization-graph.md)
-- [Qoder MCP](qoder-mcp.md)
+- [OpenSlack MCP](mcp-client.md)
 - [Workflow Control](workflow-control.md)
 - [Workflow Runner Protocol](workflow-runner.md)
+- [WorkflowSpec v1](workflow-spec.md)
 
 - [Task Claim v2 C0 contract](task-claim-v2-c0.md) (In Review, R6)
 - [Task Claim v2 C0 candidate schema](../../reference/schemas/task-claim/task-claim-v2-c0.schema.json)

@@ -62,7 +62,7 @@ describe('parseIssueTaskManifest', () => {
   });
 
   it('rejects an unsupported agent_type', () => {
-    const body = validBlock.replace('agent_type: codex', 'agent_type: qoder');
+    const body = validBlock.replace('agent_type: codex', 'agent_type: mcp-client');
     const result = parseIssueTaskManifest(body);
     expect(result.valid).toBe(false);
     expect(result.errors.some((error) => error.includes('agent_type'))).toBe(true);

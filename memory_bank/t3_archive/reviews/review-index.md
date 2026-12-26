@@ -60,5 +60,5 @@ admission, PX2, or live verification.
 The GS2-A, GS2-B, GS3-A, and GS4 verdicts preserve TypeScript as the sole authority. GS6 transfers
 only newly Go-routed Governed Plan records to the PostgreSQL writer; existing TypeScript records
 remain local. None of these verdicts establishes independent human approval, PRMS readiness,
-merge, authenticated Qoder Desktop, remote Connector, release, live evidence, or production
+merge, authenticated MCP desktop client, remote Connector, release, live evidence, or production
 verification.

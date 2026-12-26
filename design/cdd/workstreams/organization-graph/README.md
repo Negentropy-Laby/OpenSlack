@@ -80,7 +80,7 @@ to observed facts.
 
 ### QW2
 
-`apps/mcp` and `packages/qoder-adapter` remain the transport and business-language boundaries. The
+`apps/mcp` and `packages/mcp-adapter` remain the transport and business-language boundaries. The
 planned graph tools are added to that existing frontend after the graph package and projectors
 exist:
 
@@ -343,7 +343,7 @@ After contract stability:
 - DingTalk, CRM, ERP, and HR source projectors;
 - live multi-system Contract-to-Delivery data;
 - static, read-only HTML graph/outcome/evidence artifact;
-- formal Qoder Workbench graph UI;
+- a formal MCP client benchmark graph UI;
 - remote Connector graph streaming;
 - larger-scale graph databases or cross-workspace federation;
 - writeback initiated from graph interactions.
@@ -363,13 +363,13 @@ Organization Graph does not:
 
 ## Related documents
 
-- [`qoder-work-integration.md`](../qoder-work/README.md)
+- [`mcp-clients-integration.md`](../mcp-clients/README.md)
 - [`scenario-runtime.md`](../scenario-runtime/README.md)
 - [`collaboration-layer.md`](../../modules/collaboration.md)
 - [`module-04-pr-review-merge-steward.md`](../../modules/pr-review-merge.md)
-- [`../developer/qoder-mcp.md`](../../../../docs/architecture/integrations/qoder-mcp.md)
+- [`../developer/mcp-client.md`](../../../../docs/architecture/integrations/mcp-clients.md)
 - [`../developer/organization-graph-contract.md`](../../../../docs/architecture/contracts/organization-graph.md)
-- [`../security/qoder-trust-boundary.md`](../../../../docs/security/qoder-trust-boundary.md)
+- [`../security/mcp-trust-boundary.md`](../../../../docs/security/mcp-trust-boundary.md)
 
 ## Overview
 

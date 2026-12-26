@@ -189,7 +189,7 @@ func TestManifestLocksClosedContractAndAuthorityCeiling(t *testing.T) {
 		"go_production_checkpoint_authority", "go_production_effect_authority",
 		"go_production_budget_policy_authority", "go_production_provider_authority",
 		"go_production_run_store_authority", "go_production_user_visible_read_authority",
-		"authenticated_external_host_qualification", "qoder", "remote_connector", "release",
+		"authenticated_external_host_qualification", "mcp-client", "remote_connector", "release",
 		"live", "tag", "npm", "production_readiness",
 	}) || !reflect.DeepEqual(boundary.SeparateGates, []string{
 		"hosted_exact_head_checks", "review_thread_resolution", "independent_human_approval", "merge",

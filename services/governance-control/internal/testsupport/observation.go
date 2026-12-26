@@ -53,7 +53,7 @@ func AuthorityRequestForPlan(t testing.TB, operation authoritystore.Operation, r
 		t.Fatal(err)
 	}
 	body = append(body, '\n')
-	const caller = "typescript:qoder-mcp"
+	const caller = "typescript:mcp-client"
 	const build = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	prepared, err := authoritystore.PrepareRequest(body, caller, WorkspaceID, fmt.Sprint(routingEpoch), build)
 	if err != nil {
@@ -74,7 +74,7 @@ func AuthorityAuditForPlan(t testing.TB, eventType string, state governance.Stat
 	value := canonicaljson.Object{
 		"schema": "openslack.governed_plan_audit.v1", "eventId": fmt.Sprintf("audit:authority:%d", revision),
 		"type": eventType, "occurredAt": "2026-08-02T06:00:00.000Z", "planId": planID,
-		"kind": "scenario.instantiate", "actorId": "qoder.local", "workspaceId": WorkspaceID,
+		"kind": "scenario.instantiate", "actorId": "agent.local", "workspaceId": WorkspaceID,
 		"correlationId": "CORR-123e4567-e89b-42d3-a456-426614174000", "state": string(state),
 		"revision": float64(revision), "evidenceRefs": canonicaljson.Array{},
 	}
@@ -96,7 +96,7 @@ func AuthorityAuditForPlan(t testing.TB, eventType string, state governance.Stat
 		t.Fatal(err)
 	}
 	body = append(body, '\n')
-	const caller = "typescript:qoder-mcp"
+	const caller = "typescript:mcp-client"
 	const build = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	prepared, err := authoritystore.PrepareAudit(body, caller, WorkspaceID, planID, fmt.Sprint(revision), fmt.Sprint(routingEpoch), build)
 	if err != nil {

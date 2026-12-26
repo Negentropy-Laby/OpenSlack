@@ -18,7 +18,7 @@ scenario-definition format, not an extension of `openslack.plugin.v1` and not an
 system. The locked projection-only `software-delivery` Pack and the locked
 `contract-to-delivery-lite` Pack are the current built-in instances of this contract. The governed
 mutation contract and reviewed credential-free Contract-to-Delivery local rehearsal are
-implemented. The default stock MCP remains read-only; authenticated Qoder qualification and live
+implemented. The default stock MCP remains read-only; authenticated MCP client qualification and live
 adapter qualification remain pending.
 
 ## Directory Contract

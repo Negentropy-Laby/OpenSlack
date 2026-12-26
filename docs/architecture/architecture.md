@@ -51,7 +51,7 @@ implementation history.
 - Developer-local `.openslack`/tool state: identity-scoped and not project state.
 - GitHub: external work and review authority.
 - Notification service: process and database boundary.
-- Negentropy/Qoder/Aby: explicit external host boundaries; no implicit authority.
+- Negentropy/MCP client/Aby: explicit external host boundaries; no implicit authority.
 
 ## Failure Semantics
 

@@ -21,6 +21,21 @@ their JavaScript adapters only inside the sealed Go-authority runner-v2 boundary
 Go Workflow Control owns the durable workflow record. Ordinary TypeScript callers
 have read-only inspection and historical export, not a RunStore mutation capability.
 
+## WorkflowSpec v1 authoring
+
+`WorkflowSpec` v1 is the closed typed graph IR described in
+[the WorkflowSpec contract](../contracts/workflow-spec.md). The runtime adds `ctx.runSpec` and
+`ctx.previewSpec`, plus a capability-only `ctx.tool` boundary. Drafts are local data under
+`.openslack.local/workflows/authoring/`; validation derives permissions, effects, risk, and trust
+requirement from the closed capability registry instead of accepting caller policy.
+
+Compilation emits a deterministic self-contained module whose `meta.workflowSpec` embeds the spec,
+capability-catalog, compiler, and definition-lock digests. The generated module calls the existing
+runtime only through `ctx.previewSpec` and `ctx.runSpec`; it contains no imports, eval, process
+access, or user JavaScript. Execution remains on the existing runner-v2, sealed-worker, budget,
+permission, effect-approval, checkpoint, and resume chain. Initial registered capabilities are
+read-only and publishing never grants workflow trust.
+
 ## Control receipt v1 validation
 
 Standalone v1 receipt validation now enforces the control kind's companion
@@ -946,7 +961,7 @@ starts the observational `/server`. Same-key/same-fingerprint requests return th
 bytes, while stale CAS, route drift, invalid transitions, and fingerprint conflicts return 409.
 Unknown commit evidence never advances the run head and a double-unknown outcome fails closed.
 
-This batch does not connect the TypeScript RunStore, JavaScript runner, CLI/TUI/MCP, or Qoder to
+This batch does not connect the TypeScript RunStore, JavaScript runner, CLI/TUI/MCP, or MCP client to
 Go. It does not negotiate runner protocol v2 or implement checkpoint/resume, approval/effect,
 budget, canary routing, rollback, migration, or writer retirement. The evidence ceiling is
 `GS9-B LOCAL_PASS / Go authority NOT_CLAIMED` after the reviewed real-PostgreSQL race, restart,
@@ -983,7 +998,7 @@ successful prefix is removed under a second lock, preserving concurrent tail app
 
 The isolated Go checkpoint shadow validates `checkpoint_commit` and `resume_advance`, recomputes a
 matched prefix, records exact receipts and reconciliation, and never participates in resume. This
-does not negotiate runner v2, activate Go Workflow authority, or change CLI/MCP/Qoder reads.
+does not negotiate runner v2, activate Go Workflow authority, or change CLI or MCP client reads.
 
 ### GS9-D D1/D2 effect-control seam
 

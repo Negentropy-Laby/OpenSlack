@@ -44,3 +44,8 @@ export {
   type TaskLinkResult,
 } from './task-link.js';
 export { validateGitHubNetwork, githubProxyBypassed } from './github-network.js';
+export {
+  WORKFLOW_AUTHORING_INPUT_BUDGET,
+  WORKFLOW_OUTPUT_SCHEMA_BUDGET,
+  WORKFLOW_SPEC_MAX_SOURCE_BYTES,
+} from './workflow-input-budgets.js';

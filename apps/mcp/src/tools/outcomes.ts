@@ -1,4 +1,4 @@
-import { createBlockedMcpResult, type OpenSlackMcpResult } from '@openslack/qoder-adapter';
+import { createBlockedMcpResult, type OpenSlackMcpResult } from '@openslack/mcp-adapter';
 import type { OpenSlackMcpContext } from '../context.js';
 import { completedProjection, stringArg } from './shared.js';
 

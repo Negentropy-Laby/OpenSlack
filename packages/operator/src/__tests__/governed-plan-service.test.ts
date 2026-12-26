@@ -34,7 +34,7 @@ function makeRoot(): string {
 }
 
 const authority = Object.freeze({
-  actorId: 'qoder.local',
+  actorId: 'agent.local',
   workspaceId: 'workspace.demo',
 });
 

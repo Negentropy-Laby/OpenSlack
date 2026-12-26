@@ -119,7 +119,7 @@ func TestConfirmationAuthorityCanDifferAndBindingsPresenceIsClosed(t *testing.T)
 
 	eligible, err := PrepareObservation(exactEnvelope(t, 3, canonicaljson.Object{
 		"kind": "confirmation", "attemptId": "GCONF-123e4567-e89b-42d3-a456-426614174002", "recordRevision": float64(1),
-		"attemptedAt": "2026-08-02T06:01:00.000Z", "actorId": "qoder.local", "workspaceId": "workspace.demo",
+		"attemptedAt": "2026-08-02T06:01:00.000Z", "actorId": "agent.local", "workspaceId": "workspace.demo",
 		"presentedTokenHash": "f3bb471d1de53f67d0130236e4c9ab39b257567bc37b0a678a7772267333ebfe", "authorityOutcome": "claim_eligible",
 	}))
 	if err == nil {
@@ -146,7 +146,7 @@ func TestAuditDetailsAreSemanticallyBound(t *testing.T) {
 	event := canonicaljson.Object{
 		"schema": "openslack.governed_plan_audit.v1", "eventId": "GAUDIT-123e4567-e89b-42d3-a456-426614174000", "type": "plan.previewed",
 		"occurredAt": "2026-08-02T06:00:00.001Z", "planId": "GPLAN-123e4567-e89b-42d3-a456-426614174000", "kind": "scenario.instantiate",
-		"actorId": "qoder.local", "workspaceId": "workspace.demo", "correlationId": "CORR-123e4567-e89b-42d3-a456-426614174000",
+		"actorId": "agent.local", "workspaceId": "workspace.demo", "correlationId": "CORR-123e4567-e89b-42d3-a456-426614174000",
 		"state": "pending", "revision": float64(1), "evidenceRefs": canonicaljson.Array{},
 		"details": canonicaljson.Object{"planHash": "7085340e3d93d7944104447321731b0d5e0c71a72873fc737a50023e93432000", "actionCount": float64(1), "effectCount": float64(1)},
 	}
@@ -174,7 +174,7 @@ func TestAuditRejectsUnexpectedNonObjectDetails(t *testing.T) {
 	event := canonicaljson.Object{
 		"schema": "openslack.governed_plan_audit.v1", "eventId": "GAUDIT-123e4567-e89b-42d3-a456-426614174000", "type": "plan.cancelled",
 		"occurredAt": "2026-08-02T06:00:00.001Z", "planId": "GPLAN-123e4567-e89b-42d3-a456-426614174000", "kind": "scenario.instantiate",
-		"actorId": "qoder.local", "workspaceId": "workspace.demo", "correlationId": "CORR-123e4567-e89b-42d3-a456-426614174000",
+		"actorId": "agent.local", "workspaceId": "workspace.demo", "correlationId": "CORR-123e4567-e89b-42d3-a456-426614174000",
 		"state": "pending", "revision": float64(1), "evidenceRefs": canonicaljson.Array{}, "details": "unexpected",
 	}
 	prepared, err := PrepareObservation(exactEnvelope(t, 2, canonicaljson.Object{

@@ -159,7 +159,7 @@ export function createGovernedPlanCollaborationAuditSink(
         kind: event.type === 'workflow.approval_decided' ? 'human' : 'system',
       },
       object: { kind: objectKind, id: event.planId },
-      source: { kind: 'operator', ref: 'qoder-governed-plan' },
+      source: { kind: 'operator', ref: 'mcp-governed-plan' },
       summary: `Recorded governed ${event.kind} transition ${event.type}.`,
       owner: {
         id: event.actorId,
