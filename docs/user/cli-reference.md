@@ -860,17 +860,21 @@ OpenSlack serves standard Model Context Protocol clients over local STDIO and op
 remote HTTPS. The client product is not part of the profile or authorization model. Profiles
 are fixed at process startup; use a new process and client session to discover another catalog.
 
-| Command                                                                                                        | Purpose                                                                                              |
-| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `openslack mcp serve --stdio`                                                                                  | Start the default fixed 12-tool read-only profile.                                                   |
-| `openslack mcp serve --stdio --profile read-only`                                                              | Explicitly select the same 12 read-only tools.                                                       |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                 | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools.  |
-| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>` | Add independent local TTY human attestation to the governed profile; 17 tools.                       |
-| `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                          | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools in this profile. |
-| `openslack mcp serve --stdio --profile human-attested ... --workflow-approval-timeout-ms <ms>`                 | Set the human decision window (default 300000; 5000–3600000).                                        |
-| `openslack mcp serve --stdio --profile workflow-authoring ... --workflow-authoring-timeout-ms <ms>`            | Set the authoring call/dry-run deadline (default 330000; 5000–3600000).                              |
-| `openslack mcp attestation status`                                                                             | Inspect local human-subject mapping status.                                                          |
-| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                          | Bind the current local OS subject to a human principal assertion.                                    |
+| Command                                                                                                                                                                                                                                                      | Purpose                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `openslack mcp serve --stdio`                                                                                                                                                                                                                                | Start the default fixed 12-tool read-only profile.                                                                                   |
+| `openslack mcp serve --stdio --profile read-only`                                                                                                                                                                                                            | Explicitly select the same 12 read-only tools.                                                                                       |
+| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                                                                                                                                                               | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools.                                  |
+| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>`                                                                                                                                               | Add independent local TTY human attestation to the governed profile; 17 tools.                                                       |
+| `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                                                                                                                                                                        | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools in this profile.                                 |
+| `openslack mcp serve --stdio --profile human-attested ... --workflow-approval-timeout-ms <ms>`                                                                                                                                                               | Set the human decision window (default 300000; 5000–3600000).                                                                        |
+| `openslack mcp serve --stdio --profile workflow-authoring ... --workflow-authoring-timeout-ms <ms>`                                                                                                                                                          | Set the authoring call/dry-run deadline (default 330000; 5000–3600000).                                                              |
+| `openslack mcp serve --stdio --graph-read-mirror-origin <origin> [--graph-read-mirror-network internal]`                                                                                                                                                     | Mirror successful Graph queries to Go for bounded differential audit while returning TypeScript results.                             |
+| `openslack mcp serve --stdio --graph-read-canary-backend <go\|ts-local> --graph-read-canary-routing-epoch <n> --graph-read-canary-tenant <workspace-id> --graph-read-canary-scenarios <ids> --graph-read-canary-expires-at <timestamp> [go transport flags]` | Route only the exact scenario allowlist to the bound Go read authority or explicitly roll it back without per-request fallback.      |
+| `openslack mcp serve --stdio --graph-read-authority-backend <go\|ts-local> --graph-read-authority-routing-epoch <n> --graph-read-authority-tenant <workspace-id> --graph-read-authority-expires-at <timestamp> [go transport flags]`                         | Select the global Go Graph head/query/explain authority or an explicit higher-epoch TypeScript rollback.                             |
+| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> --governance-authority-backend <go\|ts-local> --governance-authority-routing-epoch <n> --governance-authority-tenant <workspace-id> [go governance transport flags]`           | Route only new governed plans to the epoch-bound Go writer or explicitly route new plans back to TypeScript while older plans drain. |
+| `openslack mcp attestation status`                                                                                                                                                                                                                           | Inspect local human-subject mapping status.                                                                                          |
+| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                                                                                                                                                                        | Bind the current local OS subject to a human principal assertion.                                                                    |
 
 Optional Graph read mirror/canary and governance-authority routing flags remain available as
 separate explicit authorities and cannot grant principal or mutation permissions. Remote HTTPS
@@ -1014,6 +1018,76 @@ Only an explicitly injected local demo composition advertises
 production 12; explicit `agent-bound` advertises production 16; explicit
 `human-attested` advertises production 17 only after its startup self-test. Explicit
 `workflow-authoring` advertises 21 (12 read + 9 authoring).
+
+### Graph snapshot build
+
+Build current graph evidence explicitly before querying it:
+
+```bash
+openslack graph snapshot build \
+  --scenario software-delivery \
+  --from ./evidence/software-delivery.json \
+  --scenario-instance <scenario-instance-id> \
+  --format json
+```
+
+Use `--from-stdin` instead of `--from <path>` for a bounded pipeline. Exactly one source is
+required. The importer reads at most 4 MiB, rejects symbolic-link/reparse sources and files whose
+identity changes while being read, applies the selected sealed source contract, and publishes only
+through the local graph store compare-and-swap boundary.
+
+To publish the same deterministic projection to the GS3-C Go authority, add the complete
+`--authority-backend go`, `--authority-routing-epoch`, `--authority-tenant`,
+`--authority-origin`, and `--authority-build-sha` binding. Success requires an exact durable
+`accepted` or `duplicate` ingest receipt; `reconciliation_required`, conflict, transport failure,
+or an invalid receipt fails closed. `--authority-backend ts-local` selects the local writer and
+accepts none of the Go transport flags.
+
+The sealed host dispatch accepts `software-delivery` and `contract-to-delivery-lite` under the
+same locked input ceiling. Pack files cannot provide code or select a projector. For the
+checked-in composite fixture:
+
+```bash
+openslack graph snapshot build \
+  --scenario contract-to-delivery-lite \
+  --from packages/organization-graph/src/fixtures/contract-to-delivery-source.json \
+  --scenario-instance scenario-contract-delivery-001 \
+  --format json
+```
+
+The first publication omits `--expected-cursor`. Every replacement must supply the exact current
+cursor:
+
+```bash
+openslack graph snapshot build \
+  --scenario software-delivery \
+  --from ./evidence/software-delivery-next.json \
+  --scenario-instance <scenario-instance-id> \
+  --expected-cursor <current-cursor>
+```
+
+There is no force or overwrite option. A missing, stale, or concurrently changed cursor returns
+`GRAPH_STORE_CURSOR_CONFLICT`. The command writes only beneath the selected state root's
+`.openslack.local/graph` (the workspace root by default, or `OPENSLACK_STATE_ROOT`), performs no
+GitHub or live-evidence collection, and is intentionally side-effecting; it is not an MCP read
+tool.
+
+Repository contributors can exercise the complete credential-free governed local path with:
+
+```bash
+bun run demo:contract-delivery
+```
+
+Repository qualification entrypoints are separate from the product MCP command. The human-attested
+qualification requires a real controlling `CON` or `/dev/tty`, an exact human `APPROVE` response,
+the production 17-tool composition, durable CAS/audit readback, and cleanup of its isolated
+temporary authority:
+
+```bash
+bun run qualification:human-attested -- \
+  --human-principal human:founder \
+  --confirm
+```
 
 Reader-facing setup templates are under
 [`templates/mcp-clients/examples`](../../templates/mcp-clients/examples/mcp-config.unix.json), with

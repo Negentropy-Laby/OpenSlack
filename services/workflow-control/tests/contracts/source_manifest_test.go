@@ -149,7 +149,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"corePublicSurface": {
 			Path:   "packages/core/src/index.ts",
-			SHA256: "14003f8bbee34751eb0e11caa0372b76fa99a2bf3379a258b9e57321f532585b",
+			SHA256: "38589ffb20b761a5c47944f673c9c97a07b9e0d0e314341862037de1fd111626",
 		},
 		"workflowRunnerRunStateSource": {
 			Path:   "packages/workflows/src/workflow-runner-run-state.ts",
@@ -497,7 +497,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerWorkerSource": {
 			Path:   "packages/workflows/src/workflow-runner-worker.ts",
-			SHA256: "b165f02521519cba226349eed2b533f18a4a05fb326c6e70f942f5284d0d8217",
+			SHA256: "7fe6918ec456fd9b726f1bdf46ecf5de43cb15acaf93c0cbf8a15e2bab676f26",
 		},
 		"workflowRunRoutingTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-run-routing.test.ts",

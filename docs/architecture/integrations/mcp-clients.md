@@ -74,7 +74,7 @@ The remote service supports explicit startup profiles as documented in
   workspace.
 
 Remote service timeouts are explicit: `OPENSLACK_MCP_AUTHORING_TIMEOUT_MS` (default 330000,
-range 1000–3600000) applies only to authoring calls, and
+range 5000–3600000) applies only to authoring calls, and
 `OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS` (default 300000, same range) applies only when human
 attestation is configured. The STDIO profile exposes matching
 `--workflow-authoring-timeout-ms` and `--workflow-approval-timeout-ms` options. Invalid

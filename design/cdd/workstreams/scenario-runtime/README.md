@@ -237,7 +237,7 @@ Existing workflows retain their effective permissions. Unknown namespaces, unkno
 IDs, wildcards, conflicting aliases, and malformed values fail closed.
 
 Only a sealed host catalog maps capability IDs to reviewed adapters, target constraints, risk
-metadata, and approval requirements. A workflow, Scenario Pack, Skill, or MCP request cannot add
+metadata, and approval requirements. A workflow, Scenario Pack, or MCP request cannot add
 to that catalog.
 
 ## Canonical planning
@@ -410,7 +410,7 @@ Scenario Runtime does not:
 - let a pack grant capabilities, trust, approval, or adapter registration;
 - promise transactional rollback of external systems;
 - make graph or scenario state authoritative over GitHub or enterprise systems;
-- allow MCP client or an agent to approve a GitHub PR;
+- allow an MCP client or an agent to approve a GitHub PR;
 - create a second competing live MVP scenario;
 - claim `SCENARIO_REHEARSED`, `MCP_STDIO_CONFORMANCE_PASS`, or `INTERVIEW_READY` from design documentation.
 

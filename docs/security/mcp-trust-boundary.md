@@ -39,10 +39,16 @@ Governed mutations compile to immutable plans with separate confirmation capabil
 Workflow effect decisions require independent approval evidence. Client-side auto-run or
 tool-annotation hints do not satisfy any of these gates.
 
-HTTP audit covers authentication failures, throttling, tool authorization decisions, and every
-remote human-attestation outcome. Records contain only verified principal metadata, method,
-pathname, outcome, tool name or challenge id; confirmation words, reasoning, request bodies, and
-credentials are excluded. A failed audit write is an unavailable request, not a silent success.
+HTTP audit distinguishes critical records from rejection telemetry. Tool authorization and a
+human decision's durable reservation must be recorded before proceeding; failure there fails
+closed. A terminal result after an in-memory commit or after a response was sent is best-effort
+because it cannot be rolled back by destroying the response: failures increment diagnostics and
+must not fabricate an `unavailable` outcome or truncate the delivered reply. Authentication
+failures, unsupported routes, malformed requests, and throttling use a sampled global rejection
+budget and a separate bounded diagnostic lane, so flooding them cannot fill the critical queue;
+unconfigured human routes are not persisted. Records contain only verified principal metadata
+(where authenticated), method, pathname, outcome, tool name or challenge id; confirmation words,
+reasoning, request bodies, and credentials are excluded.
 Unknown OIDC key ids are subject to refresh cooldown and a bounded negative cache, preventing a
 bearer-token holder from forcing unbounded discovery/JWKS fetches.
 

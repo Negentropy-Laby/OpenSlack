@@ -32,7 +32,7 @@ The target split is:
 
 ```text
 TypeScript
-  MCP client instructions
+  MCP client integration
   CLI and TUI
   Operator planner
   JavaScript Workflow DSL and sealed Go-authority v2 worker adapters

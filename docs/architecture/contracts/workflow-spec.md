@@ -142,8 +142,8 @@ definition catalog.
 | Output schema depth    | 32                             |
 | Output schema nodes    | 4096                           |
 | Output pattern         | 256 chars / 16 KiB test string |
-| Authoring call timeout | 330 s default (1 s–1 h)        |
-| Human approval timeout | 300 s default (1 s–1 h)        |
+| Authoring call timeout | 330 s default (5 s–1 h)        |
+| Human approval timeout | 300 s default (5 s–1 h)        |
 
 ## Local Authoring Store and Profile
 

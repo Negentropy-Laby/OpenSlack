@@ -29,9 +29,9 @@
           "migration_type": {
             "enum": ["retained", "moved", "archived", "replaced", "generated"]
           },
-          "historical_redacted_old_path": {
+          "retained_historical_old_path": {
             "type": "boolean",
-            "description": "Marks the old_path as a retained, redacted historical identifier; it must not be restored as a repository path."
+            "description": "Marks old_path as a literal historical identifier retained for audit; it is not an active repository path or redacted data."
           }
         }
       }

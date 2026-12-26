@@ -36,6 +36,12 @@ Any future per-client qualification must name its exact client build, OS, transp
 catalog, approval behavior, and receipt. No such third-party claim is inherited from historical
 documents or inferred from protocol compatibility.
 
-## 勘误：历史命名脱敏（后续编辑，非原文）
+## 勘误：现行替代证据与已移除的历史文件
 
-本记录在提交 `86ce60e2` 中被机械替换了厂商专属名称、标签和路径，以保持当前工作树零残留。替换后的 `MCP client`/`MCP_STDIO_CONFORMANCE_PASS` 等措辞以及当前链接只表示脱敏后的可读引用，不是原始历史事实，也不证明任何新的兼容性或运行结果。原始文本可由该提交的父对象按路径恢复；当前替代证据/契约应查阅 `docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md`、`docs/security/mcp-trust-boundary.md` 与 `docs/evidence/mcp-client-evidence.md`。历史结论仍以原始对象和真实 GitHub merge commit 为准，本次编辑不改写历史结论。
+本路径是 `86ce60e2` 新增的客户端无关现行证据，不是旧历史文件的逐字副本；该提交删除了旧证据文件并把部分历史引用机械改写成了不存在的名称。真实历史原文仍保存在父提交，可按其原始路径恢复：
+
+```bash
+git show 86ce60e2^:docs/evidence/qoder-work-evidence.md
+```
+
+现行 MCP 契约与验证证据应查阅本文件、`docs/architecture/contracts/mcp-client.md`、`docs/architecture/integrations/mcp-clients.md` 和 `docs/security/mcp-trust-boundary.md`。历史结论以原始对象和 merge commit `64dcb684732fedc78ce488cc787174651ec06c57` 为准。

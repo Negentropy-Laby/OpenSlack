@@ -53,12 +53,21 @@ authoring profile.
   configured with `--workflow-approval-timeout-ms` or
   `OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS`, 5000–3600000 ms), independently of the generic MCP tool timeout.
 - Workflow-authoring calls use `workflowAuthoringTimeoutMs` (default 330 seconds, configured with
-  `--workflow-authoring-timeout-ms` or `OPENSLACK_MCP_AUTHORING_TIMEOUT_MS`) and propagate
+  `--workflow-authoring-timeout-ms` or `OPENSLACK_MCP_AUTHORING_TIMEOUT_MS`, 5000–3600000 ms) and propagate
   cancellation and deadlines into dry-run capability execution.
-- Persistent HTTP audit records the real request method/path for tool authorization and records
-  metadata-only outcomes for every human-attestation response, including conflicts and expiry.
-  Audit never contains confirmation words, reasons, request bodies, or credentials. Audit sink
-  failure fails closed rather than silently dropping the record.
+- Audit is layered. Tool authorization and human-decision `decision_pending` are critical:
+  their durable metadata write must succeed before the governed action or reservation proceeds.
+  Post-commit terminal results and post-response `completed` events are irreversible observation
+  points; a later sink failure emits a diagnostic and replayable recovery hint but cannot destroy
+  an already committed decision or delivered 200 response.
+- Pre-authentication failures, unsupported routes, malformed bodies, and throttling are
+  best-effort rejection telemetry. They are sampled through a global bounded budget and a
+  separate diagnostic queue, may be aggregated or dropped under flood, and never consume the
+  critical audit lane. An unconfigured human route returns 404 without persistent audit. This
+  records metadata for every _durably observed_ outcome, not every hostile request.
+- Audit records never contain confirmation words, reasons, request bodies, or credentials.
+  `POST /mcp` and human routes have separate pre-authentication per-peer limits; authenticated
+  human polling has its own allowance. Rate-limited responses include `Retry-After`.
 - When governed mutation uses a separate writable state root, read projections for events,
   operator plans, graph, workflow runs, and related mutable state use that same root; static
   workspace configuration remains read from the workspace.

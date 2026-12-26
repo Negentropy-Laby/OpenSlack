@@ -239,7 +239,7 @@ GS3-B adds a second, default-off route that is authoritative only for an exact p
 This canary does not change Graph-head or writer ownership. TypeScript projectors and the local
 publication path still feed the Go store through the existing durable ingest contract. It also does
 not change MCP tool names, input schemas, `openslack.mcp_result.v2`, the 12/16/17 profile counts,
-MCP client instructions behavior, or any confirmation, workflow-effect, or human-attestation boundary.
+MCP client integration behavior, or any confirmation, workflow-effect, or human-attestation boundary.
 
 ### GS3-C global read-authority boundary
 
