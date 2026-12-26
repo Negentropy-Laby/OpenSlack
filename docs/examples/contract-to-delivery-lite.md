@@ -95,7 +95,7 @@ There is no MCP graph-build tool and neither read tool can create or replace a s
 | notification delivery                         | `blocked_not_configured`   | no admitted live delivery path exists     |
 | GitHub delivery                               | `not_run`                  | no live issue, PR, review, or merge claim |
 | live capstone                                 | `LIVE_CAPSTONE_PENDING`    | separate from the local rehearsal result  |
-| MCP desktop client                            | `not_run`                  | no `MCP_STDIO_CONFORMANCE_PASS` claim                 |
+| MCP desktop client                            | `not_run`                  | no `MCP_STDIO_CONFORMANCE_PASS` claim     |
 
 Success prints a path-free
 `openslack.contract_delivery_lite_local_rehearsal.v1` result with

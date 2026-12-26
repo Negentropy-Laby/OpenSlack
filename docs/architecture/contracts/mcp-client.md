@@ -33,7 +33,7 @@ profile, expand scopes, or add tools.
 | `human-attested`      |    17 | Agent binding plus a distinct local OS subject mapping and controlling-TTY confirmation.               |
 | `workflow-authoring`  |    21 | Explicit agent principal and separate authoring profile; local drafts or scoped PostgreSQL repository. |
 
-The two extra authoring profiles on this branch add nine draft tools to the twelve read tools.
+The `workflow-authoring` profile adds nine draft tools to the twelve read tools, for 21 tools in total.
 They never expose execution, trust, effect approval, arbitrary commands, shell, URLs, GitHub
 mutation, or merge authority. An authoring publish is untrusted and cannot be executed by the
 authoring profile.
@@ -51,7 +51,7 @@ authoring profile.
 
 - Human-attested workflow decisions use `workflowApprovalTimeoutMs` (default 300 seconds,
   configured with `--workflow-approval-timeout-ms` or
-  `OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS`), independently of the generic MCP tool timeout.
+  `OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS`, 5000–3600000 ms), independently of the generic MCP tool timeout.
 - Workflow-authoring calls use `workflowAuthoringTimeoutMs` (default 330 seconds, configured with
   `--workflow-authoring-timeout-ms` or `OPENSLACK_MCP_AUTHORING_TIMEOUT_MS`) and propagate
   cancellation and deadlines into dry-run capability execution.

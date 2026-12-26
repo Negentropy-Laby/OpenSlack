@@ -44,7 +44,7 @@ controlling TTY for each decision. `workflow-authoring` is only available on a c
 contains the authoring contract; it cannot execute published workflows or alter trust.
 
 Copy one standard `mcpServers` JSON block from
-`templates/mcp-clients/examples/mcp-config.<profile>.<platform>.json`. Replace the absolute
+the reviewed read-only templates `templates/mcp-clients/examples/mcp-config.<platform>.json`; other profiles use `mcp-config.<profile>.<platform>.json`. Replace the absolute
 workspace path, executable path, and explicit principal placeholders. Supported examples cover
 `unix`, `wsl`, and `windows` for read-only, agent-bound, human-attested, and workflow-authoring.
 The executable must be an absolute path or guaranteed on the desktop process `PATH`; using a

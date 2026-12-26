@@ -173,7 +173,7 @@ Truth boundaries are strict:
   reconciliation evidence;
 - `graph.read_mirror.matched`, `graph.read_mirror.mismatched`, and
   `graph.read_mirror.unavailable` are digest-only differential observations. They do not make Go
-  the Graph read authority, mutate Graph/business state, or establish a MCP client, live, release, or
+  the Graph read authority, mutate Graph/business state, or establish an MCP client integration, live, release, or
   production claim;
 - `graph.read_authority.served`, `graph.read_authority.blocked`, and
   `graph.read_authority.rolled_back` are redacted GS3-C routing evidence. They prove only the bound

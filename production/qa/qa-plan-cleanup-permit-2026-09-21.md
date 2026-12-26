@@ -1591,3 +1591,7 @@ race/integration/vet, exact-byte contracts and hosted checks must belong to
 that candidate. Without fresh genuine target evidence, only source build
 proof may be delivered: no installable target package, inherited approval,
 installation, service, activation, Permit or live deletion is asserted.
+
+## 勘误：历史测试名称脱敏（后续编辑，非原文）
+
+本记录在提交 `86ce60e2` 中被机械改名脱敏，以保持当前工作树对已退役厂商名的零残留。该提交把一处历史测试文件引用改成了并不存在的 `apps/mcp/src/__tests__/mcp-clients.test.ts`；此文件在当前提交与全部历史中均未存在，因此第 874 行附近对该文件的描述不是历史事实，也不是通过的证据。原测试文件已随旧集成一起删除，不能声称它仍是替代测试。当前客户端无关的配置模板与 stdio 覆盖见 `apps/mcp/src/__tests__/config-examples.test.ts`、`apps/mcp/src/__tests__/stdio-host.test.ts` 与 `apps/mcp/src/__tests__/core.test.ts`；这些是当前覆盖，不是对旧 PowerShell 安装器失败的追溯性通过。`MCP_STDIO_CONFORMANCE_PASS` 等改名标签同样只是本次脱敏后的文字，不是原始历史事实；原文中的旧标签不应据此被当作已重命名后的真实历史运行结果。

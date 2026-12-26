@@ -92,7 +92,7 @@ its draft PR uses OpenSlack governed delivery with exact-head evidence.
 ## Evidence vocabulary
 
 - `LOCAL_PASS`: schemas, fixtures, workflow routing, and local rehearsal are verified.
-- `MCP_STDIO_CONFORMANCE_PASS`: a current MCP client installation has exercised the MCP and Skill path.
+- `MCP_STDIO_CONFORMANCE_PASS`: a current MCP client installation has exercised the standard MCP stdio path.
 - `GITHUB_REHEARSED`: the named repository contains the bot-authored Issues and synchronized draft
   PR from a successful live rehearsal.
 - `INTERVIEW_READY`: the current live and recorded fallback paths have both passed the checklist.

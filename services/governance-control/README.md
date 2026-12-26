@@ -12,7 +12,7 @@ route is `{backend: go, authority: governance-control}` use the Go service as
 their sole durable writer. Accept and transition transactions atomically write
 the persisted route, immutable record version, CAS head, append-only receipt,
 authority event, and a pending authoritative-audit delivery. TypeScript remains
-the planner, MCP/MCP client adapter, executor, and Collaboration audit sink; it must
+the planner, MCP client adapter, executor, and Collaboration audit sink; it must
 not write a Go-routed governed-plan record after receiving a durable receipt.
 
 The authority and evidence ceiling is strict:

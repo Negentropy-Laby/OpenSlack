@@ -2109,7 +2109,8 @@
         "evidence": [
           "github:pr-313:approval:4783307343:8bf81fb994ce3a09c97894363f29c7eb047174b9",
           "github:pr-313:merged:64dcb684732fedc78ce488cc787174651ec06c57",
-          "github:issue-314:closed"
+          "github:issue-314:closed",
+          "errata: claim_ref was mechanically renamed in 86ce60e2. This alias is redacted and non-authoritative, not the historical ref. The original ref and merge are recoverable from merge commit 64dcb684732fedc78ce488cc787174651ec06c57."
         ],
         "last_verified_at": "2026-08-08T19:31:50Z"
       },

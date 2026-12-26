@@ -131,7 +131,7 @@ only the active secret signs newly emitted cursors. Versioned
 `openslack.graph_shadow_observation.v2` backlog observations report the actual
 TypeScript dispatch queue or `unknown`, never an invented zero or unchecked
 caller-supplied number.
-These gates do not create a Go read authority, a MCP client cutover, or a release,
+These gates do not create a Go read authority, an MCP client cutover, or a release,
 live, or production claim.
 
 ### GS2 — Projector Shadow
@@ -149,7 +149,7 @@ The generated contract manifest binds the schema, vectors, limits, algorithms,
 and authority declaration by SHA-256. TypeScript and Go tests independently
 replay the same checked-in mirror, so drift in either implementation or in the
 generated files fails qualification. GS2-A does not add an HTTP route, a store
-write, a MCP client path, or any user-visible read cutover; TypeScript remains the
+write, an MCP client path, or any user-visible read cutover; TypeScript remains the
 only calculation and local read authority.
 
 GS2-B follows the merged GS2-A parity gate and freezes the TypeScript
@@ -175,7 +175,7 @@ Then a bounded scenario or tenant canary selects Go without per-request
 fallback. Finally Go owns Graph head, query, and explain reads while TypeScript
 continues producing Snapshots through durable ingest receipts.
 
-The `12 / 16 / 17` MCP profiles, tool names, schemas, result envelope, Skill,
+The `12 / 16 / 17` MCP profiles, tool names, schemas, result envelope,
 and approval boundaries remain unchanged. Cursor issuer changes use an epoch
 and TTL drain, not implicit cursor translation.
 

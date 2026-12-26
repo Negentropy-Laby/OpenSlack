@@ -343,7 +343,7 @@ After contract stability:
 - DingTalk, CRM, ERP, and HR source projectors;
 - live multi-system Contract-to-Delivery data;
 - static, read-only HTML graph/outcome/evidence artifact;
-- formal MCP clientbench graph UI;
+- a formal MCP client benchmark graph UI;
 - remote Connector graph streaming;
 - larger-scale graph databases or cross-workspace federation;
 - writeback initiated from graph interactions.

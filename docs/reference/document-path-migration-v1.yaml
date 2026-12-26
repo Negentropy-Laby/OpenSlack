@@ -1,6 +1,6 @@
 schema: openslack.document_path_migration.v1
 phase: migrated
-baseline_document_count: 98
+baseline_document_count: 103
 reference_exceptions:
   - CHANGELOG.md
   - docs/evidence/notification-delivery/ib6-order-supersession.md
@@ -257,6 +257,22 @@ entries:
       old_path: docs/developer/plugins/testkit.md,
       new_path: docs/contributor/plugins/testkit.md,
       document_id: contributor-plugin-testkit,
+      migration_type: moved,
+    }
+  - {
+      id: DPM-036,
+      historical_redacted_old_path: true,
+      old_path: docs/developer/qoder-mcp-contract.md,
+      new_path: docs/architecture/contracts/mcp-client.md,
+      document_id: contract-mcp-client,
+      migration_type: moved,
+    }
+  - {
+      id: DPM-037,
+      historical_redacted_old_path: true,
+      old_path: docs/developer/qoder-mcp.md,
+      new_path: docs/architecture/integrations/mcp-clients.md,
+      document_id: architecture-mcp-clients,
       migration_type: moved,
     }
   - {
@@ -533,6 +549,14 @@ entries:
       migration_type: archived,
     }
   - {
+      id: DPM-077,
+      historical_redacted_old_path: true,
+      old_path: docs/product/qoder-work-integration.md,
+      new_path: design/cdd/workstreams/mcp-clients/README.md,
+      document_id: cdd-workstream-mcp-clients,
+      migration_type: moved,
+    }
+  - {
       id: DPM-078,
       old_path: docs/product/scenario-runtime.md,
       new_path: design/cdd/workstreams/scenario-runtime/README.md,
@@ -624,6 +648,14 @@ entries:
       migration_type: retained,
     }
   - {
+      id: DPM-091,
+      historical_redacted_old_path: true,
+      old_path: docs/security/qoder-trust-boundary.md,
+      new_path: docs/security/mcp-trust-boundary.md,
+      document_id: security-mcp-trust-boundary,
+      migration_type: replaced,
+    }
+  - {
       id: DPM-092,
       old_path: docs/security/scenario-pack-boundary.md,
       new_path: docs/security/scenario-pack-boundary.md,
@@ -691,6 +723,14 @@ entries:
       old_path: docs/testing/notification-delivery-evidence.md,
       new_path: docs/evidence/notification-delivery-evidence.md,
       document_id: evidence-notification-delivery,
+      migration_type: moved,
+    }
+  - {
+      id: DPM-102,
+      historical_redacted_old_path: true,
+      old_path: docs/testing/qoder-work-evidence.md,
+      new_path: docs/evidence/mcp-client-evidence.md,
+      document_id: evidence-mcp-client,
       migration_type: moved,
     }
   - {

@@ -860,17 +860,17 @@ OpenSlack serves standard Model Context Protocol clients over local STDIO and op
 remote HTTPS. The client product is not part of the profile or authorization model. Profiles
 are fixed at process startup; use a new process and client session to discover another catalog.
 
-| Command                                                                                                        | Purpose                                                                                             |
-| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `openslack mcp serve --stdio`                                                                                  | Start the default fixed 12-tool read-only profile.                                                  |
-| `openslack mcp serve --stdio --profile read-only`                                                              | Explicitly select the same 12 read-only tools.                                                      |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                 | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools. |
-| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>` | Add independent local TTY human attestation to the governed profile; 17 tools.                      |
-| `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                          | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools on this branch. |
-| `openslack mcp serve --stdio --profile human-attested ... --workflow-approval-timeout-ms <ms>`                 | Set the human decision window (default 300000; 1000–3600000).                                       |
-| `openslack mcp serve --stdio --profile workflow-authoring ... --workflow-authoring-timeout-ms <ms>`            | Set the authoring call/dry-run deadline (default 330000; 1000–3600000).                             |
-| `openslack mcp attestation status`                                                                             | Inspect local human-subject mapping status.                                                         |
-| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                          | Bind the current local OS subject to a human principal assertion.                                   |
+| Command                                                                                                        | Purpose                                                                                              |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `openslack mcp serve --stdio`                                                                                  | Start the default fixed 12-tool read-only profile.                                                   |
+| `openslack mcp serve --stdio --profile read-only`                                                              | Explicitly select the same 12 read-only tools.                                                       |
+| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                 | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools.  |
+| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>` | Add independent local TTY human attestation to the governed profile; 17 tools.                       |
+| `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                          | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools in this profile. |
+| `openslack mcp serve --stdio --profile human-attested ... --workflow-approval-timeout-ms <ms>`                 | Set the human decision window (default 300000; 5000–3600000).                                        |
+| `openslack mcp serve --stdio --profile workflow-authoring ... --workflow-authoring-timeout-ms <ms>`            | Set the authoring call/dry-run deadline (default 330000; 5000–3600000).                              |
+| `openslack mcp attestation status`                                                                             | Inspect local human-subject mapping status.                                                          |
+| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                          | Bind the current local OS subject to a human principal assertion.                                    |
 
 Optional Graph read mirror/canary and governance-authority routing flags remain available as
 separate explicit authorities and cannot grant principal or mutation permissions. Remote HTTPS
@@ -881,6 +881,139 @@ Read-only projections are not mutations. Governed mutations require registry/run
 permission snapshots, and the separate confirmation capability. Effect approval is distinct
 from both client prompts and GitHub review. Workflow publication is untrusted; it does not grant
 trust, dynamically register tools, activate execution, or approve effects.
+
+Every MCP profile reserves stdout for protocol frames and opens no listening
+socket. Default and explicit `read-only` accept no authority-binding argument
+and expose no mutation tool. `agent-bound` requires
+`--principal-ref`; that value only selects an existing active Agent registry
+entry and matching CLI runtime identity. An optional `--workspace-id` is an
+equality assertion against canonical `openslack.yaml`, never an override.
+
+`--graph-read-mirror-origin` is a GS3-A differential-qualification option available to every
+profile. The default accepts one exact credential-free loopback HTTP IP origin. Add
+`--graph-read-mirror-network internal` only to opt into a private or link-local IP literal; the
+network option without an origin, DNS/public/wildcard targets, URLs with credentials or paths, and
+redirects fail closed. Origins require canonical URL spelling: use `[::1]` for IPv6 loopback;
+expanded equivalents such as `[0:0:0:0:0:0:0:1]` are rejected by the exact-origin rule. Successful
+local Graph queries and explanations are mirrored to fixed Go routes under a 2-second default
+timeout and the existing 512 KiB response ceiling. MCP waits for this bounded comparison before
+returning, so enabling the mirror adds network, validation, and cloning latency to every successful
+query/explain call and reduces throughput; an unavailable mirror may consume the full configured
+timeout. A bounded
+matched, mismatched, or unavailable Collaboration audit event stores digests and difference codes,
+not the endpoint, request body, nodes, edges, target payload, or evidence. The user-visible result
+always remains the TypeScript result. Omitting the origin performs no mirror call and creates no
+mirror audit event. Audit append failure emits the fixed
+`OPENSLACK_GRAPH_READ_MIRROR_AUDIT_FAILED` diagnostic on stderr without changing that result; this
+option is not a Go read-authority cutover or per-request fallback switch.
+
+`--graph-read-canary-backend` is the separately reviewed GS3-B authority selector and is also
+available to every profile. Supplying any canary flag requires the complete common
+policy: backend, positive canonical safe-integer routing epoch, canonical workspace/tenant
+assertion, one to 16 comma-separated scenario-instance IDs, and an expiry in the next seven days.
+The policy is immutable for the process. `go` additionally requires an exact credential-free
+loopback origin and one expected 64-lowercase-hex service build SHA; use
+`--graph-read-canary-network internal` only for an explicit private/link-local IP literal.
+`ts-local` rejects origin, network, and build flags and is the only explicit rollback mode.
+
+Selected Go query/explain requests never open the local TypeScript snapshot. A timeout, network or
+HTTP error, redirect, non-canonical response, scope/result-bound mismatch, build/epoch drift,
+expired policy, stale snapshot, invalid cursor, or failed durable redacted audit returns a blocked
+MCP result; none causes per-request fallback. The Go snapshot time must pass the same 24-hour default
+freshness gate as TypeScript before the result or served audit is released; stale evidence reports
+`SOURCE_EVIDENCE_STALE`. Unselected scenarios remain TypeScript-authoritative. Canary query
+cursors retain the five-minute TTL and bind routing epoch in v2: v1 and cross-epoch tokens return
+`GRAPH_QUERY_CURSOR_MISMATCH`, while expired same-epoch tokens return
+`GRAPH_QUERY_CURSOR_EXPIRED`. No cursor is translated across backends. The canary does not change
+tool names, input schemas, `openslack.mcp_result.v2`, profile counts, or mutation/approval authority.
+
+`--graph-read-authority-backend` is the GS3-C global selector. Its common policy requires backend,
+positive canonical routing epoch, canonical workspace/tenant assertion, and an expiry in the next
+seven days. `go` additionally requires the exact credential-free loopback/private origin and
+64-lowercase-hex build SHA; `ts-local` is a higher-epoch rollback and rejects Go transport flags.
+The policy selects every scenario and is mutually exclusive with mirror and canary options.
+Authority query cursors are v2 tokens bound to the epoch; old v1, expired, and cross-epoch tokens
+fail without translation. A successful Go read or explicit rollback must commit its redacted audit
+before release. This moves only the derived Graph head/query/explain authority and changes no
+12/16/17 catalog, tool schema, plan confirmation, Workflow effect approval, local
+human attestation, GitHub review, remote Connector, live, release, or production claim.
+
+Go-authority publication and `ts-local` publication are intentionally disjoint; there is no hidden
+dual-write. The higher-epoch selector changes routing only and does not make an old local snapshot
+current. Before rollback, keep the Go process available, rebuild each active scenario from current
+bounded source evidence into `.openslack.local/graph`, and verify local query/explain freshness:
+
+```bash
+openslack graph snapshot build \
+  --scenario <registered-id> \
+  --from <current-source.json> \
+  --scenario-instance <scenario-instance-id> \
+  --authority-backend ts-local \
+  --expected-cursor <current-local-cursor>
+```
+
+Omit `--expected-cursor` only when that scenario has no local head. After every active scenario
+passes an ordinary local MCP query and explanation, start the `ts-local` authority command shown in
+the table with an epoch higher than the Go epoch. A missing or stale local snapshot returns
+`SOURCE_EVIDENCE_UNAVAILABLE` or `SOURCE_EVIDENCE_STALE` and appends
+`graph.read_authority.blocked`; it never emits `graph.read_authority.rolled_back`. Monitor these
+blocked events before retiring the previous Go process. Query cursors are not recovery data and
+must not be copied or translated between epochs.
+
+`--governance-authority-backend` is the independent GS6 governed-plan writer selector for
+new records. Its common policy requires a positive canonical safe-integer routing epoch and an
+exact canonical workspace/tenant assertion. `go` additionally requires the complete transport
+group: origin, expected 64-lowercase-hex build SHA, caller ID, and bounded expiry. Supplying only
+part of that group fails startup and identifies the missing binding. The optional `internal`
+network mode still permits only the reviewed private/link-local IP-literal boundary.
+
+The route is immutable per plan. A higher-epoch `ts-local` policy changes only plans created after
+that policy starts; it cannot rescue, copy, or reroute an existing Go-routed plan. During rollback,
+disable new acceptance in Governance Control, retain the old Go epoch as a drain epoch, and keep
+Go, PostgreSQL, and the complete transport available until every known Go plan is terminal or
+reconciled and its pending audit delivery is recorded. A Go or PostgreSQL outage therefore blocks
+create, confirm, cancel, and transition work for affected Go-routed plan IDs; it never triggers a
+local write or per-request fallback.
+
+The governed MCP composition reads pending plans through the routed governed-plan store, including
+Go-routed records visible through that authoritative reader. Point reads remain bounded by a known
+`planId`; preserve the `planId` from preview/confirmation receipts and correlate it with the
+Governance Control read and Collaboration audit evidence during drain and reconciliation.
+
+The 16-tool profile adds only Scenario/Workflow preview plus plan
+confirm/cancel. It exposes no shell, generic command, human workflow decision,
+GitHub approval/direct merge, policy, registry, or permission mutation. If
+principal, permission, workspace, catalog, audit, executor, or store
+initialization fails, startup fails without exposing a partial or read-only
+fallback catalog. Diagnostics use stderr only. Client permission prompts remain
+separate from OpenSlack plan confirmation and from an authorized human GitHub
+review. Credential-free examples for Windows, WSL, and Unix are under
+[`templates/mcp-clients/examples`](../../templates/mcp-clients/examples/mcp-config.unix.json).
+
+`human-attested` additionally requires `--human-principal`, which is only an
+equality assertion against `.openslack.local/mcp/human-subjects.json`. The
+mapping stores a one-way hash of the current POSIX uid/user or Windows SID,
+never the raw OS subject. Every decision is shown on `/dev/tty` or `CON` and
+requires the exact `APPROVE` or `REJECT` token. The short-lived binding covers
+the run, approval, decision, reason hash, required capability, business
+correlation, and approval expiry. If the OS subject, mapping, ownership/ACL,
+controlling TTY, deadline, or assertion cannot be proven, the requested
+17-tool profile fails before server construction and never falls back to 16 or
+12 tools.
+
+The catalog adds `openslack_list_scenarios`, `openslack_query_graph`, and
+`openslack_explain_graph` to the nine foundation reads. Missing or stale current
+graph evidence returns explicit `SOURCE_EVIDENCE_UNAVAILABLE` or
+`SOURCE_EVIDENCE_STALE` blockers; it does not produce an empty authoritative
+graph. Query and explain never mutate Graph or business authority state and never invoke the
+snapshot build command. An explicitly enabled GS3-A mirror may append only the bounded
+observational audit event described above.
+
+Only an explicitly injected local demo composition advertises
+`openslack_demo_reset`. Default and explicit `read-only` always advertise
+production 12; explicit `agent-bound` advertises production 16; explicit
+`human-attested` advertises production 17 only after its startup self-test. Explicit
+`workflow-authoring` advertises 21 (12 read + 9 authoring).
 
 Reader-facing setup templates are under
 [`templates/mcp-clients/examples`](../../templates/mcp-clients/examples/mcp-config.unix.json), with

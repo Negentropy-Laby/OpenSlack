@@ -998,7 +998,7 @@ successful prefix is removed under a second lock, preserving concurrent tail app
 
 The isolated Go checkpoint shadow validates `checkpoint_commit` and `resume_advance`, recomputes a
 matched prefix, records exact receipts and reconciliation, and never participates in resume. This
-does not negotiate runner v2, activate Go Workflow authority, or change CLI/MCP/MCP client reads.
+does not negotiate runner v2, activate Go Workflow authority, or change CLI or MCP client reads.
 
 ### GS9-D D1/D2 effect-control seam
 

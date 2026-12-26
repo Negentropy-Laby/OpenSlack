@@ -32,7 +32,7 @@ boundary is the protocol, permission profile, and durable governance, not a part
 ## Requirements and limits
 
 Profiles remain explicit and mutually exclusive at startup: read-only (12 tools), agent-bound
-(16), human-attested (17), and workflow-authoring (21 on this stacked branch). Agent clients
+(16), human-attested (17), and workflow-authoring (21). Agent clients
 supply their own model UI and approval presentation; none of that grants authority. Multiple
 agents use independent processes or service bindings. Shared multi-principal remote gateways,
 dynamic tool registration, and automatic navigation between profiles are deferred.
