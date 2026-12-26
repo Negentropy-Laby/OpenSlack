@@ -561,8 +561,8 @@ function tlsSocketPeerKey(request: IncomingMessage): string | undefined {
 
 function createHumanPeerLimiter(): (key: string) => boolean {
   const buckets = new Map<string, { tokens: number; at: number }>();
-  const capacity = 100;
-  const refillPerSecond = 5;
+  const capacity = 600;
+  const refillPerSecond = 50;
   return (key: string): boolean => {
     const at = Date.now();
     let bucket = buckets.get(key);
@@ -574,11 +574,11 @@ function createHumanPeerLimiter(): (key: string) => boolean {
       bucket = { tokens: capacity, at };
       buckets.set(key, bucket);
     } else {
-      bucket.tokens = Math.min(
-        capacity,
-        bucket.tokens + ((at - bucket.at) / 1000) * refillPerSecond,
-      );
-      bucket.at = at;
+      buckets.delete(key);
+      buckets.set(key, bucket);
+      const elapsed = Math.max(0, at - bucket.at) / 1000;
+      bucket.tokens = Math.min(capacity, bucket.tokens + elapsed * refillPerSecond);
+      bucket.at = Math.max(bucket.at, at);
     }
     if (bucket.tokens < 1) return false;
     bucket.tokens -= 1;
@@ -642,6 +642,8 @@ export function createRemoteHumanAttestationRoute(
   options: RemoteHumanAttestationRouteOptions,
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   const humanPeerLimiter = createHumanPeerLimiter();
+  let sampleBudget = 64;
+  let sampleBudgetAt = Date.now();
   return async (request, response) => {
     let pathname = '/';
     let segments: string[] | undefined;
@@ -668,6 +670,23 @@ export function createRemoteHumanAttestationRoute(
       tlsSocketPeerKey(request) ??
       (typeof request.socket.remoteAddress === 'string' ? request.socket.remoteAddress : 'unknown');
     if (!humanPeerLimiter(peer)) {
+      const now = Date.now();
+      sampleBudget = Math.min(64, sampleBudget + (Math.max(0, now - sampleBudgetAt) / 1000) * 10);
+      sampleBudgetAt = Math.max(sampleBudgetAt, now);
+      if (options.audit !== undefined && sampleBudget >= 1) {
+        sampleBudget -= 1;
+        const method = request.method ?? '';
+        void Promise.resolve(
+          options.audit({
+            at: new Date(now).toISOString(),
+            method: /^[A-Z]{1,16}$/u.test(method) ? method : 'OTHER',
+            path: pathname.startsWith('/') ? pathname.slice(0, 2048) : '/',
+            outcome: 'rate_limited',
+            ...(challengeId === undefined ? {} : { challengeId }),
+          }),
+        ).catch(() => undefined);
+      }
+      response.setHeader('Retry-After', '1');
       sendJson(response, 429, { error: 'MCP_HTTP_RATE_LIMITED' });
       return;
     }
@@ -708,8 +727,13 @@ export function createRemoteHumanAttestationRoute(
     };
     const sampleAudit = (outcome: OpenSlackMcpHttpAuditEvent['outcome']): void => {
       if (options.audit === undefined) return;
-      // Unauthenticated/404 rejection events are best-effort and never serialize a
-      // caller-controlled fsync storm ahead of tools. Critical decision audits await below.
+      const now = Date.now();
+      sampleBudget = Math.min(64, sampleBudget + (Math.max(0, now - sampleBudgetAt) / 1000) * 10);
+      sampleBudgetAt = Math.max(sampleBudgetAt, now);
+      if (sampleBudget < 1) return;
+      sampleBudget -= 1;
+      // Rejection diagnostics are sampled, best-effort, and never serialize a
+      // caller-controlled fsync storm ahead of critical decision audits.
       void Promise.resolve(writeAudit(outcome)).catch(() => undefined);
     };
     const respond = async (

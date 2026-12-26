@@ -59,6 +59,10 @@ export interface OpenSlackMcpHttpHostOptions {
   /** Independent non-agent HTTPS surface, authenticated by its own handler. */
   readonly humanAttestation?: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
   readonly maxRequestBytes?: number;
+  /** Best-effort operator diagnostics for sampled/dropped rejection telemetry or post-commit audit failure. */
+  readonly onAuditDiagnostic?: (diagnostic: {
+    readonly kind: 'rejection_audit_dropped' | 'post_commit_audit_failed';
+  }) => void;
 }
 
 const SCOPE_PATTERN = /^[a-z][a-z0-9_.:-]{1,127}$/u;
@@ -147,6 +151,36 @@ export function createMcpHttpRateLimiter(
     bucket.tokens -= 1;
     return true;
   };
+}
+
+function createTokenBudget(capacity: number, refillPerSecond: number): (key?: string) => boolean {
+  let tokens = capacity;
+  let updatedAt = Date.now();
+  return (_key?: string): boolean => {
+    const now = Date.now();
+    const elapsed = Math.max(0, now - updatedAt) / 1000;
+    tokens = Math.min(capacity, tokens + elapsed * refillPerSecond);
+    updatedAt = Math.max(updatedAt, now);
+    if (tokens < 1) return false;
+    tokens -= 1;
+    return true;
+  };
+}
+
+function peerAuditKey(request: IncomingMessage): string {
+  const socket = request.socket as {
+    remoteAddress?: string;
+    encrypted?: boolean;
+    getPeerCertificate?: (detailed?: boolean) => { fingerprint256?: string; fingerprint?: string };
+  };
+  try {
+    const certificate = socket.getPeerCertificate?.(true);
+    const fingerprint = certificate?.fingerprint256 ?? certificate?.fingerprint;
+    if (typeof fingerprint === 'string' && fingerprint.length > 0) return `cert:${fingerprint}`;
+  } catch {
+    // Fall back to the transport peer address.
+  }
+  return `addr:${socket.remoteAddress ?? 'unknown'}`;
 }
 
 function sendJson(res: ServerResponse, status: number, body: Record<string, unknown>): void {
@@ -262,6 +296,25 @@ export function createOpenSlackMcpHttpHandler(
       response.destroy();
     }
   };
+  const rejectionBudget = createTokenBudget(64, 10);
+  const preAuthLimiter = createMcpHttpRateLimiter({
+    capacity: 128,
+    refillPerSecond: 8,
+    maxPrincipals: 4_096,
+  });
+  const sampleAudit = (
+    principal: OpenSlackMcpHttpPrincipal | undefined,
+    outcome: OpenSlackMcpHttpAuditEvent['outcome'],
+    request: IncomingMessage,
+  ): void => {
+    if (!rejectionBudget()) {
+      options.onAuditDiagnostic?.({ kind: 'rejection_audit_dropped' });
+      return;
+    }
+    void audit(principal, outcome, request).catch(() => {
+      options.onAuditDiagnostic?.({ kind: 'rejection_audit_dropped' });
+    });
+  };
   return async (request, response) => {
     try {
       let route: string;
@@ -285,16 +338,30 @@ export function createOpenSlackMcpHttpHandler(
         }
         return;
       }
+      const peerKey = peerAuditKey(request);
+      if (
+        !preAuthLimiter({
+          subject: peerKey,
+          workspaceId: 'preauth',
+          tenantId: 'preauth',
+          scopes: [],
+        })
+      ) {
+        sampleAudit(undefined, 'rate_limited', request);
+        response.setHeader('Retry-After', '1');
+        sendJson(response, 429, { error: 'MCP_HTTP_RATE_LIMITED' });
+        return;
+      }
       let principal: OpenSlackMcpHttpPrincipal | undefined;
       try {
         principal = await options.authorize(request);
       } catch {
-        await audit(undefined, 'unauthenticated', request);
+        sampleAudit(undefined, 'unauthenticated', request);
         sendJson(response, 401, { error: 'MCP_HTTP_UNAUTHENTICATED' });
         return;
       }
       if (!validPrincipal(principal)) {
-        await audit(undefined, 'unauthenticated', request);
+        sampleAudit(undefined, 'unauthenticated', request);
         sendJson(response, 401, { error: 'MCP_HTTP_UNAUTHENTICATED' });
         return;
       }
@@ -308,19 +375,20 @@ export function createOpenSlackMcpHttpHandler(
           return;
         }
         if (!admitted) {
-          await audit(principal, 'rate_limited', request);
+          sampleAudit(principal, 'rate_limited', request);
+          response.setHeader('Retry-After', '1');
           sendJson(response, 429, { error: 'MCP_HTTP_RATE_LIMITED' });
           return;
         }
       }
       const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
       if (pathname !== '/mcp') {
-        await audit(principal, 'not_found', request);
+        sampleAudit(principal, 'not_found', request);
         sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
         return;
       }
       if (request.method !== 'POST') {
-        await audit(principal, 'method_not_allowed', request);
+        sampleAudit(principal, 'method_not_allowed', request);
         sendJson(response, 405, { error: 'MCP_HTTP_METHOD_NOT_ALLOWED' });
         return;
       }
@@ -363,6 +431,7 @@ export function createOpenSlackMcpHttpHandler(
         } catch {
           // The response is already delivered. Never destroy it or emit a false
           // unavailable event after the governed tool may have mutated state.
+          options.onAuditDiagnostic?.({ kind: 'post_commit_audit_failed' });
         }
       }
     } catch {

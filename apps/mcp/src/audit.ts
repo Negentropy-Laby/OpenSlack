@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sameGovernedPath } from './path-equivalence.js';
 import {
   createBoundEventAppender,
   sanitizeEvent,
@@ -45,7 +46,7 @@ function directory(path: string, create: boolean): DirectoryIdentity {
     symbolic.isSymbolicLink() ||
     !symbolic.isDirectory() ||
     !stat.isDirectory() ||
-    real !== resolve(path)
+    !sameGovernedPath(real, resolve(path))
   ) {
     throw new TypeError('Governed audit path must be a real canonical directory.');
   }

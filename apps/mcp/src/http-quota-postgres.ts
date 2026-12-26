@@ -177,7 +177,7 @@ export async function openPostgresMcpHttpQuota(
                 `SELECT tenant_id, workspace_id, subject, tokens, updated_at::text AS updated_at
                  FROM ${TABLE}
                  WHERE LEAST($1::double precision, tokens + GREATEST(0, $2::double precision - updated_at::double precision) / 1000.0 * $3::double precision) >= $1::double precision
-                 ORDER BY updated_at ASC, subject ASC
+                 ORDER BY ${TABLE}.updated_at ASC, ${TABLE}.subject ASC
                  LIMIT 1
                  FOR UPDATE SKIP LOCKED`,
                 [options.capacity, at, options.refillPerSecond],

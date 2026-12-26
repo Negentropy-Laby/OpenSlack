@@ -13,7 +13,9 @@ export async function getBusinessOutcomes(
     );
   }
   const data = await context.readers.businessOutcomes({
-    rootDir: context.workspaceRoot,
+    rootDir: context.stateRoot,
+    workspaceRoot: context.workspaceRoot,
+    stateRoot: context.stateRoot,
     from: stringArg(input, 'from'),
     to: stringArg(input, 'to'),
     scenarioId: stringArg(input, 'scenarioId'),

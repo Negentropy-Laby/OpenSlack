@@ -2,21 +2,26 @@
 # check=error=true
 # Build from the repository root:
 #   docker build -f deploy/kubernetes/images/mcp-http/Dockerfile -t openslack-mcp-http:local .
-FROM oven/bun:1.4.0 AS build
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 
 WORKDIR /src
-# The bundle is produced from the reviewed lockfile and repository source; no
-# prebuilt, untracked http-main.mjs is required in the build context.
+# Use the repository-pinned runtime base for the builder as well. Bun is an
+# exact-version build tool here, not an unpinned container base image.
+RUN npm install --global bun@1.4.0
 COPY . .
 RUN bun install --frozen-lockfile --ignore-scripts
-RUN mkdir -p /out && bun build apps/mcp/src/http-main.ts --target=node --format=esm --packages=bundle --outfile=/out/http-main.mjs
+RUN bun run build
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 
 WORKDIR /app
-COPY --from=build --chmod=0555 /out/http-main.mjs /app/http-main.mjs
+# Keep the workspace dist layout and module identities intact. In particular,
+# governed source binding reads the actual module files and their bounded build
+# hash; a generated single-file bundle breaks that binding.
+COPY --from=build --chown=65534:65534 /src /app
 
 USER 65534:65534
 EXPOSE 8443
 
-ENTRYPOINT ["/usr/local/bin/node", "/app/http-main.mjs"]
+ENTRYPOINT ["/usr/local/bin/node", "/app/apps/mcp/dist/http-main.js"]

@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { workflowReadMetadata } from './workflow-read-metadata.js';
 import { readHarnessExecutionProjection } from './harness-execution.js';
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   BLOCKER_TYPES,
@@ -36,12 +36,11 @@ import {
   type GraphReadMirrorPort,
 } from '@openslack/organization-graph';
 import {
-  LocalGovernedPlanStore,
   governedPlanStoreRoot,
   type GovernedPlanRecord,
   type ActionRegistryPort,
-  ConversationStoreBindingPort,
-  LLMPlannerProviderRegistryPort,
+  type ConversationStoreBindingPort,
+  type LLMPlannerProviderRegistryPort,
 } from '@openslack/operator';
 import {
   classifyPRReport,
@@ -85,6 +84,8 @@ export interface OperatorApplicationContextPort {
 
 export interface BusinessOutcomesReaderInput {
   readonly rootDir: string;
+  readonly workspaceRoot: string;
+  readonly stateRoot: string;
   readonly from?: string;
   readonly to?: string;
   readonly scenarioId?: string;
@@ -127,6 +128,7 @@ export interface OpenSlackReadModelPorts {
 
 export interface OpenSlackMcpContext {
   readonly workspaceRoot: string;
+  readonly stateRoot: string;
   readonly operator: OperatorApplicationContextPort;
   readonly readers: OpenSlackReadModelPorts;
   readonly runtime: OpenSlackMcpRuntimePort;
@@ -306,7 +308,7 @@ function directoryIdentity(path: string): string {
   return `${stat.dev}:${stat.ino}`;
 }
 
-import { sameGovernedPath } from './path-equivalence.js';
+import { canonicalGovernedPath, sameGovernedPath } from './path-equivalence.js';
 function canonicalGovernedStateRoot(value: string): string {
   if (
     typeof value !== 'string' ||
@@ -432,11 +434,7 @@ function assertLocalDemoResetPort(
 ): LocalDemoResetPort | undefined {
   if (!port) return undefined;
   const binding = NOMINAL_LOCAL_DEMO_RESET_PORTS.get(port);
-  if (
-    demoMode !== true ||
-    !binding ||
-    binding.workspaceRoot !== realpathSync.native(workspaceRoot)
-  ) {
+  if (demoMode !== true || !binding || !sameGovernedPath(binding.workspaceRoot, workspaceRoot)) {
     throw new TypeError(
       'demoReset must be created by createLocalDemoResetPort with explicit demoMode=true.',
     );
@@ -913,11 +911,11 @@ function safeReadPendingPlans(rootDir: string, limit: number, skipGoverned = fal
     if (governed && skipGoverned) continue;
     const files = readBoundedDirectoryFilesSync(directory, {
       extensions: ['.json'],
-      maxItems: MCP_MAX_LOCAL_DIRECTORY_ITEMS,
+      maxItems: 4_096,
       maxFileBytes: MAX_LOCAL_JSON_BYTES,
+      tolerateDirectoryChurn: true,
     });
     for (const file of files) {
-      if (plans.length >= limit) break;
       let value: Record<string, unknown>;
       try {
         value = objectValue(JSON.parse(file.text));
@@ -990,6 +988,74 @@ function safeReadPendingPlans(rootDir: string, limit: number, skipGoverned = fal
   return plans.sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)));
 }
 
+/** Read-only pending-plan scan. Never creates roots and ignores unrelated metadata and temp names. */
+function readGovernedPendingPlansReadonly(rootDir: string): readonly GovernedPlanRecord[] {
+  const root = governedPlanStoreRoot(canonicalGovernedPath(rootDir));
+  const recordsDir = join(root, 'records');
+  let directory;
+  try {
+    directory = lstatSync(recordsDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  if (!directory.isDirectory() || directory.isSymbolicLink()) {
+    throw new LocalReadBoundError('LOCAL_INPUT_NOT_REGULAR_DIRECTORY');
+  }
+  let names: string[];
+  try {
+    names = readdirSync(recordsDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  const recordNames = names.filter((name) => /^[0-9a-f]{64}\.json$/u.test(name));
+  if (recordNames.length > 4_096) throw new LocalReadBoundError('LOCAL_INPUT_TOO_MANY_ITEMS');
+  const records: GovernedPlanRecord[] = [];
+  for (const name of recordNames.sort()) {
+    const path = join(recordsDir, name);
+    let before;
+    try {
+      before = lstatSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    if (!before.isFile() || before.isSymbolicLink() || before.size > 1024 * 1024) {
+      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+    }
+    let value: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('invalid');
+      value = parsed as Record<string, unknown>;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+    }
+    if (
+      typeof value.planId !== 'string' ||
+      typeof value.state !== 'string' ||
+      typeof value.createdAt !== 'string' ||
+      typeof value.expiresAt !== 'string' ||
+      !Number.isFinite(Date.parse(value.createdAt)) ||
+      !Number.isFinite(Date.parse(value.expiresAt)) ||
+      value.canonicalPlan === null ||
+      typeof value.canonicalPlan !== 'object' ||
+      Array.isArray(value.canonicalPlan) ||
+      value.bindings === null ||
+      typeof value.bindings !== 'object' ||
+      Array.isArray(value.bindings) ||
+      createHash('sha256').update(value.planId, 'utf8').digest('hex') + '.json' !== name
+    ) {
+      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+    }
+    records.push(value as unknown as GovernedPlanRecord);
+  }
+  return records;
+}
+
 async function pendingGovernance(
   events: CollaborationEvent[],
   rootDir: string,
@@ -999,8 +1065,8 @@ async function pendingGovernance(
   let governedPlans: readonly GovernedPlanRecord[] | undefined;
   if (readGovernedPlans !== undefined) {
     governedPlans = await readGovernedPlans();
-  } else if (existsSync(governedPlanStoreRoot(rootDir))) {
-    governedPlans = await new LocalGovernedPlanStore(governedPlanStoreRoot(rootDir)).list();
+  } else {
+    governedPlans = readGovernedPendingPlansReadonly(rootDir);
   }
   const openSlackConfirmations = safeReadPendingPlans(rootDir, limit, governedPlans !== undefined);
   if (governedPlans !== undefined) {
@@ -1036,10 +1102,12 @@ async function pendingGovernance(
         evidenceRef: `plan:${record.planId.slice(0, 160)}`,
       });
     }
-    (openSlackConfirmations as Array<Record<string, unknown>>).sort((left, right) =>
-      String(right.createdAt).localeCompare(String(left.createdAt)),
-    );
   }
+  (openSlackConfirmations as Array<Record<string, unknown>>).sort(
+    (left, right) =>
+      String(right.createdAt).localeCompare(String(left.createdAt)) ||
+      String(left.planId).localeCompare(String(right.planId)),
+  );
   const workflowTrust = events
     .filter(
       (event) =>
@@ -1072,7 +1140,7 @@ async function pendingGovernance(
     }));
   return {
     generatedAt: new Date().toISOString(),
-    openSlackConfirmations,
+    openSlackConfirmations: openSlackConfirmations.slice(0, limit),
     workflowTrust,
     githubHumanReviews,
     semantics: {
@@ -1779,6 +1847,7 @@ export function createOpenSlackMcpContext(
   }
   return Object.freeze({
     workspaceRoot,
+    stateRoot: stateRootDir,
     operator: options.operator,
     readers: Object.freeze({
       ...defaults,

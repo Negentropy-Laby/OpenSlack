@@ -543,9 +543,7 @@ export class OpenSlackMcpCore {
           : this.#timeoutMs;
       // Executor deadlines and wall-clock timers use Date.now(); do not derive an authoring
       // deadline from an injectable runtime clock on a different time base.
-      const deadlineAt = new Date(
-        (workflowAuthoring ? Date.now() : callTime.getTime()) + effectiveTimeoutMs,
-      ).toISOString();
+      const deadlineAt = new Date(Date.now() + effectiveTimeoutMs).toISOString();
       if (demoReset) {
         result = await withTimeout(
           Promise.resolve(
@@ -563,7 +561,7 @@ export class OpenSlackMcpCore {
         );
       } else if (governedMutation) {
         const executionDeadlineAt = new Date(
-          callTime.getTime() + Math.max(50, Math.floor(this.#timeoutMs * 0.8)),
+          Date.now() + Math.max(50, Math.floor(this.#timeoutMs * 0.8)),
         ).toISOString();
         mutationMetadata = await withTimeout(
           callGovernedMutationTool(

@@ -410,7 +410,8 @@ export function graphCommands(dependencies: GraphCommandDependencies): Command {
               'ts-local publication does not accept Go authority transport settings.',
             );
           }
-          const storeRoot = join(dependencies.workspaceRoot, '.openslack.local', 'graph');
+          const stateRoot = process.env.OPENSLACK_STATE_ROOT?.trim() || dependencies.workspaceRoot;
+          const storeRoot = join(stateRoot, '.openslack.local', 'graph');
           store = (dependencies.createStore ?? ((root) => new LocalGraphStore(root)))(storeRoot);
         }
         const result = await (dependencies.buildSnapshot ?? buildAndPublishGraphSnapshot)({

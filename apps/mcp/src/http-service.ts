@@ -522,6 +522,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
       }
     }
     let governedMutations: OpenSlackGovernedMutationPort | undefined;
+    let governedStateRootReal: string | undefined;
     let readGovernedPlans:
       | Awaited<
           ReturnType<typeof createOpenSlackAgentBoundMutationComposition>
@@ -529,10 +530,10 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
       | undefined;
     if (config.governed !== undefined) {
       try {
-        const governedStateRoot = await ensureGovernedStateRoot(config.governed.stateRoot);
+        governedStateRootReal = await ensureGovernedStateRoot(config.governed.stateRoot);
         const composition = await createOpenSlackAgentBoundMutationComposition({
           workspaceRoot: config.workspaceRoot,
-          stateRoot: governedStateRoot,
+          stateRoot: governedStateRootReal,
           principalRef: config.governed.principalRef,
           provider: config.governed.provider,
           workspaceIdAssertion: config.workspaceId,
@@ -551,19 +552,20 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
     if (config.governed?.human !== undefined) {
       const human = config.governed.human;
       try {
+        const humanStateRoot = governedStateRootReal ?? config.governed.stateRoot;
         humanBroker = createRemoteHumanAttestationBroker({
-          stateRoot: config.governed.stateRoot,
+          stateRoot: humanStateRoot,
           workspaceId: config.workspaceId,
           humanPrincipalId: human.principalId,
         });
         const approvalStore = new LocalWorkflowEffectApprovalStore(
-          join(config.governed.stateRoot, '.openslack.local', 'workflows', 'effect-approvals'),
+          join(humanStateRoot, '.openslack.local', 'workflows', 'effect-approvals'),
           humanBroker.authority,
         );
         workflowApprovalAuthority = createOpenSlackWorkflowApprovalPort({
           store: approvalStore,
           attestation: humanBroker.attestation,
-          audit: createGovernedPlanCollaborationAuditSink(config.governed.stateRoot),
+          audit: createGovernedPlanCollaborationAuditSink(humanStateRoot),
         });
         const authorizeHumanCertificate = createMtlsMcpHttpAuthorizer([
           {
@@ -659,7 +661,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
           operator: createReadOnlyOperatorApplicationContext(config.workspaceRoot),
           ...(config.governed === undefined
             ? {}
-            : { governedStateRoot: config.governed.stateRoot }),
+            : { governedStateRoot: governedStateRootReal ?? config.governed.stateRoot }),
           ...(readGovernedPlans === undefined ? {} : { readGovernedPlans }),
           ...(governedMutations === undefined ? {} : { governedMutations }),
           ...(workflowApprovalAuthority === undefined ? {} : { workflowApprovalAuthority }),

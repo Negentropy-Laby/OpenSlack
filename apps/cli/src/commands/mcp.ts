@@ -472,6 +472,9 @@ async function createProfileContext(
       ...(graphReadCanary === undefined ? {} : { graphReadCanary }),
       ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
       governedMutations: composition.governedMutations,
+      ...(composition.readGovernedPlans === undefined
+        ? {}
+        : { readGovernedPlans: composition.readGovernedPlans }),
     });
   }
   if (options.humanPrincipal === undefined) {
@@ -495,6 +498,9 @@ async function createProfileContext(
     ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
     governedMutations: composition.governedMutations,
     workflowApprovalAuthority: composition.workflowApprovalAuthority,
+    ...(composition.readGovernedPlans === undefined
+      ? {}
+      : { readGovernedPlans: composition.readGovernedPlans }),
   });
 }
 
