@@ -28,7 +28,7 @@ import {
   OPENSLACK_READ_TOOL_NAMES,
   OPENSLACK_TOOL_CATALOG_COMPOSITION,
   validateOpenSlackMcpResultV2,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import {
   createOpenSlackGovernedMutationPort,
   createOpenSlackMcpContext,
@@ -283,7 +283,7 @@ function harness(
       ? {}
       : { onConfirmationSettled: options.onConfirmationSettled }),
     authority: {
-      actorId: 'qoder.human.interviewer',
+      actorId: 'mcp-client.human.interviewer',
       workspaceId: 'workspace.contract-demo',
     },
     compileScenario: ({ input, compilation }) => ({

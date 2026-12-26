@@ -21,7 +21,7 @@ technology context and package manifests.
 
 Use strict TypeScript and Node.js 22+ for the root workspace and Bun for
 dependency and test orchestration. TypeScript remains the preferred language
-for Qoder Skill integration, CLI/TUI, the Operator planner, the JavaScript
+for MCP client instructions integration, CLI/TUI, the Operator planner, the JavaScript
 Workflow DSL and runner, and provider adapters.
 
 Use Go for independently deployed durable services only after an ADR defines

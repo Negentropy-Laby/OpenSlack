@@ -29,7 +29,7 @@ credential-free Contract-to-Delivery local Workflow rehearsal are implemented.
 The default stock MCP remains read-only, explicit CLI `agent-bound` selects the governed 16-tool
 composition from an active registry/runtime principal, and explicit `human-attested` selects 17
 only after a separate local OS-subject and controlling-TTY attestation self-test. Authenticated
-Authenticated Qoder rehearsal, live adapter qualification, notification delivery, and external
+Authenticated MCP client rehearsal, live adapter qualification, notification delivery, and external
 Scenario lifecycle qualification remain later milestones.
 
 ## Product outcome
@@ -77,12 +77,12 @@ existing projection; it does not introduce another economics calculator or reven
 
 ### QW2
 
-The existing read-only `apps/mcp` frontend and `packages/qoder-adapter` are extended in place.
-Scenario Runtime does not create `apps/mcp-server`, rename the Qoder adapter, parse CLI output, or
+The existing read-only `apps/mcp` frontend and `packages/mcp-adapter` are extended in place.
+Scenario Runtime does not create `apps/mcp-server`, rename the MCP client adapter, parse CLI output, or
 auto-export its internal methods as tools.
 
 The first read-only additions are the graph tools defined in the
-[Qoder MCP Catalog Evolution contract](../../../../docs/architecture/contracts/qoder-mcp.md#catalog-evolution).
+[OpenSlack MCP client contract](../../../../docs/architecture/contracts/mcp-client.md).
 That contract is the single source of exact tool names and counts.
 
 Governed scenario and sealed Workflow preview and execution tools are implemented. The production agent-bound factory
@@ -263,7 +263,7 @@ permission snapshot, target scope, and input hash. Any mismatch, expiry, or poli
 a new preview.
 
 The implemented governed tools are defined only in the
-[Qoder MCP Catalog Evolution contract](../../../../docs/architecture/contracts/qoder-mcp.md#catalog-evolution);
+[OpenSlack MCP client contract](../../../../docs/architecture/contracts/mcp-client.md);
 Scenario Runtime does not maintain a second catalog.
 
 Instantiation and workflow start are effects recorded by a confirmed plan, not separate unbound
@@ -392,7 +392,7 @@ Deferred:
 
 - console/direct-local notification intent for that rehearsal;
 - a static read-only HTML artifact;
-- formal Qoder Workbench;
+- formal MCP clientbench;
 - public remote Connector and OAuth;
 - real DingTalk writeback;
 - full CRM, ERP, or HR adapters;
@@ -410,13 +410,13 @@ Scenario Runtime does not:
 - let a pack grant capabilities, trust, approval, or adapter registration;
 - promise transactional rollback of external systems;
 - make graph or scenario state authoritative over GitHub or enterprise systems;
-- allow Qoder or an agent to approve a GitHub PR;
+- allow MCP client or an agent to approve a GitHub PR;
 - create a second competing live MVP scenario;
-- claim `SCENARIO_REHEARSED`, `QODER_VERIFIED`, or `INTERVIEW_READY` from design documentation.
+- claim `SCENARIO_REHEARSED`, `MCP_STDIO_CONFORMANCE_PASS`, or `INTERVIEW_READY` from design documentation.
 
 ## Related documents
 
-- [`qoder-work-integration.md`](../qoder-work/README.md)
+- [`mcp-clients-integration.md`](../mcp-clients/README.md)
 - [`organization-graph.md`](../organization-graph/README.md)
 - [`dynamic-workflows.md`](../workflow-runtime/README.md)
 - [`approval-vocabulary.md`](../../../../memory_bank/t2_execution/approval-vocabulary.md)

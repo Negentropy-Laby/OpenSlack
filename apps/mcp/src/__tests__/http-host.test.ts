@@ -133,7 +133,7 @@ describe('OpenSlack MCP stateless HTTP host', () => {
       const initialized = (await initialize.json()) as {
         result?: { serverInfo?: { name?: string }; capabilities?: { tools?: unknown } };
       };
-      expect(initialized.result?.serverInfo?.name).toBe('openslack-qoder');
+      expect(initialized.result?.serverInfo?.name).toBe('openslack-mcp');
       expect(initialized.result?.capabilities?.tools).toBeDefined();
 
       const tools = await fetch(origin, {

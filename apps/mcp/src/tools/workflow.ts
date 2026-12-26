@@ -2,7 +2,7 @@ import {
   createBlockedMcpResult,
   createOpenSlackMcpResult,
   type OpenSlackMcpResult,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import { WorkflowRunReadError } from '@openslack/workflows';
 import { workflowReadMetadata } from '../workflow-read-metadata.js';
 import type { OpenSlackMcpContext } from '../context.js';

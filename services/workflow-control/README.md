@@ -111,7 +111,7 @@ The qualification store owns only immutable route registration and the Workflow 
 state/revision/phase/resume-generation spine. It commits the run head, append-only transition
 event, byte-exact receipt, and outbox in one PostgreSQL transaction. It remains separate from the
 GS8 runner job/attempt/lease/fence namespace and does not own checkpoints, approvals, effects,
-budgets, active routing, CLI/MCP/Qoder reads, or TypeScript RunStore records. Its API is frozen in
+budgets, active routing, CLI/MCP/MCP client reads, or TypeScript RunStore records. Its API is frozen in
 `docs/api/authority-openapi.yaml`; its evidence ceiling is documented in
 `docs/testing/gs9b-qualification.md`.
 

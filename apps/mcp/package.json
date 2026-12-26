@@ -29,7 +29,7 @@
     "@openslack/operator": "workspace:*",
     "@openslack/organization-graph": "workspace:*",
     "@openslack/pr": "workspace:*",
-    "@openslack/qoder-adapter": "workspace:*",
+    "@openslack/mcp-adapter": "workspace:*",
     "@openslack/runtime": "workspace:*",
     "@openslack/scenario-runtime": "workspace:*",
     "@openslack/workflows": "workspace:*",

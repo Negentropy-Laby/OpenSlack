@@ -26,7 +26,7 @@ confirmation authority, execution claimant, mutation dispatcher, audit emitter, 
 runtime file store at `.openslack.local/operator/governed-plans`.
 
 This review does not authorize Go shadow persistence, a second writer, an HTTP or database
-service, Qoder mutation routing, governance receipts, Workflow authority, authenticated Desktop,
+service, MCP client mutation routing, governance receipts, Workflow authority, authenticated Desktop,
 remote Connector, release, live evidence, or production use. Those remain later migration stages.
 
 ## Review Summary
@@ -45,7 +45,7 @@ authority model. All three independent re-reviews now report no remaining code-l
 ## Architecture and Security Boundaries
 
 - `@openslack/operator` remains the only durable writer and execution authority. The Go module has
-  no filesystem store, database, HTTP server, credential, Qoder, GitHub, Workflow, or mutation
+  no filesystem store, database, HTTP server, credential, MCP client, GitHub, Workflow, or mutation
   capability.
 - Generated TypeScript artifacts and their Go mirrors are exact-byte equal and digest-bound. The
   generator rejects stale, missing, linked, or unexpected generated files.
@@ -83,4 +83,4 @@ merge. These are evidence ceilings, not local pass claims.
 **READY FOR INDEPENDENT HUMAN REVIEW.** The implementation review found no remaining code-level
 blocker. This record neither originates nor substitutes for independent human approval and does not
 claim PRMS readiness, merge completion, GS5 shadow state, GS6 Go mutation receipts, runtime
-cutover, Qoder qualification, release, live evidence, or production verification.
+cutover, MCP client qualification, release, live evidence, or production verification.

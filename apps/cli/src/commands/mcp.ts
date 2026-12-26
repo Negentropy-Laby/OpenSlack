@@ -487,7 +487,7 @@ function renderAttestationError(error: unknown): string {
 
 export function mcpCommands(dependencies: McpCommandDependencies): Command {
   const command = new Command('mcp').description(
-    'Qoder/OpenSlack Model Context Protocol integration',
+    'MCP client/OpenSlack Model Context Protocol integration',
   );
 
   const attestation = command

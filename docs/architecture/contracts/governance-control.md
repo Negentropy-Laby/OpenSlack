@@ -52,7 +52,7 @@ claim, terminal transition, cancellation, expiry, and reconciliation state for a
 record. A durable Go receipt is the handoff: after strict receipt validation, TypeScript never
 writes that record to its local governed-plan store. Memory Bank remains governance and
 documentation context, not a runtime plan store. Go receives neither raw confirmation capability
-nor executable arbitrary action input and gains no Qoder identity, GitHub review, Workflow-effect,
+nor executable arbitrary action input and gains no MCP client identity, GitHub review, Workflow-effect,
 or external-system authority.
 
 ## Frozen v1 artifacts
@@ -301,6 +301,6 @@ satisfy this gate, and the exact named test runs with `OPENSLACK_GS6_CROSS_LANGU
 not accepted as qualification.
 
 Passing these gates proves only the local or hosted GS5 shadow and GS6 new-record Go-writer path,
-according to where each gate ran. It does not prove authenticated Qoder Desktop,
-`QODER_VERIFIED`, remote MCP/OAuth, live deployment, release, production activation, old-record
+according to where each gate ran. It does not prove authenticated MCP desktop client,
+`MCP_STDIO_CONFORMANCE_PASS`, remote MCP/OAuth, live deployment, release, production activation, old-record
 migration, or TypeScript writer deletion.

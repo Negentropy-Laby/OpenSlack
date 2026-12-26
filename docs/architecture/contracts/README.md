@@ -20,7 +20,7 @@ also live beside their authority package and generated service mirror.
 - [Collaboration Events](collaboration-events.md)
 - [Governance Control](governance-control.md)
 - [Organization Graph](organization-graph.md)
-- [Qoder MCP](qoder-mcp.md)
+- [OpenSlack MCP](mcp-client.md)
 - [Workflow Control](workflow-control.md)
 - [Workflow Runner Protocol](workflow-runner.md)
 - [WorkflowSpec v1](workflow-spec.md)

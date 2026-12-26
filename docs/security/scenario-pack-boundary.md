@@ -128,7 +128,7 @@ Scenario Pack is not:
 
 - an `openslack.plugin.v1` action/workflow alias manifest;
 - a reviewed bundled code contribution;
-- a Qoder Skill or Workbench;
+- a MCP client instructions or Workbench;
 - the externally governed Negentropy-Lab
   [`scenario-pack.extension`](negentropy-slot-boundary.md), which is a SHADOW projection
   contribution rather than an OpenSlack Scenario Pack;

@@ -28,13 +28,13 @@ import { createGovernedPlanCompiler, createGovernedPlanService } from '../govern
 
 const BUILD = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const WORKSPACE_ID = 'workspace.demo';
-const CALLER_ID = 'qoder.mcp';
+const CALLER_ID = 'mcp.client';
 const ROUTE: GovernedPlanAuthorityRoute = Object.freeze({
   backend: 'go',
   routingEpoch: 7,
   authority: 'governance-control',
 });
-const AUTHORITY = Object.freeze({ actorId: 'qoder.local', workspaceId: WORKSPACE_ID });
+const AUTHORITY = Object.freeze({ actorId: 'agent.local', workspaceId: WORKSPACE_ID });
 const roots: string[] = [];
 
 vi.mock('node:fs/promises', async (original) => {

@@ -68,7 +68,7 @@ import {
 import {
   OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import { LocalScenarioInstanceStore, scenarioInstanceStoreRoot } from '@openslack/scenario-runtime';
 import {
   CONTRACT_DELIVERY_LITE_FIXTURE_ID,
@@ -798,7 +798,7 @@ async function listenAuthority(mode: 'ack' | 'fail'): Promise<{
       const idempotencyKey = `openslack.governance-authority-audit.v1.${eventHash}`;
       const requestFingerprint = `sha256:${createHash('sha256')
         .update(
-          `POST\n${path}\nqoder.mcp\n${WORKSPACE_ID}\n40\n${GOVERNANCE_BUILD}\n${body}`,
+          `POST\n${path}\nmcp.client\n${WORKSPACE_ID}\n40\n${GOVERNANCE_BUILD}\n${body}`,
           'utf8',
         )
         .digest('hex')}`;
@@ -1262,7 +1262,7 @@ describe('production agent-bound governed mutation composition', () => {
                   notificationDelivery: 'blocked_not_configured',
                   liveGitHub: 'not_run',
                   liveCapstone: 'LIVE_CAPSTONE_PENDING',
-                  qoderDesktop: 'not_run',
+                  externalMcpClient: 'not_run',
                 },
               },
             },
@@ -1568,7 +1568,7 @@ describe('production agent-bound governed mutation composition', () => {
           tenantId: WORKSPACE_ID,
           origin: 'http://127.0.0.1:18082',
           expectedBuildSha: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-          callerId: 'qoder.mcp',
+          callerId: 'mcp.client',
           expiresAt: '2099-08-03T00:00:00.000Z',
         },
       }),
@@ -1637,7 +1637,7 @@ describe('production agent-bound governed mutation composition', () => {
             tenantId: WORKSPACE_ID,
             origin: authority.origin,
             expectedBuildSha: GOVERNANCE_BUILD,
-            callerId: 'qoder.mcp',
+            callerId: 'mcp.client',
             expiresAt: '2099-08-03T00:00:00.000Z',
           },
         }),
@@ -1672,7 +1672,7 @@ describe('production agent-bound governed mutation composition', () => {
             tenantId: WORKSPACE_ID,
             origin: authority.origin,
             expectedBuildSha: GOVERNANCE_BUILD,
-            callerId: 'qoder.mcp',
+            callerId: 'mcp.client',
             expiresAt: '2099-08-03T00:00:00.000Z',
           },
         }),

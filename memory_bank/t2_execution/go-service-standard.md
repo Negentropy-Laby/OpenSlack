@@ -242,13 +242,13 @@ separate checks.
 Record local, CI, image, deployment, authenticated external, release, and human
 approval evidence separately. A passing local wrapper does not establish
 hosted CI. A green service CI does not establish deployment, runtime admission,
-Qoder Desktop qualification, `QODER_VERIFIED`, release, or production
+MCP desktop client qualification, `MCP_STDIO_CONFORMANCE_PASS`, release, or production
 readiness.
 
 A Governance Control GS5 receipt is durable evidence for a TypeScript-authored
 shadow observation only. Its `accepted`, `duplicate`, or
 `reconciliation_required` result does not grant Go confirmation, execution,
-mutation, audit-decision, Qoder, or single-writer authority and cannot be cited
+mutation, audit-decision, MCP client, or single-writer authority and cannot be cited
 as GS6 durable mutation acceptance.
 
 New service work must not modify Notification Delivery's existing stage,

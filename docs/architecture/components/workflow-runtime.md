@@ -961,7 +961,7 @@ starts the observational `/server`. Same-key/same-fingerprint requests return th
 bytes, while stale CAS, route drift, invalid transitions, and fingerprint conflicts return 409.
 Unknown commit evidence never advances the run head and a double-unknown outcome fails closed.
 
-This batch does not connect the TypeScript RunStore, JavaScript runner, CLI/TUI/MCP, or Qoder to
+This batch does not connect the TypeScript RunStore, JavaScript runner, CLI/TUI/MCP, or MCP client to
 Go. It does not negotiate runner protocol v2 or implement checkpoint/resume, approval/effect,
 budget, canary routing, rollback, migration, or writer retirement. The evidence ceiling is
 `GS9-B LOCAL_PASS / Go authority NOT_CLAIMED` after the reviewed real-PostgreSQL race, restart,
@@ -998,7 +998,7 @@ successful prefix is removed under a second lock, preserving concurrent tail app
 
 The isolated Go checkpoint shadow validates `checkpoint_commit` and `resume_advance`, recomputes a
 matched prefix, records exact receipts and reconciliation, and never participates in resume. This
-does not negotiate runner v2, activate Go Workflow authority, or change CLI/MCP/Qoder reads.
+does not negotiate runner v2, activate Go Workflow authority, or change CLI/MCP/MCP client reads.
 
 ### GS9-D D1/D2 effect-control seam
 

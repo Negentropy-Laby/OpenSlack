@@ -11,7 +11,7 @@ updated: 2026-08-03
 sources:
   - docs/architecture/ts-to-go-migration-roadmap.md
   - docs/architecture/contracts/governance-control.md
-  - docs/architecture/contracts/qoder-mcp.md
+  - docs/architecture/contracts/mcp-client.md
   - packages/operator/contracts/governed-plan-authority/v1/manifest.json
   - packages/operator/src/__tests__/governed-plan-authority-chain.test.ts
   - services/governance-control/docs/api/openapi.yaml
@@ -23,7 +23,7 @@ sources:
 
 ## Scope
 
-This review covers GS6 new-record routing from the Qoder MCP mutation profiles to the Go
+This review covers GS6 new-record routing from the OpenSlack MCP mutation profiles to the Go
 Governance Control durable plan authority. TypeScript remains the plan compiler, host binding and
 confirmation validator, sealed action dispatcher, and Collaboration audit projector. PostgreSQL is
 the only durable record writer for a plan whose immutable route is `go / governance-control`.
@@ -33,7 +33,7 @@ the local STDIO MCP 12/16/17 catalogs, exact-byte contracts, PostgreSQL migratio
 the exact hosted qualification workflow. It does not migrate existing TypeScript records or delete
 the TypeScript writer.
 
-This review does not establish authenticated Qoder Desktop, `QODER_VERIFIED`, remote MCP/OAuth,
+This review does not establish authenticated MCP desktop client, `MCP_STDIO_CONFORMANCE_PASS`, remote MCP/OAuth,
 release, live deployment, production activation, or independent human approval.
 
 ## Review Summary

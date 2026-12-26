@@ -24,7 +24,7 @@ import {
   OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
   OPENSLACK_WORKFLOW_APPROVAL_TOOL_NAMES,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import {
   createWorkflowEffectDecisionAuthority,
   LocalWorkflowEffectApprovalStore,
@@ -719,7 +719,7 @@ describe('runnable MCP HTTPS service', () => {
       expect(
         (initialized.body as { result?: { serverInfo?: { name?: string } } }).result?.serverInfo
           ?.name,
-      ).toBe('openslack-qoder');
+      ).toBe('openslack-mcp');
       const listed = await postMcp(service.port, {
         jsonrpc: '2.0',
         id: 2,

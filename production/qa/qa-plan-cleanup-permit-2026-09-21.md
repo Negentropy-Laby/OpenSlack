@@ -871,7 +871,7 @@ no Windows result is presented as a substitute for it.
 ### One environment-induced test failure, reproduced and explained
 
 The first complete Vitest run reported 7,405 passed and **1 failed**:
-`apps/mcp/src/__tests__/qoder-skill.test.ts` — _runs the PowerShell installer
+`apps/mcp/src/__tests__/mcp-clients.test.ts` — _runs the PowerShell installer
 idempotently and rejects a relative override_.
 
 Cause, established by direct measurement rather than assumption:
@@ -1515,7 +1515,7 @@ platform-denial assertions are unchanged. Independent read-only review checked
 the six-case platform/inventory matrix and found no remaining registration
 issue. These failures are not closed by the environment correction or review:
 a fresh complete native Windows run must supply the execution evidence.
-The PowerShell Qoder case passed in that first full run under intentionally
+The PowerShell MCP client case passed in that first full run under intentionally
 polluted PSModulePath, including required PowerShell 5.1 and discovered pwsh 7.
 
 After suite-registration repair `df9d9314`, all 501 affected Linux cases passed
@@ -1546,7 +1546,7 @@ The final complete native Windows run closes both recorded Windows failures:
 7,546 applicable cases. Its JSON SHA256 is
 `82ed949cc41be3620e98706f65dc09bd4c3550b32040b307009eea7942bd56e7`.
 The parent deliberately retains PowerShell 7 PSModulePath pollution; the full
-Qoder test verifies required Windows PowerShell 5.1 and available pwsh 7 using
+MCP client test verifies required Windows PowerShell 5.1 and available pwsh 7 using
 only the child-specific normalization. The actual-Go budget case passes with
 measured Go 1.26.5 on its unchanged production path. No empty-suite allowance,
 new skip, retry, timeout relaxation or weakened assertion is introduced.

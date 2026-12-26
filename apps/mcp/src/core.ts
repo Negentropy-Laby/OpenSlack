@@ -22,7 +22,7 @@ import {
   type OpenSlackMcpResultV2,
   type OpenSlackToolName,
   type OpenSlackWorkflowAuthoringToolName,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import type { OpenSlackMcpContext } from './context.js';
 import { OpenSlackMcpProtocolError, safeToolError, type OpenSlackMcpToolError } from './errors.js';
 import { projectToolData } from './projections.js';

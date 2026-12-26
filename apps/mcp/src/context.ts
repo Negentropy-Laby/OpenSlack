@@ -950,7 +950,7 @@ function pendingGovernance(events: CollaborationEvent[], rootDir: string, limit:
     workflowTrust,
     githubHumanReviews,
     semantics: {
-      qoderPermissionIsOpenSlackConfirmation: false,
+      clientPermissionIsOpenSlackConfirmation: false,
       openSlackConfirmationIsGithubReview: false,
     },
   };

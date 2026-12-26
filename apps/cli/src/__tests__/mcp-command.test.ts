@@ -228,7 +228,7 @@ describe('mcp command', () => {
       '--governance-authority-build-sha',
       '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       '--governance-authority-caller',
-      'qoder.mcp',
+      'mcp.client',
       '--governance-authority-expires-at',
       '2026-08-04T00:00:00.000Z',
     ]);
@@ -244,7 +244,7 @@ describe('mcp command', () => {
         origin: 'http://10.20.30.40:18082',
         networkMode: 'internal',
         expectedBuildSha: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-        callerId: 'qoder.mcp',
+        callerId: 'mcp.client',
         expiresAt: '2026-08-04T00:00:00.000Z',
       },
     });
@@ -686,7 +686,7 @@ describe('mcp command', () => {
       '--governance-authority-build-sha',
       '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       '--governance-authority-caller',
-      'qoder.mcp',
+      'mcp.client',
       '--governance-authority-expires-at',
       '2026-08-09T00:00:00.000Z',
     ]);
@@ -704,7 +704,7 @@ describe('mcp command', () => {
         origin: 'http://10.20.30.40:18082',
         networkMode: 'internal',
         expectedBuildSha: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-        callerId: 'qoder.mcp',
+        callerId: 'mcp.client',
         expiresAt: '2026-08-09T00:00:00.000Z',
       },
     });

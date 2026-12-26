@@ -27,7 +27,7 @@ differential observation, and returns only the TypeScript authority result.
 
 This review does not authorize a canary, routing epoch, implicit cursor
 translation, per-request fallback, Graph-head transfer, Go read or write
-authority, an authenticated Qoder Desktop claim, a remote Connector, release,
+authority, an authenticated MCP desktop client claim, a remote Connector, release,
 live evidence, or production use.
 
 ## Review Summary
@@ -92,7 +92,7 @@ reported as cross-language qualification. The reviewed exact PR head must pass
 the mandatory hosted Go gate before approval or merge; any repair commit
 invalidates the prior hosted result and must be qualified again.
 
-The unchanged Qoder Skill PowerShell installer test also remains locally
+The unchanged MCP client guidance PowerShell installer test also remains locally
 blocked on its second idempotency run because that child PowerShell process does
 not resolve the system `Get-FileHash` command. The other 101 MCP tests pass, and
 the failing installer and test files are unchanged from the PR base; this is not
@@ -111,5 +111,5 @@ reported as a GS3-A pass or repaired in this batch.
 
 **READY FOR INDEPENDENT HUMAN REVIEW.** The implementation review found no
 code-level blocker. This verdict does not claim independent approval, PRMS
-readiness, merge completion, read cutover, Qoder qualification, release, live
+readiness, merge completion, read cutover, MCP client qualification, release, live
 evidence, or production verification.

@@ -35,7 +35,7 @@ sources:
 | Workflow Runtime       | [CDD](workstreams/workflow-runtime/README.md)       | `packages/workflows`              |
 | Organization Graph     | [CDD](workstreams/organization-graph/README.md)     | `packages/organization-graph`     |
 | Scenario Runtime       | [CDD](workstreams/scenario-runtime/README.md)       | `packages/scenario-runtime`       |
-| Qoder Work             | [CDD](workstreams/qoder-work/README.md)             | `packages/qoder-adapter`          |
+| MCP client             | [CDD](workstreams/mcp-clients/README.md)             | `packages/mcp-adapter`          |
 | Negentropy Integration | [CDD](workstreams/negentropy-integration/README.md) | `packages/integration-negentropy` |
 | Profile Sync           | [CDD](workstreams/profile-sync/README.md)           | `packages/workflows`              |
 | TUI Productization     | [CDD](workstreams/tui-productization/README.md)     | `packages/tui`                    |

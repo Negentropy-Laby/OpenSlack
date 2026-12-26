@@ -249,7 +249,7 @@ transition precondition in this batch.
 The default image entry point remains the GS7-B shadow server. The authority binary is packaged
 only for explicit qualification, and `/health/version` continues to report
 `authority: typescript`, `routingActivated: false`, and `acceptNewRecords: false`. No TypeScript
-RunStore, CLI, TUI, MCP, Qoder, or runner-v2 client calls this service. Checkpoint/resume,
+RunStore, CLI, TUI, MCP, MCP client, or runner-v2 client calls this service. Checkpoint/resume,
 approval/effect, budget, active routing, canary, rollback, old-record migration, and writer cutover
 remain GS9-C and later work. Passing the reviewed PostgreSQL, race, restart, image-default-off,
 OpenAPI, migration, and exact-replay gates supports only `GS9-B LOCAL_PASS / Go authority
@@ -613,7 +613,7 @@ that entry profile. The current service profile is `workflow-control-runner-v2-r
 which retains the applicable earlier qualification components. The historical F1 evidence
 ceiling is only `GS9-F1 FOUNDATION LOCAL_PASS / runtime delivery NOT_CLAIMED`. Production v2
 submission/routing, new-record acceptance, canary, TypeScript fallback removal, release, live,
-Qoder, tag, npm, and production remain unclaimed or not activated.
+MCP client, tag, npm, and production remain unclaimed or not activated.
 
 ## GS9-F2a authority-binding coordinator contract
 

@@ -66,7 +66,7 @@ function successReceipt(body: string, status: 'accepted' | 'duplicate' = 'accept
     .update(body, 'utf8')
     .digest('hex')}`;
   const requestFingerprint = `sha256:${createHash('sha256')
-    .update(`POST\n${path}\nqoder.mcp\nworkspace.test\n7\n${BUILD}\n${body}`, 'utf8')
+    .update(`POST\n${path}\nmcp.client\nworkspace.test\n7\n${BUILD}\n${body}`, 'utf8')
     .digest('hex')}`;
   return {
     schema: 'openslack.governance_authority_receipt.v1',
@@ -84,7 +84,7 @@ function successReceipt(body: string, status: 'accepted' | 'duplicate' = 'accept
       .update(`${canonicalGovernedJson(envelope.record)}\n`, 'utf8')
       .digest('hex'),
     correlationId: envelope.record.bindings.correlationId,
-    callerId: 'qoder.mcp',
+    callerId: 'mcp.client',
     serviceBuildSha: BUILD,
     record: envelope.record,
     committedAt: '2026-08-03T00:00:00.000Z',
@@ -134,7 +134,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -157,7 +157,7 @@ describe('governance authority HTTP client', () => {
       const client = createGovernanceAuthorityHttpClient({
         origin: 'http://127.0.0.1:18082',
         workspaceId: 'workspace.test',
-        callerId: 'qoder.mcp',
+        callerId: 'mcp.client',
         expectedBuildSha: BUILD,
         expiresAt: '2026-08-03T01:00:00.000Z',
         now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -189,7 +189,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -215,7 +215,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -241,7 +241,7 @@ describe('governance authority HTTP client', () => {
       const client = createGovernanceAuthorityHttpClient({
         origin: 'http://127.0.0.1:18082',
         workspaceId: 'workspace.test',
-        callerId: 'qoder.mcp',
+        callerId: 'mcp.client',
         expectedBuildSha: BUILD,
         expiresAt: '2026-08-03T01:00:00.000Z',
         now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -282,7 +282,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -300,7 +300,7 @@ describe('governance authority HTTP client', () => {
       createGovernanceAuthorityHttpClient({
         origin: 'http://example.com:18082',
         workspaceId: 'workspace.test',
-        callerId: 'qoder.mcp',
+        callerId: 'mcp.client',
         expectedBuildSha: BUILD,
         expiresAt: '2026-08-03T01:00:00.000Z',
       }),
@@ -309,7 +309,7 @@ describe('governance authority HTTP client', () => {
     const redirected = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -325,7 +325,7 @@ describe('governance authority HTTP client', () => {
     const noncanonical = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -344,7 +344,7 @@ describe('governance authority HTTP client', () => {
     const oversized = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       maxResponseBytes: 64,
@@ -386,7 +386,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -428,7 +428,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),
@@ -466,7 +466,7 @@ describe('governance authority HTTP client', () => {
       const eventHash = createHash('sha256').update(body, 'utf8').digest('hex');
       const idempotencyKey = `openslack.governance-authority-audit.v1.${eventHash}`;
       const requestFingerprint = `sha256:${createHash('sha256')
-        .update(`POST\n${path}\nqoder.mcp\nworkspace.test\n7\n${BUILD}\n${body}`, 'utf8')
+        .update(`POST\n${path}\nmcp.client\nworkspace.test\n7\n${BUILD}\n${body}`, 'utf8')
         .digest('hex')}`;
       return response(
         {
@@ -487,7 +487,7 @@ describe('governance authority HTTP client', () => {
     const client = createGovernanceAuthorityHttpClient({
       origin: 'http://127.0.0.1:18082',
       workspaceId: 'workspace.test',
-      callerId: 'qoder.mcp',
+      callerId: 'mcp.client',
       expectedBuildSha: BUILD,
       expiresAt: '2026-08-03T01:00:00.000Z',
       now: () => Date.parse('2026-08-03T00:00:00.000Z'),

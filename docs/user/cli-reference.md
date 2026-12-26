@@ -40,7 +40,7 @@ Complete CLI reference for the OpenSlack Agent Company OS.
 | See team state across events and PRs             | `openslack collaboration dashboard`                                              | Projection-only; does not create dashboard-specific state.                                           |
 | Read evidence-backed business outcomes           | `openslack collaboration business-outcomes --format markdown`                    | Every metric retains observed, configured-estimate, or unknown basis and evidence.                   |
 | Build bounded local graph evidence               | `openslack graph snapshot build --scenario <registered-id> --from <json>`        | Sealed Software Delivery or Contract-to-Delivery import with CAS; replacements require exact cursor. |
-| Connect Qoder Work                               | `openslack mcp serve --stdio`                                                    | Defaults to exactly 12 read-only v2 business/graph tools over local stdio.                           |
+| Connect MCP client                               | `openslack mcp serve --stdio`                                                    | Defaults to exactly 12 read-only v2 business/graph tools over local stdio.                           |
 | Record a handoff or decision                     | `openslack collaboration handoff ...` / `openslack collaboration decision ...`   | Creates auditable collaboration objects.                                                             |
 | Keep the org profile in sync                     | `openslack collaboration workflow profile-sync check`                            | Profile Sync Robot checks and previews are read-only; `run` requires confirmation.                   |
 | Start a conversation with an agent               | `openslack conversation start --title "..."`                                     | Creates a typed thread with JSONL persistence and secret scanning.                                   |
@@ -854,259 +854,36 @@ Steward still re-runs PRMS and blocks unless all gates pass.
 
 When an LLM provider is configured (`OPENSLACK_LLM_PROVIDER`, `OPENSLACK_LLM_MODEL`, `OPENSLACK_LLM_API_KEY`), OpenSlack uses LLM-first intent classification. The deterministic keyword router serves as fallback when the LLM is unavailable or returns an invalid response. Without LLM configuration, all routing uses the keyword router. LLM output is restricted to registered OpenSlack actions; raw shell commands are rejected.
 
-## Qoder Work MCP
+## OpenSlack MCP
 
-| Command                                                                                                                                                                                                                                                                                                                                                                                     | Purpose                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `openslack mcp serve --stdio`                                                                                                                                                                                                                                                                                                                                                               | Default to the frozen 12-tool, read-only `openslack.mcp_result.v2` catalog                                           |
-| `openslack mcp serve --stdio --profile read-only`                                                                                                                                                                                                                                                                                                                                           | Explicitly select the same exact 12-tool read-only catalog                                                           |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> [--workspace-id <asserted-workspace-id>]`                                                                                                                                                                                                                                                                     | Select the exact 16-tool governed agent catalog from an active registry/runtime binding                              |
-| `openslack mcp serve --stdio --graph-read-mirror-origin http://127.0.0.1:18181`                                                                                                                                                                                                                                                                                                             | Mirror successful Graph query/explain reads to Go for bounded differential audit while returning TypeScript results  |
-| `openslack mcp serve --stdio --graph-read-canary-backend go --graph-read-canary-routing-epoch <n> --graph-read-canary-tenant <workspace-id> --graph-read-canary-scenarios <ids> --graph-read-canary-expires-at <timestamp> --graph-read-canary-origin <origin> --graph-read-canary-build-sha <sha>`                                                                                         | Route only the exact bounded scenario allowlist to the epoch/build-bound Go read authority without fallback          |
-| `openslack mcp serve --stdio --graph-read-canary-backend ts-local --graph-read-canary-routing-epoch <higher-n> --graph-read-canary-tenant <workspace-id> --graph-read-canary-scenarios <ids> --graph-read-canary-expires-at <timestamp>`                                                                                                                                                    | Explicitly roll the selected scenarios back to TypeScript under a higher routing epoch                               |
-| `openslack mcp serve --stdio --graph-read-authority-backend go --graph-read-authority-routing-epoch <n> --graph-read-authority-tenant <workspace-id> --graph-read-authority-expires-at <timestamp> --graph-read-authority-origin <origin> --graph-read-authority-build-sha <sha>`                                                                                                           | Select the Go-owned Graph head/query/explain authority globally for every scenario without fallback                  |
-| `openslack mcp serve --stdio --graph-read-authority-backend ts-local --graph-read-authority-routing-epoch <higher-n> --graph-read-authority-tenant <workspace-id> --graph-read-authority-expires-at <timestamp>`                                                                                                                                                                            | Explicitly roll the global Graph read authority back to TypeScript under a higher epoch                              |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> --governance-authority-backend go --governance-authority-routing-epoch <n> --governance-authority-tenant <workspace-id> --governance-authority-origin <origin> --governance-authority-build-sha <sha> --governance-authority-caller <caller-id> --governance-authority-expires-at <timestamp>`                | Route only newly created governed plans to the epoch-bound Go/PostgreSQL writer; existing plans keep their writer    |
-| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id> --governance-authority-backend ts-local --governance-authority-routing-epoch <higher-n> --governance-authority-tenant <workspace-id> [--governance-authority-origin <origin> --governance-authority-build-sha <sha> --governance-authority-caller <caller-id> --governance-authority-expires-at <timestamp>]` | Route only new plans back to TypeScript; retain the complete Go transport while older Go plans drain                 |
-| `openslack mcp attestation status`                                                                                                                                                                                                                                                                                                                                                          | Inspect sanitized local human-subject mapping and controlling-TTY readiness                                          |
-| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                                                                                                                                                                                                                                                                                                       | Bind the current OS subject hash to one asserted human principal; no raw subject or credential is persisted          |
-| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id> [--workspace-id <asserted-workspace-id>]`                                                                                                                                                                                                                                     | Select the exact 17-tool profile only after both the agent binding and independent local human attestation self-test |
+OpenSlack serves standard Model Context Protocol clients over local STDIO and optionally over
+remote HTTPS. The client product is not part of the profile or authorization model. Profiles
+are fixed at process startup; use a new process and client session to discover another catalog.
 
-Explicit `workflow-authoring` requires `--principal-ref` and exposes the unchanged 12 read-only
-tools plus 9 local WorkflowSpec authoring tools (21 total):
+| Command                                                                                                        | Purpose                                                                                             |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `openslack mcp serve --stdio`                                                                                  | Start the default fixed 12-tool read-only profile.                                                  |
+| `openslack mcp serve --stdio --profile read-only`                                                              | Explicitly select the same 12 read-only tools.                                                      |
+| `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                 | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools. |
+| `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>` | Add independent local TTY human attestation to the governed profile; 17 tools.                      |
+| `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                          | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools on this branch. |
+| `openslack mcp attestation status`                                                                             | Inspect local human-subject mapping status.                                                         |
+| `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                          | Bind the current local OS subject to a human principal assertion.                                   |
 
-```bash
-bun run openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>
-```
+Optional Graph read mirror/canary and governance-authority routing flags remain available as
+separate explicit authorities and cannot grant principal or mutation permissions. Remote HTTPS
+profiles, authentication, and quota are configured at service startup. A service instance binds
+one verified subject to one configured principal; deploy separately for independent agents.
 
-It does not accept human attestation, workspace assertion, governed authority, dispatcher, or
-worker-binding arguments. Its tools create and revise local drafts, validate/preview/dry-run them,
-and publish an untrusted compiled workflow; they cannot approve effects, grant workflow trust, or
-execute a published workflow.
+Read-only projections are not mutations. Governed mutations require registry/runtime identity,
+permission snapshots, and the separate confirmation capability. Effect approval is distinct
+from both client prompts and GitHub review. Workflow publication is untrusted; it does not grant
+trust, dynamically register tools, activate execution, or approve effects.
 
-Build current graph evidence explicitly before querying it:
-
-```bash
-openslack graph snapshot build \
-  --scenario software-delivery \
-  --from ./evidence/software-delivery.json \
-  --scenario-instance <scenario-instance-id> \
-  --format json
-```
-
-Use `--from-stdin` instead of `--from <path>` for a bounded pipeline. Exactly
-one source is required. The importer reads at most 4 MiB, rejects symlink or
-reparse sources and files that change identity while being read, applies the
-strict Software Delivery source contract, and publishes only through the local
-graph store's compare-and-swap boundary.
-
-To publish the same deterministic projection to the GS3-C Go authority, add the complete
-`--authority-backend go`, `--authority-routing-epoch`, `--authority-tenant`,
-`--authority-origin`, and `--authority-build-sha` binding. The command succeeds only after an exact
-durable `accepted` or `duplicate` ingest receipt; `reconciliation_required`, conflict, transport,
-or invalid receipt fails closed. `--authority-backend ts-local` is explicit documentation of the
-local writer and accepts none of the Go transport flags.
-
-The sealed host dispatch accepts `software-delivery` and
-`contract-to-delivery-lite` under the same locked 4 MiB input ceiling. Pack
-files cannot provide code or select a projector. For the checked-in composite
-fixture:
-
-```bash
-openslack graph snapshot build \
-  --scenario contract-to-delivery-lite \
-  --from packages/organization-graph/src/fixtures/contract-to-delivery-source.json \
-  --scenario-instance scenario-contract-delivery-001 \
-  --format json
-```
-
-The first publication omits `--expected-cursor`. Every replacement must supply
-the exact current cursor:
-
-```bash
-openslack graph snapshot build \
-  --scenario software-delivery \
-  --from ./evidence/software-delivery-next.json \
-  --scenario-instance <scenario-instance-id> \
-  --expected-cursor <current-cursor>
-```
-
-There is no force or overwrite option. A missing, stale, or concurrently
-changed expected cursor returns `GRAPH_STORE_CURSOR_CONFLICT`. The command
-writes only to `.openslack.local/graph` in the current workspace, performs no
-GitHub or live-evidence collection, and is intentionally side-effecting. It is
-not an MCP read tool.
-
-Repository contributors can exercise the complete credential-free governed local path with:
-
-```bash
-bun run demo:contract-delivery
-```
-
-The path-free result distinguishes real governed local-store evidence from the
-`demo_fixture` business chain and reports live GitHub and Qoder Desktop as `not_run`.
-
-Repository qualification entrypoints are intentionally separate from the product MCP command:
-
-```bash
-bun run qualification:human-attested -- \
-  --human-principal human:founder \
-  --confirm
-
-bun run qualification:qoder-desktop -- prepare --format json
-bun run qualification:qoder-desktop -- verify --receipt <local-receipt.json>
-```
-
-The first command requires a real controlling `CON` or `/dev/tty`, an exact human `APPROVE`
-response, the production 17-tool composition, durable CAS/audit readback, and cleanup of its
-isolated temporary authority. The Desktop `prepare` command requires a clean Windows checkout and
-generates a credential-free stock Connector, fixed 12-tool call plan, sealed manifest, stale and
-missing graph fixtures, and pending local receipt. `verify` rejects tool-order, blocker,
-permission, Skill-trigger, candidate, Qoder-build, Config, call-plan, Skill-hash, timestamp, or
-credential drift. Neither command grants live GitHub, notification, policy, shell, or registry
-authority.
-
-Every MCP profile reserves stdout for protocol frames and opens no listening
-socket. Default and explicit `read-only` accept no authority-binding argument
-and expose no mutation tool. `agent-bound` requires
-`--principal-ref`; that value only selects an existing active Agent registry
-entry and matching CLI runtime identity. An optional `--workspace-id` is an
-equality assertion against canonical `openslack.yaml`, never an override.
-
-`--graph-read-mirror-origin` is a GS3-A differential-qualification option available to all three
-profiles. The default accepts one exact credential-free loopback HTTP IP origin. Add
-`--graph-read-mirror-network internal` only to opt into a private or link-local IP literal; the
-network option without an origin, DNS/public/wildcard targets, URLs with credentials or paths, and
-redirects fail closed. Origins require canonical URL spelling: use `[::1]` for IPv6 loopback;
-expanded equivalents such as `[0:0:0:0:0:0:0:1]` are rejected by the exact-origin rule. Successful
-local Graph queries and explanations are mirrored to fixed Go routes under a 2-second default
-timeout and the existing 512 KiB response ceiling. MCP waits for this bounded comparison before
-returning, so enabling the mirror adds network, validation, and cloning latency to every successful
-query/explain call and reduces throughput; an unavailable mirror may consume the full configured
-timeout. A bounded
-matched, mismatched, or unavailable Collaboration audit event stores digests and difference codes,
-not the endpoint, request body, nodes, edges, target payload, or evidence. The user-visible result
-always remains the TypeScript result. Omitting the origin performs no mirror call and creates no
-mirror audit event. Audit append failure emits the fixed
-`OPENSLACK_GRAPH_READ_MIRROR_AUDIT_FAILED` diagnostic on stderr without changing that result; this
-option is not a Go read-authority cutover or per-request fallback switch.
-
-`--graph-read-canary-backend` is the separately reviewed GS3-B authority selector and is also
-available to all three unchanged profiles. Supplying any canary flag requires the complete common
-policy: backend, positive canonical safe-integer routing epoch, canonical workspace/tenant
-assertion, one to 16 comma-separated scenario-instance IDs, and an expiry in the next seven days.
-The policy is immutable for the process. `go` additionally requires an exact credential-free
-loopback origin and one expected 64-lowercase-hex service build SHA; use
-`--graph-read-canary-network internal` only for an explicit private/link-local IP literal.
-`ts-local` rejects origin, network, and build flags and is the only explicit rollback mode.
-
-Selected Go query/explain requests never open the local TypeScript snapshot. A timeout, network or
-HTTP error, redirect, non-canonical response, scope/result-bound mismatch, build/epoch drift,
-expired policy, stale snapshot, invalid cursor, or failed durable redacted audit returns a blocked
-MCP result; none causes per-request fallback. The Go snapshot time must pass the same 24-hour default
-freshness gate as TypeScript before the result or served audit is released; stale evidence reports
-`SOURCE_EVIDENCE_STALE`. Unselected scenarios remain TypeScript-authoritative. Canary query
-cursors retain the five-minute TTL and bind routing epoch in v2: v1 and cross-epoch tokens return
-`GRAPH_QUERY_CURSOR_MISMATCH`, while expired same-epoch tokens return
-`GRAPH_QUERY_CURSOR_EXPIRED`. No cursor is translated across backends. The canary does not change
-tool names, input schemas, `openslack.mcp_result.v2`, Qoder Skill behavior, profile counts, or
-mutation/approval authority.
-
-`--graph-read-authority-backend` is the GS3-C global selector. Its common policy requires backend,
-positive canonical routing epoch, canonical workspace/tenant assertion, and an expiry in the next
-seven days. `go` additionally requires the exact credential-free loopback/private origin and
-64-lowercase-hex build SHA; `ts-local` is a higher-epoch rollback and rejects Go transport flags.
-The policy selects every scenario and is mutually exclusive with mirror and canary options.
-Authority query cursors are v2 tokens bound to the epoch; old v1, expired, and cross-epoch tokens
-fail without translation. A successful Go read or explicit rollback must commit its redacted audit
-before release. This moves only the derived Graph head/query/explain authority and changes no
-12/16/17 catalog, tool schema, Qoder Skill, plan confirmation, Workflow effect approval, local
-human attestation, GitHub review, remote Connector, live, release, or production claim.
-
-Go-authority publication and `ts-local` publication are intentionally disjoint; there is no hidden
-dual-write. The higher-epoch selector changes routing only and does not make an old local snapshot
-current. Before rollback, keep the Go process available, rebuild each active scenario from current
-bounded source evidence into `.openslack.local/graph`, and verify local query/explain freshness:
-
-```bash
-openslack graph snapshot build \
-  --scenario <registered-id> \
-  --from <current-source.json> \
-  --scenario-instance <scenario-instance-id> \
-  --authority-backend ts-local \
-  --expected-cursor <current-local-cursor>
-```
-
-Omit `--expected-cursor` only when that scenario has no local head. After every active scenario
-passes an ordinary local MCP query and explanation, start the `ts-local` authority command shown in
-the table with an epoch higher than the Go epoch. A missing or stale local snapshot returns
-`SOURCE_EVIDENCE_UNAVAILABLE` or `SOURCE_EVIDENCE_STALE` and appends
-`graph.read_authority.blocked`; it never emits `graph.read_authority.rolled_back`. Monitor these
-blocked events before retiring the previous Go process. Query cursors are not recovery data and
-must not be copied or translated between epochs.
-
-`--governance-authority-backend` is the independent GS6 governed-plan writer selector for
-new records. Its common policy requires a positive canonical safe-integer routing epoch and an
-exact canonical workspace/tenant assertion. `go` additionally requires the complete transport
-group: origin, expected 64-lowercase-hex build SHA, caller ID, and bounded expiry. Supplying only
-part of that group fails startup and identifies the missing binding. The optional `internal`
-network mode still permits only the reviewed private/link-local IP-literal boundary.
-
-The route is immutable per plan. A higher-epoch `ts-local` policy changes only plans created after
-that policy starts; it cannot rescue, copy, or reroute an existing Go-routed plan. During rollback,
-disable new acceptance in Governance Control, retain the old Go epoch as a drain epoch, and keep
-Go, PostgreSQL, and the complete transport available until every known Go plan is terminal or
-reconciled and its pending audit delivery is recorded. A Go or PostgreSQL outage therefore blocks
-create, confirm, cancel, and transition work for affected Go-routed plan IDs; it never triggers a
-local write or per-request fallback.
-
-Governed-plan enumeration is intentionally local-only in GS6. The Go authority exposes bounded
-point reads by known `planId`, not an unbounded list route, so local plan lists and dashboards that
-use the routed store's `list()` do not include Go-routed records and must not be treated as a total
-plan count. Preserve the `planId` from MCP preview/confirmation receipts and correlate it with the
-Governance Control point read and Collaboration audit evidence during drain and reconciliation.
-
-The 16-tool profile adds only Scenario/Workflow preview plus plan
-confirm/cancel. It exposes no shell, generic command, human workflow decision,
-GitHub approval/direct merge, policy, registry, or permission mutation. If
-principal, permission, workspace, catalog, audit, executor, or store
-initialization fails, startup fails without exposing a partial or read-only
-fallback catalog. Diagnostics use stderr only. Qoder MCP permission remains
-separate from OpenSlack plan confirmation and from an authorized human GitHub
-review. Connector examples for Windows, WSL, and Unix are documented in
-[`developer/qoder-mcp.md`](../architecture/integrations/qoder-mcp.md).
-
-`human-attested` additionally requires `--human-principal`, which is only an
-equality assertion against `.openslack.local/mcp/human-subjects.json`. The
-mapping stores a one-way hash of the current POSIX uid/user or Windows SID,
-never the raw OS subject. Every decision is shown on `/dev/tty` or `CON` and
-requires the exact `APPROVE` or `REJECT` token. The short-lived binding covers
-the run, approval, decision, reason hash, required capability, business
-correlation, and approval expiry. If the OS subject, mapping, ownership/ACL,
-controlling TTY, deadline, or assertion cannot be proven, the requested
-17-tool profile fails before server construction and never falls back to 16 or
-12 tools.
-
-The catalog adds `openslack_list_scenarios`, `openslack_query_graph`, and
-`openslack_explain_graph` to the nine foundation reads. Missing or stale current
-graph evidence returns explicit `SOURCE_EVIDENCE_UNAVAILABLE` or
-`SOURCE_EVIDENCE_STALE` blockers; it does not produce an empty authoritative
-graph. Query and explain never mutate Graph or business authority state and never invoke the
-snapshot build command. An explicitly enabled GS3-A mirror may append only the bounded
-observational audit event described above.
-
-Only an explicitly injected local demo composition advertises
-`openslack_demo_reset`. Default and explicit `read-only` always advertise
-production 12; explicit `agent-bound` advertises production 16; explicit
-`human-attested` advertises production 17 only after its startup self-test. Explicit
-`workflow-authoring` advertises 21 (12 read + 9 authoring).
-
-Qoder Work desktop discovers the checked-in Skill from
-`~/.qoderwork/skills/openslack-organization-control/`. qodercli uses the
-separate user path `~/.qoder/skills/openslack-organization-control/` or the
-project path `.qoder/skills/openslack-organization-control/`. Installing into
-one path does not configure or qualify the other. See the developer guide for
-installation, discovery, and current-build evidence requirements.
+Reader-facing setup templates are under
+[`templates/mcp-clients/examples`](../../templates/mcp-clients/examples/mcp-config.unix.json), with
+details in the [MCP client integration guide](../architecture/integrations/mcp-clients.md) and
+the [MCP client contract](../architecture/contracts/mcp-client.md).
 
 ## Chat Gateway
 

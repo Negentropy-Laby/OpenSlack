@@ -95,12 +95,12 @@ There is no MCP graph-build tool and neither read tool can create or replace a s
 | notification delivery                         | `blocked_not_configured`   | no admitted live delivery path exists     |
 | GitHub delivery                               | `not_run`                  | no live issue, PR, review, or merge claim |
 | live capstone                                 | `LIVE_CAPSTONE_PENDING`    | separate from the local rehearsal result  |
-| Qoder Work Desktop                            | `not_run`                  | no `QODER_VERIFIED` claim                 |
+| MCP desktop client                            | `not_run`                  | no `MCP_STDIO_CONFORMANCE_PASS` claim                 |
 
 Success prints a path-free
 `openslack.contract_delivery_lite_local_rehearsal.v1` result with
 `evidenceLevel: CONTRACT_TO_DELIVERY_LOCAL_REHEARSED`. That evidence level is intentionally
-narrower than live scenario qualification, authenticated Qoder Desktop qualification, or
+narrower than live scenario qualification, authenticated MCP desktop client qualification, or
 interview readiness.
 
 ## Blocked cases
@@ -112,7 +112,7 @@ missing or changes, including:
 - the exact Scenario Pack lock, Scenario instance, Workflow resolver, executor, or plan;
 - a reused or stale confirmation token, a store CAS conflict, or an existing graph cursor;
 - any attempt to select an unregistered Workflow or fixture;
-- any attempt to treat fixture evidence as live GitHub, notification, Qoder, approval, or merge
+- any attempt to treat fixture evidence as live GitHub, notification, MCP client, approval, or merge
   evidence.
 
 No blocked case degrades to the 12-tool profile, synthesizes authority, or publishes a partial

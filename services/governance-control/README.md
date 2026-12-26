@@ -12,7 +12,7 @@ route is `{backend: go, authority: governance-control}` use the Go service as
 their sole durable writer. Accept and transition transactions atomically write
 the persisted route, immutable record version, CAS head, append-only receipt,
 authority event, and a pending authoritative-audit delivery. TypeScript remains
-the planner, MCP/Qoder adapter, executor, and Collaboration audit sink; it must
+the planner, MCP/MCP client adapter, executor, and Collaboration audit sink; it must
 not write a Go-routed governed-plan record after receiving a durable receipt.
 
 The authority and evidence ceiling is strict:
@@ -50,7 +50,7 @@ To enable the GS6 authority surface for one loopback qualification binding:
 ```bash
 export GOVERNANCE_AUTHORITY_MODE='local-qualification-v1'
 export GOVERNANCE_AUTHORITY_WORKSPACE_ID='workspace.demo'
-export GOVERNANCE_AUTHORITY_CALLER_ID='typescript:qoder-mcp'
+export GOVERNANCE_AUTHORITY_CALLER_ID='typescript:mcp-client'
 export GOVERNANCE_AUTHORITY_ROUTING_EPOCH='7'
 export GOVERNANCE_AUTHORITY_ACCEPT_NEW_RECORDS='true'
 # Optional during rollback/drain; must be unique and exclude the active epoch.

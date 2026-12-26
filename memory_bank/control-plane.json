@@ -186,8 +186,8 @@
       "status": "active"
     },
     {
-      "id": "cdd-workstream-qoder-work",
-      "path": "design/cdd/workstreams/qoder-work/README.md",
+      "id": "cdd-workstream-mcp-clients",
+      "path": "design/cdd/workstreams/mcp-clients/README.md",
       "status": "active"
     },
     {
@@ -331,8 +331,8 @@
       "status": "active"
     },
     {
-      "id": "contract-qoder-mcp",
-      "path": "docs/architecture/contracts/qoder-mcp.md",
+      "id": "contract-mcp-client",
+      "path": "docs/architecture/contracts/mcp-client.md",
       "status": "active"
     },
     {
@@ -376,8 +376,8 @@
       "status": "active"
     },
     {
-      "id": "architecture-qoder-mcp",
-      "path": "docs/architecture/integrations/qoder-mcp.md",
+      "id": "architecture-mcp-clients",
+      "path": "docs/architecture/integrations/mcp-clients.md",
       "status": "active"
     },
     {
@@ -531,8 +531,8 @@
       "status": "archived"
     },
     {
-      "id": "evidence-qoder-work",
-      "path": "docs/evidence/qoder-work-evidence.md",
+      "id": "evidence-mcp-client",
+      "path": "docs/evidence/mcp-client-evidence.md",
       "status": "active"
     },
     {
@@ -666,8 +666,8 @@
       "status": "active"
     },
     {
-      "id": "security-qoder-trust-boundary",
-      "path": "docs/security/qoder-trust-boundary.md",
+      "id": "security-mcp-trust-boundary",
+      "path": "docs/security/mcp-trust-boundary.md",
       "status": "active"
     },
     {
@@ -1112,21 +1112,16 @@
         "evidence": ["repo:packages/scenario-runtime", "repo:scenarios/software-delivery"]
       },
       {
-        "id": "qoder-work",
-        "name": "Qoder Work",
+        "id": "mcp-clients",
+        "name": "MCP client",
         "stage": "Verification",
         "maturity": "local_ready",
         "blockers": [],
         "evidence": [
-          "docs/evidence/qoder-work-evidence.md",
-          "repo:packages/qoder-adapter",
+          "docs/evidence/mcp-client-evidence.md",
+          "repo:packages/mcp-adapter",
           "commit:23e6c168c880f2f7122094c86d22894cdf9ba628",
-          "tree:49a2faec2d23f3b51cd2eb1647a651fcaaf1e5a1",
-          "qoder-build:0.9.12.0",
-          "skill:sha256:a6acdc5bd0ff398c15ebf9775c8fa5e19dbb9b6eae655e2af3742e5cf819647f",
-          "config:sha256:8c7f8f5fc9da152faaad7e478d5d500204a7e04ebb4afede3480318c26df034e",
-          "manifest:sha256:e42aed876a24090d8c175549ea5c7d4e67df984c71f1a689c33e307e1851d61e",
-          "receipt:sha256:814bd6bfe446ebe01836d63da1df979531f71f82940ec9f10c7d53eac2e6a314"
+          "tree:49a2faec2d23f3b51cd2eb1647a651fcaaf1e5a1"
         ]
       },
       {
@@ -2095,7 +2090,7 @@
         "module_or_workstream": "scenario-runtime",
         "execution": {
           "agent_id": "operator",
-          "claim_ref": "refs/heads/agent/qoder-openslack-qw0-qw2",
+          "claim_ref": "refs/heads/agent/mcp-client-openslack-qw0-qw2",
           "started_at": "2026-07-26T14:53:02Z"
         },
         "github_issue": {

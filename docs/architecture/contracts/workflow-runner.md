@@ -302,7 +302,7 @@ The implementation is off unless `WORKFLOW_RUNNER_CONTROL_ENABLED=1` and every s
 bundle, build, token, and database binding is present. The default service image entry point and
 all existing CLI/TUI/MCP run paths remain unchanged. GS8-B cannot claim RunStore, checkpoint,
 resume, effect-approval, effect-execution, budget, or user-visible read authority; authenticated
-Qoder Desktop, remote Connector, release, live use, and production readiness also remain outside
+MCP desktop client, remote Connector, release, live use, and production readiness also remain outside
 its evidence.
 
 ## Later gates

@@ -7,7 +7,7 @@ import {
   OPENSLACK_WORKFLOW_AUTHORING_COMPOSITION,
   OPENSLACK_WORKFLOW_AUTHORING_TOOL_NAMES,
   validateOpenSlackMcpResultV2,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import { createOpenSlackMcpContext } from '../context.js';
 import { OpenSlackMcpCore } from '../core.js';
 

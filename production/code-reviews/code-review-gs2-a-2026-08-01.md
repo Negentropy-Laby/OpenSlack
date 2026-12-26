@@ -21,7 +21,7 @@ sources:
 
 This review covers the GS2-A TypeScript-authoritative Software Delivery
 Projector contract and its pure Go shadow implementation. It does not review or
-authorize a runtime cutover, Go-owned persistence, a Qoder read-path change, or
+authorize a runtime cutover, Go-owned persistence, a MCP client read-path change, or
 the Contract-to-Delivery projector planned for GS2-B.
 
 ## Review Summary
@@ -76,4 +76,4 @@ head and must pass that hosted gate again before approval is requested.
 **READY FOR INDEPENDENT HUMAN REVIEW.** The implementation review found no
 code-level blocker, but an agent or bot cannot approve this PR. This verdict
 does not claim approval, PRMS readiness, merge completion, runtime admission,
-Qoder qualification, or production verification.
+MCP client qualification, or production verification.

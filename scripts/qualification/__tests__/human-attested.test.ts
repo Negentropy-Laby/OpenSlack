@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OPENSLACK_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
-} from '../../../packages/qoder-adapter/src/index.js';
+} from '../../../packages/mcp-adapter/src/index.js';
 import {
   cleanupHumanQualificationWorkspace,
   createHumanQualificationWorkspace,
@@ -37,9 +37,9 @@ function receipt(): HumanAttestedQualificationReceipt {
     },
     transport: { mcp: 'stdio', humanAttestation: 'CON', separated: true },
     decision: {
-      runId: 'run-qoder-human-attested-qualification',
-      approvalId: 'approval-qoder-human-attested-synthetic-effect',
-      correlationId: 'correlation-qoder-human-attested-qualification',
+      runId: 'run-mcp-human-attested-qualification',
+      approvalId: 'approval-mcp-client-human-attested-synthetic-effect',
+      correlationId: 'correlation-mcp-human-attested-qualification',
       value: 'approved',
       reasonHash: createHash('sha256').update('reason').digest('hex'),
       revisionBefore: 0,

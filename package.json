@@ -46,7 +46,6 @@
     "qualification:capstone": "bun scripts/qualification-capstone/index.ts",
     "demo:contract-delivery": "bun scripts/contract-delivery-rehearsal/index.ts",
     "qualification:human-attested": "bun scripts/qualification/human-attested-cli.ts",
-    "qualification:qoder-desktop": "bun scripts/qualification/qoder-desktop-cli.ts",
     "notification:qualification": "bun scripts/notification-qualification/index.ts",
     "docs:notification-verify": "bun scripts/notification-docs/index.ts",
     "docs:generate": "bun scripts/documentation/index.ts generate",

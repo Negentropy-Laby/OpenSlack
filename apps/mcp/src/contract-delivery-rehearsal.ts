@@ -172,7 +172,7 @@ export async function executeContractDeliveryLiteWorkflow(
       notificationDelivery: receipt.origins.notificationDelivery,
       liveGitHub: receipt.origins.liveGitHub,
       liveCapstone: receipt.origins.liveCapstone,
-      qoderDesktop: receipt.origins.qoderDesktop,
+      externalMcpClient: receipt.origins.externalMcpClient,
     },
   });
   input.eventAppender.append(event);

@@ -17,7 +17,7 @@ import {
   type GraphReadMirrorPort,
   type GraphSnapshot,
 } from '@openslack/organization-graph';
-import { OPENSLACK_READ_TOOL_NAMES, validateOpenSlackMcpResultV2 } from '@openslack/qoder-adapter';
+import { OPENSLACK_READ_TOOL_NAMES, validateOpenSlackMcpResultV2 } from '@openslack/mcp-adapter';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createLocalDemoResetPort,

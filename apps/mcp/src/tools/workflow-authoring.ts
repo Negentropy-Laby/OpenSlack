@@ -2,7 +2,7 @@ import {
   createOpenSlackMcpResult,
   type OpenSlackMcpResult,
   type OpenSlackWorkflowAuthoringToolName,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import { WorkflowAuthoringService } from '@openslack/workflows';
 import type { OpenSlackMcpContext } from '../context.js';
 

@@ -2,7 +2,7 @@ import {
   createOpenSlackMcpResult,
   type OpenSlackMcpResult,
   type OpenSlackMcpResultV2,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import type { OpenSlackGovernedMutationInvocation } from '../mutations.js';
 import type { OpenSlackWorkflowApprovalPort } from '../workflow-approvals.js';
 import type { WorkflowEffectApprovalRecord } from '@openslack/workflows';
