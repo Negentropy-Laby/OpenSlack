@@ -49,6 +49,13 @@ human `description`, ordered `phases`, typed `inputs`, a top-level node graph, a
 `outputSchema` and `budgetPolicy`. Caller-supplied permission, effect, risk, and trust fields are
 unknown fields and are rejected.
 
+Author-provided `outputSchema` values are bounded and evaluated off the event loop with a hard
+deadline. The schema JSON is limited to 64 KiB, depth 32, 4096 nodes, and `pattern` length 256;
+pattern checks reject strings over 16 KiB instead of running an unbounded regular expression.
+Agent node `budget` objects must contain `tokens`; `costUsd` alone is rejected rather than
+silently ignored. Subworkflow `workflowVersion` pinning is rejected in v1 until the executor can
+resolve and verify an exact version.
+
 Graphs contain one or more nodes and must have exactly one terminal sink. A node has a globally
 unique `id`, a `phase`, optional `needs`, and kind-specific `config`. Dependencies form a DAG, may
 not cross backward in phase order, and limit total nodes to 256 and edges to 512. Nested graph
@@ -82,6 +89,9 @@ dependencies in the same graph; scopes are only exposed by the enclosing pipelin
 
 Conditions use `exists`, `truthy`, `equals`, `notEquals`, `gt`, `gte`, `lt`, or `lte`.
 There is no `eval`, template interpolation, function call, or user-supplied predicate source.
+Equality compares JSON structure independent of object key order and preserves array order.
+Pipeline `as` names cannot be the reserved numeric name `index`. Maps reject the field name
+`__proto__` and are constructed with safe own properties.
 
 ## Compilation and Definition Lock
 
@@ -116,25 +126,33 @@ definition catalog.
 
 ## Limits
 
-| Limit              | Value   |
-| ------------------ | ------- |
-| Nodes              | 256     |
-| Edges              | 512     |
-| Phases             | 32      |
-| Inputs             | 64      |
-| Nested graph depth | 2       |
-| Loop iterations    | 64      |
-| Concurrency        | 16      |
-| Attempts           | 3       |
-| Node output        | 256 KiB |
-| Workflow output    | 1 MiB   |
+| Limit                  | Value                          |
+| ---------------------- | ------------------------------ |
+| Nodes                  | 256                            |
+| Edges                  | 512                            |
+| Phases                 | 32                             |
+| Inputs                 | 64                             |
+| Nested graph depth     | 2                              |
+| Loop iterations        | 64                             |
+| Concurrency            | 16                             |
+| Attempts               | 3                              |
+| Node output            | 256 KiB                        |
+| Workflow output        | 1 MiB                          |
+| Output schema JSON     | 64 KiB                         |
+| Output schema depth    | 32                             |
+| Output schema nodes    | 4096                           |
+| Output pattern         | 256 chars / 16 KiB test string |
+| Authoring call timeout | 330 s default (1 s–1 h)        |
+| Human approval timeout | 300 s default (1 s–1 h)        |
 
 ## Local Authoring Store and Profile
 
 Drafts live under `.openslack.local/workflows/authoring/drafts/<draftId>.json` with owner-only
 permissions, canonical JSON, atomic replacement, and optimistic revision checks. Published
 definitions live under `.openslack/workflows/<workflowId>.spec.json` with the adjacent sealed
-`.mjs`; conflicting publication never overwrites an existing definition.
+`.mjs`; conflicting publication never overwrites an existing definition. Local draft updates
+and publication hold cross-process owner-only journal locks; publication uses no-replace hard
+links and rolls back only files it created. Identical concurrent publication is idempotent.
 
 Remote MCP deployments bind the same authoring profile to a tenant/workspace-scoped PostgreSQL
 repository. Drafts use optimistic revision CAS in `workflow_authoring_drafts`; published

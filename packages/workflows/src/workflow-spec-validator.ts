@@ -15,6 +15,7 @@ import {
   getWorkflowCapabilityDefinition,
   type WorkflowCapabilityDefinition,
 } from './workflow-capability.js';
+import { WORKFLOW_JSON_SCHEMA_PATTERN_LIMITS } from './workflow-json-schema-isolated.js';
 
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 const NODE_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -240,7 +241,111 @@ function validateValueMap(
     diagnostic(context.diagnostics, 'WORKFLOW_SPEC_EMPTY', path, 'must declare at least one field');
   }
   for (const [key, entry] of Object.entries(value)) {
+    if (key === '__proto__') {
+      diagnostic(
+        context.diagnostics,
+        'WORKFLOW_SPEC_VALUE_KEY_FORBIDDEN',
+        `${path}.${key}`,
+        'field name "__proto__" is not allowed',
+      );
+      continue;
+    }
     validateValueReference(entry, { ...context, path: `${path}.${key}` });
+  }
+}
+
+function validateAuthoredOutputSchemaBounds(
+  schema: JsonRecord,
+  diagnostics: WorkflowSpecDiagnostic[],
+): void {
+  const limits = WORKFLOW_JSON_SCHEMA_PATTERN_LIMITS;
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(schema);
+  } catch {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_OUTPUT_SCHEMA',
+      '$.outputSchema',
+      'outputSchema must be JSON-serializable',
+    );
+    return;
+  }
+  if (Buffer.byteLength(serialized, 'utf8') > limits.maxSchemaBytes) {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_OUTPUT_SCHEMA_LIMIT',
+      '$.outputSchema',
+      `outputSchema exceeds ${limits.maxSchemaBytes} bytes`,
+    );
+  }
+  let nodes = 0;
+  let depthExceeded = false;
+  let patternExceeded = false;
+  let countExceeded = false;
+  const pending: Array<{ readonly value: unknown; readonly depth: number }> = [
+    { value: schema, depth: 0 },
+  ];
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    nodes += 1;
+    if (nodes > limits.maxSchemaNodes) {
+      countExceeded = true;
+      break;
+    }
+    if (current.depth > limits.maxSchemaDepth) {
+      depthExceeded = true;
+      continue;
+    }
+    if (Array.isArray(current.value)) {
+      for (const entry of current.value) {
+        pending.push({ value: entry, depth: current.depth + 1 });
+      }
+      continue;
+    }
+    if (!isRecord(current.value)) continue;
+    for (const [key, entry] of Object.entries(current.value)) {
+      if (
+        key === 'pattern' &&
+        (typeof entry !== 'string' || entry.length > limits.maxPatternLength)
+      ) {
+        patternExceeded = true;
+      }
+      if (entry !== null && typeof entry === 'object') {
+        pending.push({ value: entry, depth: current.depth + 1 });
+      } else if (typeof entry !== 'boolean' && entry !== null && entry !== undefined) {
+        nodes += 1;
+        if (nodes > limits.maxSchemaNodes) {
+          countExceeded = true;
+          break;
+        }
+      }
+    }
+    if (countExceeded) break;
+  }
+  if (countExceeded) {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_OUTPUT_SCHEMA_LIMIT',
+      '$.outputSchema',
+      `outputSchema exceeds ${limits.maxSchemaNodes} nodes`,
+    );
+  }
+  if (depthExceeded) {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_OUTPUT_SCHEMA_LIMIT',
+      '$.outputSchema',
+      `outputSchema exceeds depth ${limits.maxSchemaDepth}`,
+    );
+  }
+  if (patternExceeded) {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_OUTPUT_SCHEMA_PATTERN',
+      '$.outputSchema',
+      `outputSchema pattern must be a string of at most ${limits.maxPatternLength} characters`,
+    );
   }
 }
 
@@ -638,7 +743,7 @@ function validateNode(
         checkKeys(
           config.budget,
           ['tokens', 'costUsd'],
-          [],
+          ['tokens'],
           `${configPath}.budget`,
           context.diagnostics,
         );
@@ -771,18 +876,28 @@ function validateNode(
       context.diagnostics,
     );
     validateValueReference(config.over, { ...refContext, path: `${configPath}.over` });
-    if (
-      checkString(config.as, `${configPath}.as`, context.diagnostics, {
+    const asName = typeof config.as === 'string' ? config.as : undefined;
+    const asValid =
+      asName !== undefined &&
+      checkString(asName, `${configPath}.as`, context.diagnostics, {
         pattern: SCOPE_NAME_PATTERN,
-      })
-    ) {
+      });
+    if (asValid && asName === 'index') {
+      diagnostic(
+        context.diagnostics,
+        'WORKFLOW_SPEC_SCOPE_RESERVED',
+        `${configPath}.as`,
+        'pipeline item name "index" is reserved for the numeric index',
+      );
+    }
+    if (asValid) {
       validateGraph(config.body, {
         ...context,
         path: `${configPath}.body`,
         level: context.level,
         parentPhase: context.parentPhase,
         inheritedVisible: context.inheritedVisible,
-        scopeNames: new Set([...context.scopeNames, config.as, 'index']),
+        scopeNames: new Set([...context.scopeNames, asName!, 'index']),
       });
     }
     if (config.maxConcurrency !== undefined)
@@ -868,10 +983,14 @@ function validateNode(
       maxLength: 64,
       pattern: NAME_PATTERN,
     });
-    if (config.workflowVersion !== undefined)
-      checkString(config.workflowVersion, `${configPath}.workflowVersion`, context.diagnostics, {
-        pattern: SEMVER_PATTERN,
-      });
+    if (Object.hasOwn(config, 'workflowVersion')) {
+      diagnostic(
+        context.diagnostics,
+        'WORKFLOW_SPEC_SUBWORKFLOW_VERSION_UNSUPPORTED',
+        `${configPath}.workflowVersion`,
+        'workflowVersion pinning is not supported by the v1 executor',
+      );
+    }
     validateValueMap(config.inputs, `${configPath}.inputs`, refContext, { allowEmpty: true });
     return;
   }
@@ -1106,6 +1225,9 @@ export function validateWorkflowSpec(raw: unknown): WorkflowSpecValidationResult
       '$.outputSchema',
       'outputSchema must be an object',
     );
+  }
+  if (isRecord(raw.outputSchema)) {
+    validateAuthoredOutputSchemaBounds(raw.outputSchema, diagnostics);
   }
   const validatedBudget = validateBudgetPolicy(raw.budgetPolicy, diagnostics);
   const toolCapabilities: WorkflowCapabilityDefinition[] = [];

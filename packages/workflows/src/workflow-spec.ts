@@ -68,7 +68,7 @@ export interface WorkflowSpecAgentNode extends WorkflowSpecNodeBase {
     agentType?: string;
     model?: string;
     isolation?: 'none' | 'worktree';
-    budget?: { tokens?: number; costUsd?: number };
+    budget?: { tokens: number; costUsd?: number };
     maxAttempts?: number;
   };
 }
@@ -138,7 +138,6 @@ export interface WorkflowSpecSubworkflowNode extends WorkflowSpecNodeBase {
   kind: 'subworkflow';
   config: {
     workflowId: string;
-    workflowVersion?: string;
     inputs: Record<string, WorkflowSpecValue>;
   };
 }

@@ -110,6 +110,8 @@ export interface RuntimeOptions {
   runStore?: RunStore;
   /** Cooperative cancellation owned by the TypeScript worker host. */
   signal?: AbortSignal;
+  /** Absolute wall-clock deadline for cooperative authoring cancellation. */
+  deadlineAtMs?: number;
   /** Durable runner observation only; never an approval or execution authority. */
   effectBoundary?: WorkflowEffectBoundary;
 }
@@ -733,6 +735,8 @@ function createRuntimeInternal(
     get mode() {
       return mode;
     },
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.deadlineAtMs !== undefined ? { deadlineAtMs: options.deadlineAtMs } : {}),
     get budget() {
       return readonlyBudget;
     },

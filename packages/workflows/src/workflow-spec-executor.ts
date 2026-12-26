@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { PreviewResult, RunResult, WorkflowRuntime } from './types.js';
 import {
   WORKFLOW_SPEC_LIMITS,
@@ -7,9 +8,25 @@ import {
   type WorkflowSpecValue,
 } from './workflow-spec.js';
 import { validateWorkflowSpec } from './workflow-spec-validator.js';
-import { firstJsonSchemaIssue } from './workflow-json-schema.js';
+import { firstJsonSchemaIssueIsolated } from './workflow-json-schema-isolated.js';
 
 type ScopeValues = Readonly<Record<string, unknown>>;
+
+interface ResultFrame {
+  readonly local: Map<string, unknown>;
+  readonly parent?: ResultFrame;
+}
+
+function hasResult(frame: ResultFrame, nodeId: string): boolean {
+  if (frame.local.has(nodeId)) return true;
+  return frame.parent !== undefined && hasResult(frame.parent, nodeId);
+}
+
+function readResult(frame: ResultFrame, nodeId: string): unknown {
+  if (frame.local.has(nodeId)) return frame.local.get(nodeId);
+  if (frame.parent !== undefined) return readResult(frame.parent, nodeId);
+  return undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -44,7 +61,7 @@ function readPath(value: unknown, path: readonly string[] | undefined, label: st
 function resolveValue(
   reference: WorkflowSpecValue,
   args: Record<string, unknown>,
-  results: ReadonlyMap<string, unknown>,
+  results: ResultFrame,
   scope: ScopeValues,
 ): unknown {
   switch (reference.kind) {
@@ -55,11 +72,11 @@ function resolveValue(
         readPath(args[reference.name], reference.path, `input.${reference.name}`),
       );
     case 'node': {
-      if (!results.has(reference.nodeId)) {
+      if (!hasResult(results, reference.nodeId)) {
         throw new Error(`WORKFLOW_SPEC_NODE_RESULT_MISSING: ${reference.nodeId}`);
       }
       return cloneLiteral(
-        readPath(results.get(reference.nodeId), reference.path, `node.${reference.nodeId}`),
+        readPath(readResult(results, reference.nodeId), reference.path, `node.${reference.nodeId}`),
       );
     }
     case 'scope': {
@@ -76,31 +93,29 @@ function resolveValue(
 function resolveMap(
   values: Record<string, WorkflowSpecValue>,
   args: Record<string, unknown>,
-  results: ReadonlyMap<string, unknown>,
+  results: ResultFrame,
   scope: ScopeValues,
 ): Record<string, unknown> {
   const output: Record<string, unknown> = {};
   for (const [key, reference] of Object.entries(values)) {
-    output[key] = resolveValue(reference, args, results, scope);
+    Object.defineProperty(output, key, {
+      value: resolveValue(reference, args, results, scope),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return output;
 }
 
 function deepEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true;
-  if (left === null || right === null) return false;
-  if (typeof left !== 'object' || typeof right !== 'object') return false;
-  try {
-    return JSON.stringify(left) === JSON.stringify(right);
-  } catch {
-    return false;
-  }
+  return isDeepStrictEqual(left, right);
 }
 
 function evaluateCondition(
   condition: WorkflowSpecCondition,
   args: Record<string, unknown>,
-  results: ReadonlyMap<string, unknown>,
+  results: ResultFrame,
   scope: ScopeValues,
 ): boolean {
   if (condition.op === 'exists') {
@@ -270,10 +285,17 @@ export async function executeWorkflowSpec(
   const phaseIndex = new Map(spec.phases.map((phase, index) => [phase.id, index]));
   const phaseTitles = new Map(spec.phases.map((phase) => [phase.id, phase.title]));
   const phaseAt = spec.phases.map((phase) => phase.title);
-  const results = new Map<string, unknown>();
   let currentPhase = -1;
 
-  const executeNode = async (node: WorkflowSpecNode, scope: ScopeValues): Promise<unknown> => {
+  const executeNode = async (
+    node: WorkflowSpecNode,
+    scope: ScopeValues,
+    results: ResultFrame,
+  ): Promise<unknown> => {
+    if (runtime.signal?.aborted) throw new Error('WORKFLOW_SPEC_ABORTED');
+    if (runtime.deadlineAtMs !== undefined && Date.now() >= runtime.deadlineAtMs) {
+      throw new Error('WORKFLOW_SPEC_ABORTED');
+    }
     if (node.kind === 'agent') {
       const config = node.config;
       const prompt = config.prompt
@@ -293,7 +315,7 @@ export async function executeWorkflowSpec(
         ...(config.agentType !== undefined ? { agentType: config.agentType } : {}),
         ...(config.model !== undefined ? { model: config.model } : {}),
         ...(config.isolation !== undefined ? { isolation: config.isolation } : {}),
-        ...(config.budget?.tokens !== undefined
+        ...(config.budget !== undefined
           ? {
               budget: {
                 tokens: config.budget.tokens,
@@ -310,9 +332,19 @@ export async function executeWorkflowSpec(
         throw new Error('WORKFLOW_SPEC_TOOL_UNAVAILABLE');
       }
       const input = resolveMap(config.input, args, results, scope);
+      const remainingMs =
+        runtime.deadlineAtMs === undefined
+          ? undefined
+          : Math.max(1, runtime.deadlineAtMs - Date.now());
+      const timeoutMs =
+        remainingMs === undefined
+          ? config.timeoutMs
+          : config.timeoutMs === undefined
+            ? remainingMs
+            : Math.min(config.timeoutMs, remainingMs);
       return withAttempts(config.maxAttempts, () =>
         runtime.tool!(config.capability, input, {
-          ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         }),
       );
     }
@@ -323,7 +355,7 @@ export async function executeWorkflowSpec(
     if (node.kind === 'parallel') {
       const config = node.config;
       return runtime.parallel(
-        config.branches.map((branch) => () => executeGraph(branch.nodes, scope, false)),
+        config.branches.map((branch) => () => executeGraph(branch.nodes, scope, false, results)),
         config.maxConcurrency !== undefined ? { concurrency: config.maxConcurrency } : undefined,
       );
     }
@@ -334,7 +366,7 @@ export async function executeWorkflowSpec(
       return runtime.pipeline(
         items,
         async (item, index) =>
-          executeGraph(config.body.nodes, { ...scope, [config.as]: item, index }, false),
+          executeGraph(config.body.nodes, { ...scope, [config.as]: item, index }, false, results),
         config.maxConcurrency !== undefined ? { concurrency: config.maxConcurrency } : undefined,
       );
     }
@@ -344,7 +376,7 @@ export async function executeWorkflowSpec(
         ? config.then
         : config.else;
       if (!chosen) return null;
-      return executeGraph(chosen.nodes, scope, false);
+      return executeGraph(chosen.nodes, scope, false, results);
     }
     if (node.kind === 'bounded_loop') {
       const config = node.config;
@@ -356,6 +388,7 @@ export async function executeWorkflowSpec(
           config.body.nodes,
           { ...scope, last: last ?? null, iteration },
           false,
+          results,
         );
         last = bodyResult;
         iteration += 1;
@@ -394,10 +427,16 @@ export async function executeWorkflowSpec(
     nodes: readonly WorkflowSpecNode[],
     scope: ScopeValues,
     topLevel: boolean,
+    parent?: ResultFrame,
   ): Promise<unknown> {
+    const results: ResultFrame = { local: new Map<string, unknown>(), parent };
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const order = topoOrder(nodes, phaseIndex);
     for (const id of order) {
+      if (runtime.signal?.aborted) throw new Error('WORKFLOW_SPEC_ABORTED');
+      if (runtime.deadlineAtMs !== undefined && Date.now() >= runtime.deadlineAtMs) {
+        throw new Error('WORKFLOW_SPEC_ABORTED');
+      }
       const node = byId.get(id)!;
       if (topLevel) {
         const index = phaseIndex.get(node.phase);
@@ -409,7 +448,7 @@ export async function executeWorkflowSpec(
           }
         }
       }
-      const nodeResult = await executeNode(node, scope);
+      const nodeResult = await executeNode(node, scope, results);
       let nodeSerialized: string;
       try {
         nodeSerialized = JSON.stringify(nodeResult ?? null);
@@ -419,7 +458,7 @@ export async function executeWorkflowSpec(
       if (Buffer.byteLength(nodeSerialized, 'utf8') > WORKFLOW_SPEC_LIMITS.maxNodeOutputBytes) {
         throw new Error(`WORKFLOW_SPEC_NODE_OUTPUT_TOO_LARGE: ${node.id}`);
       }
-      results.set(node.id, nodeResult);
+      results.local.set(node.id, nodeResult);
     }
     const dependedOn = new Set<string>();
     for (const node of nodes) {
@@ -427,12 +466,12 @@ export async function executeWorkflowSpec(
     }
     const sink = nodes.find((node) => !dependedOn.has(node.id));
     if (!sink) throw new Error('WORKFLOW_SPEC_GRAPH_SINK_MISSING');
-    return results.get(sink.id);
+    return results.local.get(sink.id);
   }
 
   const sinkResult = await executeGraph(spec.nodes, {}, true);
   if (spec.outputSchema !== undefined) {
-    const issue = firstJsonSchemaIssue(spec.outputSchema, sinkResult, 'output');
+    const issue = await firstJsonSchemaIssueIsolated(spec.outputSchema, sinkResult, 'output');
     if (issue) throw new Error(`WORKFLOW_SPEC_OUTPUT_INVALID: ${issue}`);
   }
   let serialized: string;

@@ -443,14 +443,14 @@ function jsObjectToJson(js: string): string | null {
     const token = tokens[i];
 
     if (token.type === 'string') {
-      result += '"' + token.value + '"';
+      result += JSON.stringify(token.value);
     } else if (token.type === 'word') {
       // Check if this word is an object key (next meaningful token is `:`)
       let nextIdx = i + 1;
       while (nextIdx < tokens.length && tokens[nextIdx].type === 'whitespace') nextIdx++;
       if (nextIdx < tokens.length && tokens[nextIdx].type === 'colon') {
         // It's an unquoted key
-        result += '"' + token.value + '"';
+        result += JSON.stringify(token.value);
       } else {
         // It's a bare identifier like true, false, null, undefined
         if (token.value === 'true' || token.value === 'false' || token.value === 'null') {
@@ -535,6 +535,25 @@ function tokenizeJs(js: string): Token[] | null {
         if (c === '\\' && i + 1 < js.length) {
           // Handle escape sequences
           const next = js[i + 1];
+          if (next === 'u') {
+            const hex = js.slice(i + 2, i + 6);
+            if (/^[0-9a-fA-F]{4}$/u.test(hex)) {
+              content += String.fromCharCode(Number.parseInt(hex, 16));
+              i += 6;
+              continue;
+            }
+            return null;
+          }
+          if (next === 'b') {
+            content += '\b';
+            i += 2;
+            continue;
+          }
+          if (next === 'f') {
+            content += '\f';
+            i += 2;
+            continue;
+          }
           if (next === 'n') {
             content += '\n';
             i += 2;
@@ -555,6 +574,11 @@ function tokenizeJs(js: string): Token[] | null {
             i += 2;
             continue;
           }
+          if (next === '/') {
+            content += '/';
+            i += 2;
+            continue;
+          }
           if (next === quote) {
             content += quote;
             i += 2;
@@ -565,10 +589,7 @@ function tokenizeJs(js: string): Token[] | null {
             i += 2;
             continue;
           }
-          // Unknown escape — not JSON-safe
-          content += c + next;
-          i += 2;
-          continue;
+          return null;
         }
         if (c === quote) {
           i++; // skip closing quote

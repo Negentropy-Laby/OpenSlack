@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { link, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadWorkflow } from './loader.js';
 import { executeDryRun } from './execute.js';
@@ -30,6 +30,11 @@ import type {
   WorkflowAuthoringArtifactRepository,
   WorkflowAuthoringPublishedArtifact,
 } from './workflow-authoring-artifacts.js';
+import {
+  acquireOwnerJournalLock,
+  ensureOwnerDirectory,
+  productionJournalSecurity,
+} from './workflow-control-shadow.js';
 
 export interface WorkflowAuthoringValidationReport {
   draftId: string;
@@ -97,6 +102,25 @@ function slug(value: string): string {
     .replace(/^-|-$/gu, '')
     .slice(0, 40);
   return result || 'phase';
+}
+
+async function removeOwnedFinal(
+  path: string,
+  owned: Readonly<{ readonly dev: bigint; readonly ino: bigint }>,
+): Promise<void> {
+  try {
+    const current = await lstat(path, { bigint: true });
+    if (
+      current.isFile() &&
+      !current.isSymbolicLink() &&
+      current.dev === owned.dev &&
+      current.ino === owned.ino
+    ) {
+      await rm(path, { force: true });
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
 }
 
 function phaseId(index: number, title: string): string {
@@ -204,21 +228,13 @@ function resolveInputs(
   return result;
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export class WorkflowAuthoringService {
   readonly #rootDir: string;
   readonly #scratchDir: string;
   readonly #store: WorkflowAuthoringRepository;
   readonly #artifactRepository: WorkflowAuthoringArtifactRepository | undefined;
   readonly #capabilityCatalogDigest: string;
+  readonly #security = productionJournalSecurity();
 
   constructor(options: WorkflowAuthoringServiceOptions) {
     this.#rootDir = options.rootDir;
@@ -365,6 +381,7 @@ export class WorkflowAuthoringService {
   async dryRunDraft(
     draftId: string,
     inputs?: Record<string, unknown>,
+    options: { readonly signal?: AbortSignal; readonly deadlineAt?: string } = {},
   ): Promise<WorkflowAuthoringDryRunReport> {
     const draft = await this.#store.get(draftId);
     const validation = validateWorkflowSpec(draft.spec);
@@ -384,13 +401,20 @@ export class WorkflowAuthoringService {
     const tempDir = await mkdtemp(join(this.#scratchDir, 'dry-run-'));
     const tempFile = join(tempDir, 'workflow.mjs');
     try {
+      if (options.signal?.aborted) throw new Error('WORKFLOW_AUTHORING_ABORTED');
       await writeFile(tempFile, compiled.source, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
       const loaded = await loadWorkflow(tempFile);
+      if (options.signal?.aborted) throw new Error('WORKFLOW_AUTHORING_ABORTED');
       const result = await executeDryRun(loaded, {
         manifest: loaded.meta,
         args,
         rootDir: this.#rootDir,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.deadlineAt === undefined
+          ? {}
+          : { deadlineAtMs: Date.parse(options.deadlineAt) }),
       });
+      if (options.signal?.aborted) throw new Error('WORKFLOW_AUTHORING_ABORTED');
       return {
         draftId: draft.draftId,
         revision: draft.revision,
@@ -452,40 +476,89 @@ export class WorkflowAuthoringService {
     const workflowsDir = join(this.#rootDir, '.openslack', 'workflows');
     const specPath = join(workflowsDir, `${compiled.meta.name}.spec.json`);
     const modulePath = join(workflowsDir, `${compiled.meta.name}.mjs`);
-    const specExists = await exists(specPath);
-    const moduleExists = await exists(modulePath);
-    if (specExists || moduleExists) {
-      if (!specExists || !moduleExists) throw new Error('WORKFLOW_PUBLISH_CONFLICT');
-      const [existingSpec, existingModule] = await Promise.all([
-        readFile(specPath, 'utf8'),
-        readFile(modulePath, 'utf8'),
-      ]);
-      if (existingSpec !== specContent || existingModule !== compiled.source) {
-        throw new Error('WORKFLOW_PUBLISH_CONFLICT');
-      }
-    } else {
-      const specTemp = `${specPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-      const moduleTemp = `${modulePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    const publishLocksDir = join(this.#rootDir, '.openslack.local', 'workflows', 'publish-locks');
+    const locksDir = await ensureOwnerDirectory(publishLocksDir, this.#security);
+    const release = await acquireOwnerJournalLock(
+      locksDir,
+      createHash('sha256').update(`workflow-publish\0${compiled.meta.name}`, 'utf8').digest('hex'),
+      this.#security,
+    );
+    try {
       await mkdir(workflowsDir, { recursive: true });
-      await writeFile(specTemp, specContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-      await writeFile(moduleTemp, compiled.source, {
-        encoding: 'utf8',
-        mode: 0o600,
-        flag: 'wx',
-      });
-      let movedSpec = false;
-      try {
-        await rename(specTemp, specPath);
-        movedSpec = true;
-        await rename(moduleTemp, modulePath);
-      } catch (error) {
-        if (movedSpec) await rm(specPath, { force: true });
-        throw error;
-      } finally {
-        await rm(specTemp, { force: true });
-        await rm(moduleTemp, { force: true });
+      const existing = await Promise.all([
+        readFile(specPath, 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return undefined;
+          throw error;
+        }),
+        readFile(modulePath, 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return undefined;
+          throw error;
+        }),
+      ]);
+      const [existingSpec, existingModule] = existing;
+      if (existingSpec !== undefined || existingModule !== undefined) {
+        if (existingSpec === specContent && existingModule === compiled.source) {
+          // Exact idempotent publication already exists.
+        } else {
+          throw new Error('WORKFLOW_PUBLISH_CONFLICT');
+        }
+      } else {
+        const specTemp = `${specPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+        const moduleTemp = `${modulePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+        await writeFile(specTemp, specContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        await writeFile(moduleTemp, compiled.source, {
+          encoding: 'utf8',
+          mode: 0o600,
+          flag: 'wx',
+        });
+        const [specTempStat, moduleTempStat] = await Promise.all([
+          stat(specTemp, { bigint: true }),
+          stat(moduleTemp, { bigint: true }),
+        ]);
+        let linkedSpec = false;
+        let linkedModule = false;
+        try {
+          try {
+            await link(specTemp, specPath);
+            linkedSpec = true;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+              throw new Error('WORKFLOW_PUBLISH_CONFLICT');
+            }
+            throw error;
+          }
+          try {
+            await link(moduleTemp, modulePath);
+            linkedModule = true;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+              const [finalSpec, finalModule] = await Promise.all([
+                readFile(specPath, 'utf8').catch(() => undefined),
+                readFile(modulePath, 'utf8').catch(() => undefined),
+              ]);
+              if (finalSpec === specContent && finalModule === compiled.source) {
+                linkedSpec = false;
+                return this.#publishedResult(compiled);
+              }
+              throw new Error('WORKFLOW_PUBLISH_CONFLICT');
+            }
+            throw error;
+          }
+        } catch (error) {
+          if (linkedSpec) await removeOwnedFinal(specPath, specTempStat);
+          if (linkedModule) await removeOwnedFinal(modulePath, moduleTempStat);
+          throw error;
+        } finally {
+          await Promise.all([rm(specTemp, { force: true }), rm(moduleTemp, { force: true })]);
+        }
       }
+    } finally {
+      await release();
     }
+    return this.#publishedResult(compiled);
+  }
+
+  #publishedResult(compiled: ReturnType<typeof compileWorkflowSpec>): PublishedWorkflowDefinition {
     return {
       workflowId: compiled.meta.name,
       version: compiled.meta.version ?? compiled.spec.version,

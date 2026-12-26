@@ -252,6 +252,8 @@ export interface WorkflowCheckpointAPI {
 export interface WorkflowRuntime {
   readonly runId: string;
   readonly mode: ExecutionMode;
+  readonly signal?: AbortSignal;
+  readonly deadlineAtMs?: number;
   readonly budget: BudgetState & ClaudeBudgetAPI;
   readonly args: Record<string, unknown>;
   /** Present only for the accepted sealed-runner checkpoint authority path. */

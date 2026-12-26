@@ -116,6 +116,10 @@ export interface DryRunOptions {
   pipelineCache?: PipelineCacheStore;
   /** Workspace root for bounded repository capability reads. */
   rootDir?: string;
+  /** Cooperative cancellation for an authoring deadline. */
+  signal?: AbortSignal;
+  /** Absolute wall-clock deadline in milliseconds since the epoch. */
+  deadlineAtMs?: number;
 }
 
 /**
@@ -354,6 +358,8 @@ export async function executeDryRun(
     agentCache: options.agentCache,
     pipelineCache: options.pipelineCache,
     rootDir: options.rootDir,
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.deadlineAtMs !== undefined ? { deadlineAtMs: options.deadlineAtMs } : {}),
   });
 
   let result: RunResult | undefined;

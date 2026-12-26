@@ -1,7 +1,12 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { canonicalJson } from './internal/canonical-json.js';
+import {
+  acquireOwnerJournalLock,
+  ensureOwnerDirectory,
+  productionJournalSecurity,
+} from './workflow-control-shadow.js';
 
 export const WORKFLOW_AUTHORING_DRAFT_SCHEMA = 'openslack.workflow_authoring_draft.v1' as const;
 
@@ -84,15 +89,22 @@ export function parseWorkflowAuthoringDraft(raw: unknown): WorkflowAuthoringDraf
 export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
   readonly #rootDir: string;
   readonly #now: () => Date;
+  readonly #generateDraftId: () => string;
   readonly #locks = new Map<string, Promise<void>>();
+  readonly #security = productionJournalSecurity();
 
-  constructor(options: { rootDir: string; now?: () => Date }) {
+  constructor(options: { rootDir: string; now?: () => Date; generateDraftId?: () => string }) {
     this.#rootDir = options.rootDir;
     this.#now = options.now ?? (() => new Date());
+    this.#generateDraftId = options.generateDraftId ?? randomUUID;
   }
 
   get draftsDir(): string {
     return join(this.#rootDir, '.openslack.local', 'workflows', 'authoring', 'drafts');
+  }
+
+  get #locksDir(): string {
+    return join(this.#rootDir, '.openslack.local', 'workflows', 'authoring', 'locks');
   }
 
   #pathFor(draftId: string): string {
@@ -109,7 +121,17 @@ export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
     this.#locks.set(path, queued);
     await previous;
     try {
-      return await operation();
+      const locksDir = await ensureOwnerDirectory(this.#locksDir, this.#security);
+      const release = await acquireOwnerJournalLock(
+        locksDir,
+        createHash('sha256').update(path, 'utf8').digest('hex'),
+        this.#security,
+      );
+      try {
+        return await operation();
+      } finally {
+        await release();
+      }
     } finally {
       release();
       if (this.#locks.get(path) === queued) {
@@ -130,35 +152,42 @@ export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
     }
   }
 
+  async #writeExclusive(path: string, draft: WorkflowAuthoringDraft): Promise<void> {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+    const body = `${canonicalJson(draft, { maxDepth: 96 })}\n`;
+    try {
+      await writeFile(temporary, body, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      await link(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
   async create(input: CreateWorkflowAuthoringDraftInput): Promise<WorkflowAuthoringDraft> {
-    let draftId = `draft-${randomUUID()}`;
-    if (!DRAFT_ID_PATTERN.test(draftId)) draftId = `draft-${randomUUID().replaceAll('-', '-')}`;
-    const path = this.#pathFor(draftId);
-    return this.#withLock(path, async () => {
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        try {
-          await readFile(path, 'utf8');
-          draftId = `draft-${randomUUID()}`;
-          continue;
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
-        const timestamp = this.#now().toISOString();
-        const draft: WorkflowAuthoringDraft = {
-          schema: WORKFLOW_AUTHORING_DRAFT_SCHEMA,
-          draftId,
-          revision: 1,
-          spec: input.spec,
-          ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
-          provenance: input.provenance,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        };
-        await this.#write(path, draft);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const draftId = `draft-${this.#generateDraftId()}`;
+      const path = this.#pathFor(draftId);
+      const timestamp = this.#now().toISOString();
+      const draft: WorkflowAuthoringDraft = {
+        schema: WORKFLOW_AUTHORING_DRAFT_SCHEMA,
+        draftId,
+        revision: 1,
+        spec: input.spec,
+        ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+        provenance: input.provenance,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      try {
+        await this.#writeExclusive(path, draft);
         return draft;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw error;
       }
-      throw new Error('WORKFLOW_DRAFT_ID_EXHAUSTED');
-    });
+    }
+    throw new Error('WORKFLOW_DRAFT_ID_EXHAUSTED');
   }
 
   async get(draftId: string): Promise<WorkflowAuthoringDraft> {

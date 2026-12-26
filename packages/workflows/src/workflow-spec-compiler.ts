@@ -46,6 +46,12 @@ function sourceHashOf(source: string): string {
   return createHash('sha256').update(source, 'utf8').digest('hex');
 }
 
+function jsonSourceLiteral(value: unknown, pretty = false): string {
+  return JSON.stringify(value, null, pretty ? 2 : undefined)
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
+}
+
 export function compileWorkflowSpec(
   rawSpec: unknown,
   options: CompileWorkflowSpecOptions = {},
@@ -93,9 +99,9 @@ export function compileWorkflowSpec(
   };
   const source = [
     '// Deterministic OpenSlack WorkflowSpec v1 artifact.',
-    `export const meta = ${JSON.stringify(meta, null, 2)};`,
+    `export const meta = ${jsonSourceLiteral(meta, true)};`,
     '',
-    `const spec = ${JSON.stringify(spec, null, 2)};`,
+    `const spec = ${jsonSourceLiteral(spec, true)};`,
     '',
     'export async function preview(ctx, args) {',
     "  if (typeof ctx.previewSpec !== 'function') throw new Error('WORKFLOW_SPEC_RUNTIME_UNAVAILABLE');",

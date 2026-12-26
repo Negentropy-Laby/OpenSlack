@@ -195,7 +195,11 @@
                 "isolation": { "enum": ["none", "worktree"] },
                 "budget": {
                   "type": "object",
-                  "properties": { "tokens": { "type": "integer" }, "costUsd": { "type": "number" } }
+                  "required": ["tokens"],
+                  "properties": {
+                    "tokens": { "type": "integer", "minimum": 1, "maximum": 10000000 },
+                    "costUsd": { "type": "number", "minimum": 0 }
+                  }
                 },
                 "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 3 }
               }
@@ -363,9 +367,9 @@
             "config": {
               "type": "object",
               "required": ["workflowId", "inputs"],
+              "not": { "required": ["workflowVersion"] },
               "properties": {
                 "workflowId": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-                "workflowVersion": { "type": "string" },
                 "inputs": { "$ref": "#/$defs/valueMap" }
               }
             }
