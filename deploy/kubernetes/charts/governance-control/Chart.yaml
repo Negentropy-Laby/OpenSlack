@@ -1,0 +1,7 @@
+apiVersion: v2
+name: governance-control
+description: OpenSlack Governance Control shadow/qualification deployment
+type: application
+version: 0.1.0
+appVersion: 'qualification'
+kubeVersion: '>=1.29.0-0'

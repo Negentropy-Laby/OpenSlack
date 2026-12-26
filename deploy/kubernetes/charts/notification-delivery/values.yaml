@@ -1,0 +1,59 @@
+nameOverride: ''
+fullnameOverride: ''
+replicaCount: 1
+image:
+  repository: registry.invalid/openslack/notification-delivery
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+serviceAccount: { create: true, name: '', annotations: {} }
+podAnnotations: {}
+podLabels: {}
+database:
+  existingSecret: notification-delivery-database
+  urlKey: database-url
+  port: 5432
+secrets:
+  existingSecret: notification-delivery-secrets
+  deploymentDigestKey: deployment-digest
+  activePepperKey: api-key-pepper-active
+  previousPepperKey: api-key-pepper-previous
+  vendorTokenKey: vendor-a-token
+runtime:
+  workerVendorScope: ''
+  workerInterval: 5s
+  leaseDuration: 30s
+  recoveryInterval: 5s
+  recoveryBatchSize: 100
+  workerConcurrency: 5
+  shutdownDeadline: 30s
+service: { type: ClusterIP, port: 8080 }
+probes:
+  startup: { periodSeconds: 2, timeoutSeconds: 1, failureThreshold: 30 }
+  readiness: { periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
+  liveness: { periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3 }
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 512Mi }
+tmp: { sizeLimit: 32Mi }
+migration:
+  enabled: true
+  activeDeadlineSeconds: 300
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+networkPolicy:
+  enabled: true
+  ingressPeers:
+    - podSelector: {}
+  egressPeers:
+    - ipBlock: { cidr: 10.0.0.0/8 }
+    - ipBlock: { cidr: 172.16.0.0/12 }
+    - ipBlock: { cidr: 192.168.0.0/16 }
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapeTimeout: 5s
+  additionalLabels: {}

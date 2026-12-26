@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "image",
+    "serviceAccount",
+    "service",
+    "persistence",
+    "database",
+    "secrets",
+    "runtime",
+    "networkPolicy"
+  ],
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "image": {
+      "type": "object",
+      "required": ["repository", "digest", "pullPolicy"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1, "pattern": "^[^@\\s]+$" },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "pullPolicy": { "enum": ["IfNotPresent", "Always", "Never"] }
+      }
+    },
+    "serviceAccount": { "type": "object" },
+    "imagePullSecrets": { "type": "array" },
+    "service": { "type": "object" },
+    "persistence": { "type": "object" },
+    "tmp": { "type": "object" },
+    "resources": { "type": "object" },
+    "probes": { "type": "object" },
+    "database": { "type": "object" },
+    "secrets": { "type": "object" },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "originPolicy": { "const": "cluster-service-v1" },
+        "networkMode": { "const": "internal" },
+        "serviceBuildSha": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bundleManifestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "networkPolicy": { "type": "object" }
+  }
+}

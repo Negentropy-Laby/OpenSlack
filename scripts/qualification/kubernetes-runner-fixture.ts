@@ -1,0 +1,116 @@
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { loadWorkflowFile } from '../../packages/workflows/src/internal/workflow-file-loader.js';
+import { WORKFLOW_RUNNER_CAPABILITIES } from '../../packages/workflows/src/workflow-runner-contract.js';
+import {
+  WORKFLOW_RUNNER_V2_DESCRIPTOR_CODEC,
+  createWorkflowRunnerV2ExecutionDescriptor,
+} from '../../packages/workflows/src/workflow-runner-v2-descriptor.js';
+import { WorkflowRunnerDescriptorStore } from '../../packages/workflows/src/workflow-runner-descriptor-store.js';
+
+const [outputArg, runArg, buildArg, scenarioArg = 'checkpoint', resumeArg = '0', revisionArg = ''] =
+  process.argv.slice(2);
+const resumeGeneration = Number(resumeArg);
+const revisionOverride = revisionArg === '' ? NaN : Number(revisionArg);
+if (
+  !outputArg ||
+  !runArg ||
+  !buildArg ||
+  !/^[0-9a-f]{64}$/u.test(buildArg) ||
+  !['checkpoint', 'barrier'].includes(scenarioArg) ||
+  !Number.isSafeInteger(resumeGeneration) ||
+  resumeGeneration < 0 ||
+  (revisionArg !== '' && (!Number.isSafeInteger(revisionOverride) || revisionOverride < 1))
+) {
+  throw new Error(
+    'usage: kubernetes-runner-fixture.ts <absolute-output-dir> <run-id> <64-lowercase-hex-build> [checkpoint|barrier]',
+  );
+}
+const output = resolve(outputArg);
+const runId = runArg;
+const build = buildArg;
+const workflowDir = join(output, 'workflows');
+await mkdir(workflowDir, { recursive: true, mode: 0o700 });
+const barrier = scenarioArg === 'barrier';
+const workflowName = barrier ? 'k8s-runner-barrier-fixture' : 'k8s-runner-fixture';
+const source = barrier
+  ? `export const meta={name:'${workflowName}',version:'1.0.0',description:'Kubernetes runner crash-barrier qualification fixture',phases:[{title:'Checkpoint',detail:'Commit one deterministic checkpoint before the barrier.'},{title:'Barrier',detail:'Remain paused until the qualification host terminates the pod.'},{title:'Done',detail:'Commit the final checkpoint after resume.'}],permissions:{},sideEffects:[],risk:'low'};
+export async function run(ctx){ctx.phase('Checkpoint');const checkpoint=await ctx.checkpoint.commit({artifact:new TextEncoder().encode('k8s-runner-barrier-checkpoint')});ctx.phase('Barrier');if(!checkpoint.duplicate){await new Promise(()=>{});}const barrier=await ctx.checkpoint.commit({artifact:new TextEncoder().encode('k8s-runner-barrier-resumed')});ctx.phase('Done');const done=await ctx.checkpoint.commit({artifact:new TextEncoder().encode('k8s-runner-barrier-done')});return {status:'completed',checkpoint,barrier,done};}
+`
+  : `export const meta={name:'${workflowName}',version:'1.0.0',description:'Kubernetes runner qualification fixture',phases:[{title:'Run',detail:'Commit one deterministic checkpoint.'}],permissions:{},sideEffects:[],risk:'low'};
+export async function run(ctx){ctx.phase('Run');const checkpoint=await ctx.checkpoint.commit({artifact:new TextEncoder().encode('k8s-runner-done')});return {status:'completed',checkpoint};}
+`;
+const workflowFile = `${workflowName}.mjs`;
+const sourcePath = join(workflowDir, workflowFile);
+await writeFile(sourcePath, source, { encoding: 'utf8', mode: 0o600 });
+const loaded = await loadWorkflowFile(sourcePath);
+const descriptorRef = 'descriptor.k8s.qualification';
+const now = new Date();
+const descriptor = createWorkflowRunnerV2ExecutionDescriptor({
+  descriptorRef,
+  workspaceId: 'workspace.test',
+  workflowRunId: runId,
+  correlationId: 'correlation-k8s-qualification',
+  workflowId: loaded.meta.name,
+  workflowVersion: loaded.meta.version ?? '1.0.0',
+  workflowSource: 'openslack-project',
+  workflowSourceBytes: Buffer.from(source),
+  sourceSnapshot: loaded.sourceSnapshot,
+  manifest: loaded.meta,
+  input: {},
+  confirmationPolicy: {
+    mode: 'unattended-explicit',
+    actorId: 'k8s-qualification-host',
+    runId,
+    allowUnattended: true,
+    onUnexpectedEffect: 'fail',
+  },
+  requiredCapabilities: WORKFLOW_RUNNER_CAPABILITIES,
+  authorityRoute: {
+    backend: 'go',
+    authority: 'workflow-control',
+    routingEpoch: 1,
+    authorityBuildHash: build,
+  },
+  runRevision: revisionArg === '' ? (resumeGeneration === 0 ? 2 : 3) : revisionOverride,
+  resumeGeneration,
+  budgetPolicy: {
+    accountId: 'account-k8s-qualification',
+    policyHash: build,
+    rateNanoUsdPerToken: '1',
+    tokenLimit: '1000000',
+    costLimitNanoUsd: '2000000',
+    callLimit: '100',
+  },
+  createdAt: now.toISOString(),
+  expiresAt: new Date(now.getTime() + 3_600_000).toISOString(),
+});
+const store = new WorkflowRunnerDescriptorStore(
+  output,
+  undefined,
+  WORKFLOW_RUNNER_V2_DESCRIPTOR_CODEC,
+);
+const stored = await store.create(descriptor);
+const metadata = {
+  workspaceId: descriptor.workspaceId,
+  workflowRunId: descriptor.workflowRunId,
+  correlationId: descriptor.correlationId,
+  descriptorRef: descriptor.descriptorRef,
+  descriptorHash: stored.descriptorHash,
+  descriptorFile: basename(store.descriptorPath(descriptorRef)),
+  workflowId: descriptor.workflowId,
+  workflowVersion: descriptor.workflowVersion,
+  workflowSourceHash: descriptor.workflowSourceHash,
+  manifestHash: descriptor.manifestHash,
+  inputHash: descriptor.inputHash,
+  runRevision: descriptor.runRevision,
+  resumeGeneration: descriptor.resumeGeneration,
+  workflowFile,
+  workflowSourceSha256: createHash('sha256').update(source).digest('hex'),
+};
+await writeFile(join(output, 'metadata.json'), JSON.stringify(metadata, null, 2) + '\n', {
+  encoding: 'utf8',
+  mode: 0o600,
+});
+process.stdout.write(JSON.stringify(metadata) + '\n');

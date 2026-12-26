@@ -106,6 +106,16 @@
       "status": "active"
     },
     {
+      "id": "architecture-adr-kubernetes-deployment-boundary",
+      "path": "docs/architecture/adr/adr-0008-kubernetes-deployment-boundary.md",
+      "status": "active"
+    },
+    {
+      "id": "operations-kubernetes-qualification",
+      "path": "docs/operations/kubernetes-qualification.md",
+      "status": "active"
+    },
+    {
       "id": "cdd-module-index",
       "path": "design/cdd/module-index.md",
       "status": "active"

@@ -1,0 +1,98 @@
+nameOverride: ''
+fullnameOverride: ''
+image:
+  repository: registry.invalid/openslack/workflow-control
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+serviceAccount:
+  create: true
+  name: ''
+  annotations: {}
+database:
+  existingSecret: workflow-control-database
+  urlKey: database-url
+  migrationUrlKey: database-url
+  port: 5432
+secrets:
+  existingSecret: workflow-control-secrets
+runtime:
+  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+tmp:
+  sizeLimit: 32Mi
+migration:
+  enabled: true
+  activeDeadlineSeconds: 300
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+server:
+  enabled: true
+  replicaCount: 1
+  port: 8080
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+authority:
+  enabled: false
+  replicaCount: 1
+  port: 8082
+  mode: local-qualification-v1
+  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+  workspaceId: workspace.demo
+  callerId: typescript:workflow-control
+  routingEpoch: '1'
+  acceptNewRecords: false
+  drainEpochs: ''
+  bearerTokenHashKey: authority-bearer-token-sha256
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+hostModule:
+  enabled: false
+  replicaCount: 1
+  port: 8085
+  mode: local-qualification-v1
+  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+  workspaceId: workspace.test
+  callerId: typescript:host-module-test
+  bearerTokenHashKey: host-module-bearer-token-sha256
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+budgetAuthority:
+  enabled: false
+  replicaCount: 1
+  port: 8085
+  mode: local-qualification-v1
+  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+  bearerTokenHashKey: budget-bearer-token-sha256
+  workspaceId: workspace.demo
+  callerId: typescript:budget-qualification
+  routingEpoch: '1'
+  policyHash: '0000000000000000000000000000000000000000000000000000000000000000'
+  limitTokens: '1000000'
+  limitNanoUsd: '2000000'
+  limitCalls: '100'
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+probes:
+  startup: { periodSeconds: 2, timeoutSeconds: 1, failureThreshold: 30 }
+  readiness: { periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
+  liveness: { periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3 }
+networkPolicy:
+  enabled: true
+  ingressPeers:
+    - podSelector: {}
+  egressPeers:
+    - ipBlock: { cidr: 10.0.0.0/8 }
+    - ipBlock: { cidr: 172.16.0.0/12 }
+    - ipBlock: { cidr: 192.168.0.0/16 }
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapeTimeout: 5s
+  additionalLabels: {}
