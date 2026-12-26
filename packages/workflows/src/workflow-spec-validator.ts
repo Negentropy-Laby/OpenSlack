@@ -16,6 +16,11 @@ import {
   type WorkflowCapabilityDefinition,
 } from './workflow-capability.js';
 import { WORKFLOW_JSON_SCHEMA_PATTERN_LIMITS } from './workflow-json-schema-isolated.js';
+import { validateJsonSchemaKeywords } from './workflow-json-schema.js';
+import { WORKFLOW_SPEC_MAX_SOURCE_BYTES } from '@openslack/core';
+import { WORKFLOW_SPEC_COMPILER_VERSION, computeDefinitionLockDigest } from './workflow-spec.js';
+import { workflowCapabilityCatalogDigest } from './workflow-capability.js';
+import { buildWorkflowSpecMeta, renderWorkflowSpecSource } from './workflow-spec-source.js';
 
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 const NODE_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -297,31 +302,28 @@ function validateAuthoredOutputSchemaBounds(
       depthExceeded = true;
       continue;
     }
-    if (Array.isArray(current.value)) {
-      for (const entry of current.value) {
-        pending.push({ value: entry, depth: current.depth + 1 });
-      }
-      continue;
+    if (typeof current.value === 'boolean' || !isRecord(current.value)) continue;
+    if (
+      typeof current.value.pattern !== 'string' ||
+      current.value.pattern.length > limits.maxPatternLength
+    ) {
+      if (Object.hasOwn(current.value, 'pattern')) patternExceeded = true;
     }
-    if (!isRecord(current.value)) continue;
-    for (const [key, entry] of Object.entries(current.value)) {
-      if (
-        key === 'pattern' &&
-        (typeof entry !== 'string' || entry.length > limits.maxPatternLength)
-      ) {
-        patternExceeded = true;
-      }
-      if (entry !== null && typeof entry === 'object') {
-        pending.push({ value: entry, depth: current.depth + 1 });
-      } else if (typeof entry !== 'boolean' && entry !== null && entry !== undefined) {
-        nodes += 1;
-        if (nodes > limits.maxSchemaNodes) {
-          countExceeded = true;
-          break;
-        }
+    const pushSchema = (value: unknown): void => {
+      pending.push({ value, depth: current.depth + 1 });
+    };
+    if (isRecord(current.value.properties)) {
+      for (const child of Object.values(current.value.properties)) pushSchema(child);
+    }
+    if (typeof current.value.additionalProperties === 'object') {
+      pushSchema(current.value.additionalProperties);
+    }
+    if (typeof current.value.items === 'object') pushSchema(current.value.items);
+    for (const keyword of ['allOf', 'anyOf', 'oneOf']) {
+      if (Array.isArray(current.value[keyword])) {
+        for (const branch of current.value[keyword] as unknown[]) pushSchema(branch);
       }
     }
-    if (countExceeded) break;
   }
   if (countExceeded) {
     diagnostic(
@@ -876,12 +878,10 @@ function validateNode(
       context.diagnostics,
     );
     validateValueReference(config.over, { ...refContext, path: `${configPath}.over` });
-    const asName = typeof config.as === 'string' ? config.as : undefined;
-    const asValid =
-      asName !== undefined &&
-      checkString(asName, `${configPath}.as`, context.diagnostics, {
-        pattern: SCOPE_NAME_PATTERN,
-      });
+    const asValid = checkString(config.as, `${configPath}.as`, context.diagnostics, {
+      pattern: SCOPE_NAME_PATTERN,
+    });
+    const asName = typeof config.as === 'string' && asValid ? config.as : 'item';
     if (asValid && asName === 'index') {
       diagnostic(
         context.diagnostics,
@@ -890,16 +890,14 @@ function validateNode(
         'pipeline item name "index" is reserved for the numeric index',
       );
     }
-    if (asValid) {
-      validateGraph(config.body, {
-        ...context,
-        path: `${configPath}.body`,
-        level: context.level,
-        parentPhase: context.parentPhase,
-        inheritedVisible: context.inheritedVisible,
-        scopeNames: new Set([...context.scopeNames, asName!, 'index']),
-      });
-    }
+    validateGraph(config.body, {
+      ...context,
+      path: `${configPath}.body`,
+      level: context.level,
+      parentPhase: context.parentPhase,
+      inheritedVisible: context.inheritedVisible,
+      scopeNames: new Set([...context.scopeNames, asName, 'index']),
+    });
     if (config.maxConcurrency !== undefined)
       checkInteger(
         config.maxConcurrency,
@@ -1228,6 +1226,9 @@ export function validateWorkflowSpec(raw: unknown): WorkflowSpecValidationResult
   }
   if (isRecord(raw.outputSchema)) {
     validateAuthoredOutputSchemaBounds(raw.outputSchema, diagnostics);
+    for (const issue of validateJsonSchemaKeywords(raw.outputSchema, '$.outputSchema')) {
+      diagnostic(diagnostics, 'WORKFLOW_SPEC_OUTPUT_SCHEMA_KEYWORD', issue.path, issue.message);
+    }
   }
   const validatedBudget = validateBudgetPolicy(raw.budgetPolicy, diagnostics);
   const toolCapabilities: WorkflowCapabilityDefinition[] = [];
@@ -1269,12 +1270,39 @@ export function validateWorkflowSpec(raw: unknown): WorkflowSpecValidationResult
     risk: maxRisk,
     trustRequirement: sideEffects.size > 0 ? 'trusted' : 'untrusted',
   };
+  const specDigest = hashWorkflowSpecCanonical(canonical);
+  const capabilityCatalogDigest = workflowCapabilityCatalogDigest();
+  const definitionLockDigest = computeDefinitionLockDigest({
+    specDigest,
+    compilerVersion: WORKFLOW_SPEC_COMPILER_VERSION,
+    capabilityCatalogDigest,
+  });
+  const source = renderWorkflowSpecSource(
+    spec,
+    buildWorkflowSpecMeta(
+      spec,
+      derived,
+      specDigest,
+      WORKFLOW_SPEC_COMPILER_VERSION,
+      capabilityCatalogDigest,
+      definitionLockDigest,
+    ),
+  );
+  if (Buffer.byteLength(source, 'utf8') > WORKFLOW_SPEC_MAX_SOURCE_BYTES) {
+    diagnostic(
+      diagnostics,
+      'WORKFLOW_SPEC_SOURCE_TOO_LARGE',
+      '$',
+      'compiled workflow source exceeds the 4 MiB runner policy limit',
+    );
+    return { ok: false, diagnostics };
+  }
   return {
     ok: true,
     diagnostics,
     spec,
     canonical,
-    specDigest: hashWorkflowSpecCanonical(canonical),
+    specDigest,
     derived,
   };
 }

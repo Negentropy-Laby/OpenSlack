@@ -22,6 +22,7 @@ import { getWorkflowCatalogEntry, listWorkflowCatalog } from './workflow-catalog
 import { getWorkflowPattern } from './pattern-registry.js';
 import {
   WorkflowAuthoringStore,
+  canonicalWorkflowRootDir,
   type WorkflowAuthoringRepository,
   type WorkflowAuthoringDraft,
   type WorkflowAuthoringProvenance,
@@ -237,13 +238,14 @@ export class WorkflowAuthoringService {
   readonly #security = productionJournalSecurity();
 
   constructor(options: WorkflowAuthoringServiceOptions) {
-    this.#rootDir = options.rootDir;
+    this.#rootDir = canonicalWorkflowRootDir(options.rootDir);
     this.#store =
       options.repository ??
-      new WorkflowAuthoringStore({ rootDir: options.rootDir, now: options.now });
-    this.#scratchDir =
+      new WorkflowAuthoringStore({ rootDir: this.#rootDir, now: options.now });
+    this.#scratchDir = canonicalWorkflowRootDir(
       options.scratchDir ??
-      join(options.rootDir, '.openslack.local', 'workflows', 'authoring', 'tmp');
+        join(this.#rootDir, '.openslack.local', 'workflows', 'authoring', 'tmp'),
+    );
     const repositoryArtifacts =
       options.repository !== undefined &&
       'publishArtifact' in options.repository &&
@@ -384,6 +386,12 @@ export class WorkflowAuthoringService {
     options: { readonly signal?: AbortSignal; readonly deadlineAt?: string } = {},
   ): Promise<WorkflowAuthoringDryRunReport> {
     const draft = await this.#store.get(draftId);
+    if (options.deadlineAt !== undefined) {
+      const deadlineAtMs = Date.parse(options.deadlineAt);
+      if (!Number.isFinite(deadlineAtMs)) {
+        throw new Error('WORKFLOW_AUTHORING_DEADLINE_INVALID');
+      }
+    }
     const validation = validateWorkflowSpec(draft.spec);
     if (!validation.ok || !validation.spec) {
       return {
@@ -505,19 +513,21 @@ export class WorkflowAuthoringService {
       } else {
         const specTemp = `${specPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
         const moduleTemp = `${modulePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-        await writeFile(specTemp, specContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-        await writeFile(moduleTemp, compiled.source, {
-          encoding: 'utf8',
-          mode: 0o600,
-          flag: 'wx',
-        });
-        const [specTempStat, moduleTempStat] = await Promise.all([
-          stat(specTemp, { bigint: true }),
-          stat(moduleTemp, { bigint: true }),
-        ]);
+        let specTempStat: { readonly dev: bigint; readonly ino: bigint } | undefined;
+        let moduleTempStat: { readonly dev: bigint; readonly ino: bigint } | undefined;
         let linkedSpec = false;
         let linkedModule = false;
         try {
+          await writeFile(specTemp, specContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+          await writeFile(moduleTemp, compiled.source, {
+            encoding: 'utf8',
+            mode: 0o600,
+            flag: 'wx',
+          });
+          [specTempStat, moduleTempStat] = await Promise.all([
+            stat(specTemp, { bigint: true }),
+            stat(moduleTemp, { bigint: true }),
+          ]);
           try {
             await link(specTemp, specPath);
             linkedSpec = true;
@@ -545,8 +555,8 @@ export class WorkflowAuthoringService {
             throw error;
           }
         } catch (error) {
-          if (linkedSpec) await removeOwnedFinal(specPath, specTempStat);
-          if (linkedModule) await removeOwnedFinal(modulePath, moduleTempStat);
+          if (linkedSpec && specTempStat) await removeOwnedFinal(specPath, specTempStat);
+          if (linkedModule && moduleTempStat) await removeOwnedFinal(modulePath, moduleTempStat);
           throw error;
         } finally {
           await Promise.all([rm(specTemp, { force: true }), rm(moduleTemp, { force: true })]);

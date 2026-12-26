@@ -500,4 +500,134 @@ describe('WorkflowSpec hardening', () => {
       executeWorkflowSpec(fakeRuntime({ signal: controller.signal }), spec, {}),
     ).rejects.toThrow('WORKFLOW_SPEC_ABORTED');
   });
+
+  it('validates pipeline bodies even when the scope name is not a string', () => {
+    const spec = aggregateSpec('bad-pipeline-as');
+    (spec as { nodes: unknown[] }).nodes = [
+      {
+        id: 'loop',
+        kind: 'pipeline',
+        phase: 'phase-1',
+        config: {
+          over: { kind: 'literal', value: [1] },
+          as: 42,
+          body: {
+            nodes: [
+              {
+                id: 'bad-tool',
+                kind: 'tool',
+                phase: 'phase-1',
+                config: { capability: 'not.a.real.capability', input: {} },
+              },
+            ],
+          },
+        },
+      },
+    ];
+    const result = validateWorkflowSpec(spec);
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'WORKFLOW_SPEC_TYPE' }),
+    );
+    expect(result.diagnostics.some((entry) => entry.path.includes('.body'))).toBe(true);
+  });
+
+  it('rejects unsupported schema keywords while allowing a property literally named pattern', () => {
+    const valid = aggregateSpec('pattern-property');
+    valid.outputSchema = {
+      type: 'object',
+      properties: { pattern: { type: 'string', pattern: '^ok$' } },
+    };
+    expect(validateWorkflowSpec(valid).ok).toBe(true);
+    const unsupported = aggregateSpec('unsupported-keyword');
+    unsupported.outputSchema = { type: 'array', uniqueItems: true };
+    expect(validateWorkflowSpec(unsupported).diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'WORKFLOW_SPEC_OUTPUT_SCHEMA_KEYWORD' }),
+    );
+  });
+
+  it('treats exists on an absent optional input or path as false', async () => {
+    const spec = aggregateSpec('exists-missing');
+    (spec.inputs as Record<string, unknown>).maybe = { type: 'string' };
+    (spec as { nodes: unknown[] }).nodes = [
+      {
+        id: 'choice',
+        kind: 'branch',
+        phase: 'phase-1',
+        config: {
+          when: { op: 'exists', value: { kind: 'input', name: 'maybe' } },
+          then: {
+            nodes: [
+              {
+                id: 'yes',
+                kind: 'aggregate',
+                phase: 'phase-1',
+                config: { fields: { path: { kind: 'literal', value: 'then' } } },
+              },
+            ],
+          },
+          else: {
+            nodes: [
+              {
+                id: 'no',
+                kind: 'aggregate',
+                phase: 'phase-1',
+                config: { fields: { path: { kind: 'literal', value: 'else' } } },
+              },
+            ],
+          },
+        },
+      },
+    ];
+    expect((await executeWorkflowSpec(fakeRuntime(), spec, {})).output).toEqual({ path: 'else' });
+  });
+
+  it('recomputes remaining time for each retry and never exceeds the deadline', async () => {
+    const spec = aggregateSpec('retry-deadline');
+    (spec as { nodes: unknown[] }).nodes = [
+      {
+        id: 'attempt',
+        kind: 'tool',
+        phase: 'phase-1',
+        config: { capability: 'repo.diff', input: {}, timeoutMs: 5_000, maxAttempts: 3 },
+      },
+    ];
+    const seen: Array<number | undefined> = [];
+    const runtime = fakeRuntime({
+      deadlineAtMs: Date.now() + 120,
+      tool: async (_capability, _input, options) => {
+        seen.push(options?.timeoutMs);
+        await new Promise((resolve) => setTimeout(resolve, seen.length === 1 ? 50 : 90));
+        throw new Error('retryable');
+      },
+    });
+    await expect(executeWorkflowSpec(runtime, spec, {})).rejects.toThrow();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!).toBeLessThan(seen[0]!);
+  });
+
+  it('serializes concurrent validations through a warm worker and isolates aborted jobs', async () => {
+    const schema = { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' } } };
+    await validateJsonSchemaSubsetIsolated(schema, { ok: true }, 'warm');
+    const concurrent = await Promise.all(
+      Array.from({ length: 16 }, () =>
+        validateJsonSchemaSubsetIsolated(schema, { ok: true }, 'parallel', { timeoutMs: 100 }),
+      ),
+    );
+    expect(concurrent.every((issues) => issues.length === 0)).toBe(true);
+    const controller = new AbortController();
+    const pending = validateJsonSchemaSubsetIsolated(
+      { type: 'string', pattern: '^(a+)+$' },
+      `${'a'.repeat(15_000)}!`,
+      'output',
+      { timeoutMs: 1_000, signal: controller.signal },
+    );
+    setTimeout(() => controller.abort(), 20);
+    expect((await pending)[0]?.message).toContain('aborted');
+    expect(
+      await validateJsonSchemaSubsetIsolated(schema, { ok: true }, 'after-abort', {
+        timeoutMs: 2_000,
+      }),
+    ).toEqual([]);
+  });
 });

@@ -213,6 +213,15 @@ describe('MCP client read-tool catalog', () => {
     );
   });
 
+  it('preserves an own __proto__ key as inert data instead of invoking the prototype setter', () => {
+    const activity = getOpenSlackReadToolDefinition('openslack_get_activity')!;
+    const payload = JSON.parse('{"limit":5,"__proto__":{"limit":1000000000}}') as unknown;
+    expect(() => validateToolInput(activity, payload)).toThrow(/unexpected argument properties/);
+    const clean = validateToolInput(activity, { limit: 5 });
+    expect(Object.getPrototypeOf(clean)).toBe(Object.prototype);
+    expect(Object.hasOwn(clean, '__proto__')).toBe(false);
+  });
+
   it('rejects unsafe nested mutation input before invoking getters or Proxy traps', () => {
     const scenario = getOpenSlackMutationToolDefinition('openslack_preview_scenario')!;
     let getterInvoked = false;

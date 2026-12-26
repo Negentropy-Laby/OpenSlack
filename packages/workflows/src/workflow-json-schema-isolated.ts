@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { WORKFLOW_OUTPUT_SCHEMA_BUDGET } from '@openslack/core';
 import type { JsonSchemaValidationIssue } from './workflow-json-schema.js';
 
 const DEFAULT_TIMEOUT_MS = 250;
@@ -11,6 +12,9 @@ const { parentPort, workerData } = require('node:worker_threads');
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+const supportedKeywords = new Set(['type','enum','const','minimum','maximum','exclusiveMinimum','exclusiveMaximum','minLength','maxLength','pattern','items','minItems','maxItems','properties','required','additionalProperties','allOf','anyOf','oneOf']);
+const annotationKeywords = new Set(['$schema','$id','title','description','default','examples','deprecated','readOnly','writeOnly','format']);
 
 function typeMatches(expected, value) {
   switch (expected) {
@@ -30,6 +34,19 @@ function validate(schema, value, path) {
   if (schema === false) return [{ path, message: 'value is rejected by schema' }];
   if (!isRecord(schema)) return [{ path, message: 'schema must be an object or boolean' }];
   const issues = [];
+  for (const key of Object.keys(schema)) {
+    if (!supportedKeywords.has(key) && !annotationKeywords.has(key)) {
+      issues.push({ path: path + '.' + key, message: 'schema keyword "' + key + '" is not supported' });
+    }
+  }
+  if (Array.isArray(schema.items)) {
+    issues.push({ path: path + '.items', message: 'tuple schema items are not supported' });
+  }
+  for (const keyword of ['exclusiveMinimum', 'exclusiveMaximum']) {
+    if (schema[keyword] !== undefined && typeof schema[keyword] !== 'number') {
+      issues.push({ path: path + '.' + keyword, message: keyword + ' must be a number in the supported JSON Schema subset' });
+    }
+  }
   const expected = schema.type;
   if (typeof expected === 'string') {
     if (!typeMatches(expected, value)) return [{ path, message: 'expected type ' + expected }];
@@ -119,26 +136,212 @@ function validate(schema, value, path) {
   return issues;
 }
 
-try {
-  const schema = JSON.parse(workerData.schemaJson);
-  const value = JSON.parse(workerData.valueJson);
-  const issues = validate(schema, value, workerData.path).slice(0, 20);
-  parentPort.postMessage({ issues });
-} catch (error) {
-  const message = error instanceof Error ? error.message : 'schema validation failed';
-  parentPort.postMessage({
-    issues: [{ path: workerData.path, message: 'schema validation failed: ' + String(message).slice(0, 200) }],
-  });
-}
+parentPort.on('message', (job) => {
+  try {
+    const schema = JSON.parse(job.schemaJson);
+    const value = JSON.parse(job.valueJson);
+    const issues = validate(schema, value, job.path).slice(0, 20);
+    parentPort.postMessage({ id: job.id, issues });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'schema validation failed';
+    parentPort.postMessage({
+      id: job.id,
+      issues: [{ path: job.path, message: 'schema validation failed: ' + String(message).slice(0, 200) }],
+    });
+  }
+});
+parentPort.postMessage({ ready: true });
+
 `;
 
 export interface IsolatedJsonSchemaValidationOptions {
   readonly timeoutMs?: number;
+  /** Propagated cancellation; an aborted job is removed without waiting for a hung worker. */
+  readonly signal?: AbortSignal;
+  /** Absolute wall-clock deadline in milliseconds since the Unix epoch. */
+  readonly deadlineAtMs?: number;
+}
+
+interface IsolatedJob {
+  readonly id: number;
+  readonly schemaJson: string;
+  readonly valueJson: string;
+  readonly path: string;
+  readonly timeoutMs: number;
+  readonly deadlineAtMs?: number;
+  readonly resolve: (issues: JsonSchemaValidationIssue[]) => void;
+  timer?: NodeJS.Timeout;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+}
+
+const MAX_ISOLATED_QUEUE = 256;
+const ISOLATED_STARTUP_TIMEOUT_MS = 5_000;
+let isolatedSequence = 0;
+let isolatedWorker: Worker | undefined;
+let isolatedReady = false;
+let isolatedStartupTimer: NodeJS.Timeout | undefined;
+let isolatedActive: IsolatedJob | undefined;
+const isolatedQueue: IsolatedJob[] = [];
+
+function finishIsolatedJob(job: IsolatedJob, issues: JsonSchemaValidationIssue[]): void {
+  if (job.timer !== undefined) clearTimeout(job.timer);
+  if (job.signal !== undefined && job.onAbort !== undefined) {
+    job.signal.removeEventListener('abort', job.onAbort);
+  }
+  job.resolve(issues);
+}
+
+function retireIsolatedWorker(reason: JsonSchemaValidationIssue[]): void {
+  const worker = isolatedWorker;
+  isolatedWorker = undefined;
+  isolatedReady = false;
+  if (isolatedStartupTimer !== undefined) clearTimeout(isolatedStartupTimer);
+  isolatedStartupTimer = undefined;
+  const active = isolatedActive;
+  isolatedActive = undefined;
+  if (worker !== undefined) void worker.terminate().catch(() => undefined);
+  if (active !== undefined) finishIsolatedJob(active, reason);
+  if (isolatedQueue.length > 0) ensureIsolatedWorker();
+}
+
+function dispatchNextIsolatedJob(): void {
+  if (!isolatedReady || isolatedActive !== undefined || isolatedWorker === undefined) return;
+  const job = isolatedQueue.shift();
+  if (job === undefined) return;
+  if (job.signal?.aborted) {
+    finishIsolatedJob(job, [{ path: job.path, message: 'schema validation aborted' }]);
+    dispatchNextIsolatedJob();
+    return;
+  }
+  const remainingDeadline =
+    job.deadlineAtMs === undefined
+      ? job.timeoutMs
+      : Math.min(job.timeoutMs, job.deadlineAtMs - Date.now());
+  if (remainingDeadline <= 0) {
+    finishIsolatedJob(job, [{ path: job.path, message: 'schema validation timed out' }]);
+    dispatchNextIsolatedJob();
+    return;
+  }
+  isolatedActive = job;
+  const limit = Math.max(1, Math.ceil(remainingDeadline));
+  job.timer = setTimeout(() => {
+    if (isolatedActive !== job) return;
+    isolatedActive = undefined;
+    finishIsolatedJob(job, [{ path: job.path, message: 'schema validation timed out' }]);
+    // A timed-out validation may still be consuming CPU on a catastrophic
+    // RegExp. Tear down only that worker; queued jobs receive a fresh one.
+    retireIsolatedWorker([]);
+  }, limit);
+  job.timer.unref?.();
+  try {
+    isolatedWorker.postMessage({
+      id: job.id,
+      schemaJson: job.schemaJson,
+      valueJson: job.valueJson,
+      path: job.path,
+    });
+  } catch {
+    isolatedActive = undefined;
+    finishIsolatedJob(job, [{ path: job.path, message: 'isolated schema validator unavailable' }]);
+    retireIsolatedWorker([]);
+  }
+}
+
+function ensureIsolatedWorker(): void {
+  if (isolatedWorker !== undefined) return;
+  let worker: Worker;
+  try {
+    // Worker startup is deliberately outside the per-validation timeout.
+    worker = new Worker(WORKER_SOURCE, {
+      eval: true,
+      resourceLimits: { maxOldGenerationSizeMb: 32 },
+    });
+  } catch {
+    while (isolatedQueue.length > 0) {
+      const job = isolatedQueue.shift()!;
+      finishIsolatedJob(job, [
+        { path: job.path, message: 'isolated schema validator unavailable' },
+      ]);
+    }
+    return;
+  }
+  isolatedWorker = worker;
+  isolatedReady = false;
+  worker.unref?.();
+  isolatedStartupTimer = setTimeout(() => {
+    if (isolatedWorker === worker && !isolatedReady) {
+      for (const job of isolatedQueue.splice(0)) {
+        finishIsolatedJob(job, [
+          { path: job.path, message: 'isolated schema validator unavailable' },
+        ]);
+      }
+      retireIsolatedWorker([]);
+    }
+  }, ISOLATED_STARTUP_TIMEOUT_MS);
+  isolatedStartupTimer.unref?.();
+  worker.on('message', (message: unknown) => {
+    if (isolatedWorker !== worker) return;
+    if (
+      message !== null &&
+      typeof message === 'object' &&
+      (message as { ready?: unknown }).ready === true
+    ) {
+      isolatedReady = true;
+      if (isolatedStartupTimer !== undefined) clearTimeout(isolatedStartupTimer);
+      isolatedStartupTimer = undefined;
+      dispatchNextIsolatedJob();
+      return;
+    }
+    const job = isolatedActive;
+    if (job === undefined) return;
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      (message as { id?: unknown }).id !== job.id ||
+      !Array.isArray((message as { issues?: unknown }).issues)
+    ) {
+      isolatedActive = undefined;
+      finishIsolatedJob(job, [{ path: job.path, message: 'isolated schema validator failed' }]);
+      retireIsolatedWorker([]);
+      return;
+    }
+    isolatedActive = undefined;
+    finishIsolatedJob(
+      job,
+      (message as { issues: JsonSchemaValidationIssue[] }).issues.slice(0, 20),
+    );
+    dispatchNextIsolatedJob();
+  });
+  worker.on('error', () => {
+    if (isolatedWorker !== worker) return;
+    retireIsolatedWorker(
+      isolatedActive === undefined
+        ? []
+        : [{ path: isolatedActive.path, message: 'isolated schema validator failed' }],
+    );
+  });
+  worker.on('exit', (code) => {
+    if (isolatedWorker !== worker) return;
+    if (code !== 0 || isolatedActive !== undefined) {
+      retireIsolatedWorker(
+        isolatedActive === undefined
+          ? []
+          : [{ path: isolatedActive.path, message: 'isolated schema validator failed' }],
+      );
+    } else {
+      isolatedWorker = undefined;
+      isolatedReady = false;
+      if (isolatedQueue.length > 0) ensureIsolatedWorker();
+    }
+  });
 }
 
 /**
- * Evaluate an author-supplied schema in a bounded worker. The event loop stays
- * responsive even if an author-controlled RegExp catastrophically backtracks.
+ * Evaluate an author-supplied schema in a bounded, reusable worker. The event
+ * loop stays responsive if author-controlled RegExp catastrophically
+ * backtracks; that worker is retired and queued work uses a fresh instance.
+ * Validation timing begins at dispatch, never during thread startup.
  */
 export function validateJsonSchemaSubsetIsolated(
   schema: unknown,
@@ -150,56 +353,59 @@ export function validateJsonSchemaSubsetIsolated(
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 10 || timeoutMs > 2_000) {
     throw new TypeError('timeoutMs must be an integer between 10 and 2000.');
   }
+  // Match the synchronous validator's canonical JSON value semantics:
+  // undefined object fields disappear, undefined/NaN/Infinity become null in
+  // arrays, and -0 becomes 0 during JSON round-tripping.
   let schemaJson: string;
   let valueJson: string;
   try {
     schemaJson = JSON.stringify(schema);
     valueJson = JSON.stringify(value ?? null);
+    if (schemaJson === undefined || valueJson === undefined) throw new Error('not JSON');
   } catch {
     return Promise.resolve([{ path, message: 'schema value is not JSON-serializable' }]);
   }
+  if (options.signal?.aborted) {
+    return Promise.resolve([{ path, message: 'schema validation aborted' }]);
+  }
+  if (options.deadlineAtMs !== undefined && Date.now() >= options.deadlineAtMs) {
+    return Promise.resolve([{ path, message: 'schema validation timed out' }]);
+  }
+  if (isolatedQueue.length >= MAX_ISOLATED_QUEUE) {
+    return Promise.resolve([{ path, message: 'isolated schema validator unavailable' }]);
+  }
   return new Promise((resolve) => {
-    let settled = false;
-    let worker: Worker;
-    try {
-      worker = new Worker(WORKER_SOURCE, {
-        eval: true,
-        workerData: { schemaJson, valueJson, path },
-        resourceLimits: { maxOldGenerationSizeMb: 32 },
-      });
-    } catch {
-      resolve([{ path, message: 'isolated schema validator unavailable' }]);
-      return;
-    }
-    const finish = (issues: JsonSchemaValidationIssue[]): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(issues);
+    const job: IsolatedJob = {
+      id: ++isolatedSequence,
+      schemaJson,
+      valueJson,
+      path,
+      timeoutMs,
+      resolve,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.deadlineAtMs === undefined ? {} : { deadlineAtMs: options.deadlineAtMs }),
     };
-    const timer = setTimeout(() => {
-      finish([{ path, message: 'schema validation timed out' }]);
-      void worker.terminate().catch(() => undefined);
-    }, timeoutMs);
-    timer.unref?.();
-    worker.once('message', (message: unknown) => {
-      const issues =
-        message !== null &&
-        typeof message === 'object' &&
-        Array.isArray((message as { issues?: unknown }).issues)
-          ? (message as { issues: JsonSchemaValidationIssue[] }).issues.slice(0, 20)
-          : [{ path, message: 'isolated schema validator failed' }];
-      finish(issues);
-      void worker.terminate().catch(() => undefined);
-    });
-    worker.once('error', () => {
-      finish([{ path, message: 'isolated schema validator failed' }]);
-    });
-    worker.once('exit', (code) => {
-      if (!settled && code !== 0) {
-        finish([{ path, message: 'isolated schema validator failed' }]);
-      }
-    });
+    if (options.signal !== undefined) {
+      job.onAbort = () => {
+        if (isolatedActive === job) {
+          isolatedActive = undefined;
+          finishIsolatedJob(job, [{ path: job.path, message: 'schema validation aborted' }]);
+          // A worker running an untrusted pattern cannot be cancelled inside
+          // JavaScript; replace it so aborted callers do not block later work.
+          retireIsolatedWorker([]);
+          return;
+        }
+        const index = isolatedQueue.indexOf(job);
+        if (index >= 0) {
+          isolatedQueue.splice(index, 1);
+          finishIsolatedJob(job, [{ path: job.path, message: 'schema validation aborted' }]);
+        }
+      };
+      options.signal.addEventListener('abort', job.onAbort, { once: true });
+    }
+    isolatedQueue.push(job);
+    ensureIsolatedWorker();
+    dispatchNextIsolatedJob();
   });
 }
 
@@ -216,7 +422,7 @@ export async function firstJsonSchemaIssueIsolated(
 export const WORKFLOW_JSON_SCHEMA_PATTERN_LIMITS = Object.freeze({
   maxPatternLength: MAX_PATTERN_LENGTH,
   maxPatternValueLength: MAX_PATTERN_VALUE_LENGTH,
-  maxSchemaBytes: 64 * 1024,
-  maxSchemaDepth: 32,
-  maxSchemaNodes: 4096,
+  maxSchemaBytes: WORKFLOW_OUTPUT_SCHEMA_BUDGET.maxBytes,
+  maxSchemaDepth: WORKFLOW_OUTPUT_SCHEMA_BUDGET.maxDepth,
+  maxSchemaNodes: WORKFLOW_OUTPUT_SCHEMA_BUDGET.maxNodes,
 });

@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -81,6 +82,15 @@ export function parseWorkflowAuthoringDraft(raw: unknown): WorkflowAuthoringDraf
   return value as unknown as WorkflowAuthoringDraft;
 }
 
+/** Canonicalize an existing workspace root so macOS /var and symlinked checkouts share one lock namespace. */
+export function canonicalWorkflowRootDir(rootDir: string): string {
+  try {
+    return realpathSync.native(rootDir);
+  } catch {
+    return rootDir;
+  }
+}
+
 /**
  * Local, owner-only workflow draft storage. Published workflow files are never
  * written here; publishing goes through WorkflowAuthoringService after
@@ -94,7 +104,7 @@ export class WorkflowAuthoringStore implements WorkflowAuthoringRepository {
   readonly #security = productionJournalSecurity();
 
   constructor(options: { rootDir: string; now?: () => Date; generateDraftId?: () => string }) {
-    this.#rootDir = options.rootDir;
+    this.#rootDir = canonicalWorkflowRootDir(options.rootDir);
     this.#now = options.now ?? (() => new Date());
     this.#generateDraftId = options.generateDraftId ?? randomUUID;
   }

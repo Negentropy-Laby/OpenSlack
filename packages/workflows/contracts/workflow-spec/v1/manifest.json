@@ -22,13 +22,13 @@
     "maxWorkflowOutputBytes": 1048576
   },
   "sourceLocks": {
-    "workflowSpecSchemaSha256": "ce418d2bbb4987f010643286acf28f03e540690dfe9097f5c681ff000d9bad50",
+    "workflowSpecSchemaSha256": "a39ca1b582a9590249ef180a8f5da81372d8bf83830dde50b8c6dc7388dcc730",
     "goldenVectorsSha256": "9e7ef90139e46a6dd1a1de12ad8337848d3681ee3810e7b057b2a5f6ceb6e736"
   },
   "artifacts": {
     "workflow-spec.v1.schema.json": {
-      "sha256": "ce418d2bbb4987f010643286acf28f03e540690dfe9097f5c681ff000d9bad50",
-      "bytes": 11873
+      "sha256": "a39ca1b582a9590249ef180a8f5da81372d8bf83830dde50b8c6dc7388dcc730",
+      "bytes": 12032
     },
     "golden-vectors.json": {
       "sha256": "9e7ef90139e46a6dd1a1de12ad8337848d3681ee3810e7b057b2a5f6ceb6e736",

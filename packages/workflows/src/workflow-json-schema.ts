@@ -5,6 +5,45 @@ export interface JsonSchemaValidationIssue {
 
 type JsonRecord = Record<string, unknown>;
 
+export const JSON_SCHEMA_SUPPORTED_KEYWORDS = Object.freeze(
+  new Set([
+    'type',
+    'enum',
+    'const',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'items',
+    'minItems',
+    'maxItems',
+    'properties',
+    'required',
+    'additionalProperties',
+    'allOf',
+    'anyOf',
+    'oneOf',
+  ]),
+);
+
+export const JSON_SCHEMA_ANNOTATION_KEYWORDS = Object.freeze(
+  new Set([
+    '$schema',
+    '$id',
+    'title',
+    'description',
+    'default',
+    'examples',
+    'deprecated',
+    'readOnly',
+    'writeOnly',
+    'format',
+  ]),
+);
+
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -30,23 +69,78 @@ function typeMatches(expected: string, value: unknown): boolean {
   }
 }
 
-/**
- * Validate the bounded JSON Schema subset used by WorkflowSpec v1.
- *
- * Unsupported keywords are intentionally ignored only for annotation-like
- * fields. Structural keywords are validated recursively; callers that require
- * a stronger schema language must compile that schema in a separate contract.
- */
-export function validateJsonSchemaSubset(
+function currentSchemaKeywordIssues(schema: JsonRecord, path: string): JsonSchemaValidationIssue[] {
+  const issues: JsonSchemaValidationIssue[] = [];
+  for (const key of Object.keys(schema)) {
+    if (!JSON_SCHEMA_SUPPORTED_KEYWORDS.has(key) && !JSON_SCHEMA_ANNOTATION_KEYWORDS.has(key)) {
+      issues.push({ path: `${path}.${key}`, message: `schema keyword "${key}" is not supported` });
+    }
+  }
+  if (schema.items !== undefined && Array.isArray(schema.items)) {
+    issues.push({ path: `${path}.items`, message: 'tuple schema items are not supported' });
+  }
+  for (const keyword of ['exclusiveMinimum', 'exclusiveMaximum']) {
+    const entry = schema[keyword];
+    if (entry !== undefined && typeof entry !== 'number') {
+      issues.push({
+        path: `${path}.${keyword}`,
+        message: `${keyword} must be a number in the supported JSON Schema subset`,
+      });
+    }
+  }
+  return issues;
+}
+
+/** Validate that every structural schema node belongs to the closed supported subset. */
+export function validateJsonSchemaKeywords(
   schema: unknown,
-  value: unknown,
   path = '$',
 ): JsonSchemaValidationIssue[] {
+  if (schema === true || schema === false || schema === undefined) return [];
+  if (!isRecord(schema)) return [{ path, message: 'schema must be an object or boolean' }];
+  const issues = currentSchemaKeywordIssues(schema, path);
+  if (isRecord(schema.properties)) {
+    for (const [key, child] of Object.entries(schema.properties)) {
+      issues.push(...validateJsonSchemaKeywords(child, `${path}.properties.${key}`));
+    }
+  } else if (schema.properties !== undefined) {
+    issues.push({ path: `${path}.properties`, message: 'properties must be an object of schemas' });
+  }
+  if (isRecord(schema.additionalProperties)) {
+    issues.push(
+      ...validateJsonSchemaKeywords(schema.additionalProperties, `${path}.additionalProperties`),
+    );
+  }
+  if (isRecord(schema.items)) {
+    issues.push(...validateJsonSchemaKeywords(schema.items, `${path}.items`));
+  }
+  for (const keyword of ['allOf', 'anyOf', 'oneOf']) {
+    const branches = schema[keyword];
+    if (branches !== undefined) {
+      if (!Array.isArray(branches)) {
+        issues.push({ path: `${path}.${keyword}`, message: `${keyword} must be an array` });
+      } else {
+        branches.forEach((branch, index) => {
+          issues.push(...validateJsonSchemaKeywords(branch, `${path}.${keyword}[${index}]`));
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/**
+ * Validate the closed JSON Schema subset used by WorkflowSpec v1.
+ *
+ * Unsupported structural keywords are rejected rather than silently ignored.
+ * Only the explicitly listed annotation keywords are ignored.
+ */
+function validateNode(schema: unknown, value: unknown, path = '$'): JsonSchemaValidationIssue[] {
   if (schema === true || schema === undefined) return [];
   if (schema === false) return [{ path, message: 'value is rejected by schema' }];
   if (!isRecord(schema)) return [{ path, message: 'schema must be an object or boolean' }];
 
-  const issues: JsonSchemaValidationIssue[] = [];
+  const issues: JsonSchemaValidationIssue[] = currentSchemaKeywordIssues(schema, path);
   const expected = schema.type;
   if (typeof expected === 'string') {
     if (!typeMatches(expected, value)) {
@@ -107,7 +201,7 @@ export function validateJsonSchemaSubset(
     }
     if (schema.items !== undefined && !Array.isArray(schema.items)) {
       value.forEach((entry, index) => {
-        issues.push(...validateJsonSchemaSubset(schema.items, entry, `${path}[${index}]`));
+        issues.push(...validateNode(schema.items, entry, `${path}[${index}]`));
       });
     }
   }
@@ -124,36 +218,50 @@ export function validateJsonSchemaSubset(
     }
     for (const [key, entry] of Object.entries(value)) {
       if (Object.hasOwn(properties, key)) {
-        issues.push(...validateJsonSchemaSubset(properties[key], entry, `${path}.${key}`));
+        issues.push(...validateNode(properties[key], entry, `${path}.${key}`));
       } else if (schema.additionalProperties === false) {
         issues.push({ path: `${path}.${key}`, message: 'additional property is not allowed' });
       } else if (isRecord(schema.additionalProperties)) {
-        issues.push(
-          ...validateJsonSchemaSubset(schema.additionalProperties, entry, `${path}.${key}`),
-        );
+        issues.push(...validateNode(schema.additionalProperties, entry, `${path}.${key}`));
       }
     }
   }
 
   if (Array.isArray(schema.allOf)) {
     for (const branch of schema.allOf) {
-      issues.push(...validateJsonSchemaSubset(branch, value, path));
+      issues.push(...validateNode(branch, value, path));
     }
   }
   if (Array.isArray(schema.anyOf)) {
-    const matches = schema.anyOf.some(
-      (branch) => validateJsonSchemaSubset(branch, value, path).length === 0,
-    );
+    const matches = schema.anyOf.some((branch) => validateNode(branch, value, path).length === 0);
     if (!matches) issues.push({ path, message: 'value does not match anyOf' });
   }
   if (Array.isArray(schema.oneOf)) {
     const matches = schema.oneOf.filter(
-      (branch) => validateJsonSchemaSubset(branch, value, path).length === 0,
+      (branch) => validateNode(branch, value, path).length === 0,
     ).length;
     if (matches !== 1) issues.push({ path, message: 'value does not match exactly one oneOf' });
   }
 
   return issues;
+}
+
+export function validateJsonSchemaSubset(
+  schema: unknown,
+  value: unknown,
+  path = '$',
+): JsonSchemaValidationIssue[] {
+  // WorkflowSpec values cross JSON boundaries. Normalize the same way as the
+  // isolated worker before validation so undefined/NaN/Infinity/-0 agree.
+  let normalized: unknown;
+  try {
+    const serialized = JSON.stringify(value ?? null);
+    if (serialized === undefined) throw new Error('not JSON');
+    normalized = JSON.parse(serialized);
+  } catch {
+    return [{ path, message: 'schema value is not JSON-serializable' }];
+  }
+  return validateNode(schema, normalized, path);
 }
 
 export function firstJsonSchemaIssue(

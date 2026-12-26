@@ -58,6 +58,55 @@ function readPath(value: unknown, path: readonly string[] | undefined, label: st
   return current;
 }
 
+function readPathOptional(
+  value: unknown,
+  path: readonly string[] | undefined,
+): { readonly found: boolean; readonly value?: unknown } {
+  let current = value;
+  for (const segment of path ?? []) {
+    if (current === null || current === undefined || typeof current !== 'object') {
+      return { found: false };
+    }
+    if (Array.isArray(current)) {
+      if (!/^(?:0|[1-9][0-9]*)$/u.test(segment) || Number(segment) >= current.length) {
+        return { found: false };
+      }
+      current = current[Number(segment)];
+    } else {
+      if (!Object.hasOwn(current, segment)) return { found: false };
+      current = (current as Record<string, unknown>)[segment];
+    }
+  }
+  return { found: true, value: current };
+}
+
+function resolveValueOptional(
+  reference: WorkflowSpecValue,
+  args: Record<string, unknown>,
+  results: ResultFrame,
+  scope: ScopeValues,
+): unknown {
+  let root: unknown;
+  switch (reference.kind) {
+    case 'literal':
+      return reference.value;
+    case 'input':
+      if (!Object.hasOwn(args, reference.name)) return undefined;
+      root = args[reference.name];
+      break;
+    case 'node':
+      if (!hasResult(results, reference.nodeId)) return undefined;
+      root = readResult(results, reference.nodeId);
+      break;
+    case 'scope':
+      if (!Object.hasOwn(scope, reference.name)) return undefined;
+      root = scope[reference.name];
+      break;
+  }
+  const resolved = readPathOptional(root, reference.path);
+  return resolved.found ? resolved.value : undefined;
+}
+
 function resolveValue(
   reference: WorkflowSpecValue,
   args: Record<string, unknown>,
@@ -119,7 +168,7 @@ function evaluateCondition(
   scope: ScopeValues,
 ): boolean {
   if (condition.op === 'exists') {
-    const value = resolveValue(condition.value, args, results, scope);
+    const value = resolveValueOptional(condition.value, args, results, scope);
     return value !== undefined && value !== null;
   }
   if (condition.op === 'truthy') {
@@ -194,15 +243,24 @@ function topoOrder(
 async function withAttempts<T>(
   maxAttempts: number | undefined,
   operation: () => Promise<T>,
+  control: () => void,
 ): Promise<T> {
   const attempts = maxAttempts ?? 1;
   let lastError: unknown;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    control();
     try {
-      return await operation();
+      const result = await operation();
+      control();
+      return result;
     } catch (error) {
       lastError = error;
       if (attempt === attempts) break;
+      try {
+        control();
+      } catch {
+        throw error;
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -287,15 +345,18 @@ export async function executeWorkflowSpec(
   const phaseAt = spec.phases.map((phase) => phase.title);
   let currentPhase = -1;
 
+  const assertActive = (): void => {
+    if (runtime.signal?.aborted) throw new Error('WORKFLOW_SPEC_ABORTED');
+    if (runtime.deadlineAtMs !== undefined && Date.now() >= runtime.deadlineAtMs) {
+      throw new Error('WORKFLOW_SPEC_ABORTED');
+    }
+  };
   const executeNode = async (
     node: WorkflowSpecNode,
     scope: ScopeValues,
     results: ResultFrame,
   ): Promise<unknown> => {
-    if (runtime.signal?.aborted) throw new Error('WORKFLOW_SPEC_ABORTED');
-    if (runtime.deadlineAtMs !== undefined && Date.now() >= runtime.deadlineAtMs) {
-      throw new Error('WORKFLOW_SPEC_ABORTED');
-    }
+    assertActive();
     if (node.kind === 'agent') {
       const config = node.config;
       const prompt = config.prompt
@@ -324,7 +385,7 @@ export async function executeWorkflowSpec(
             }
           : {}),
       };
-      return withAttempts(config.maxAttempts, () => runtime.agent(prompt, options));
+      return withAttempts(config.maxAttempts, () => runtime.agent(prompt, options), assertActive);
     }
     if (node.kind === 'tool') {
       const config = node.config;
@@ -332,20 +393,25 @@ export async function executeWorkflowSpec(
         throw new Error('WORKFLOW_SPEC_TOOL_UNAVAILABLE');
       }
       const input = resolveMap(config.input, args, results, scope);
-      const remainingMs =
-        runtime.deadlineAtMs === undefined
-          ? undefined
-          : Math.max(1, runtime.deadlineAtMs - Date.now());
-      const timeoutMs =
-        remainingMs === undefined
-          ? config.timeoutMs
-          : config.timeoutMs === undefined
-            ? remainingMs
-            : Math.min(config.timeoutMs, remainingMs);
-      return withAttempts(config.maxAttempts, () =>
-        runtime.tool!(config.capability, input, {
-          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-        }),
+      return withAttempts(
+        config.maxAttempts,
+        () => {
+          assertActive();
+          const remainingMs =
+            runtime.deadlineAtMs === undefined
+              ? undefined
+              : Math.max(1, runtime.deadlineAtMs - Date.now());
+          const timeoutMs =
+            remainingMs === undefined
+              ? config.timeoutMs
+              : config.timeoutMs === undefined
+                ? remainingMs
+                : Math.min(config.timeoutMs, remainingMs);
+          return runtime.tool!(config.capability, input, {
+            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          });
+        },
+        assertActive,
       );
     }
     if (node.kind === 'aggregate') {
@@ -433,10 +499,7 @@ export async function executeWorkflowSpec(
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const order = topoOrder(nodes, phaseIndex);
     for (const id of order) {
-      if (runtime.signal?.aborted) throw new Error('WORKFLOW_SPEC_ABORTED');
-      if (runtime.deadlineAtMs !== undefined && Date.now() >= runtime.deadlineAtMs) {
-        throw new Error('WORKFLOW_SPEC_ABORTED');
-      }
+      assertActive();
       const node = byId.get(id)!;
       if (topLevel) {
         const index = phaseIndex.get(node.phase);
@@ -449,6 +512,7 @@ export async function executeWorkflowSpec(
         }
       }
       const nodeResult = await executeNode(node, scope, results);
+      assertActive();
       let nodeSerialized: string;
       try {
         nodeSerialized = JSON.stringify(nodeResult ?? null);
@@ -471,7 +535,11 @@ export async function executeWorkflowSpec(
 
   const sinkResult = await executeGraph(spec.nodes, {}, true);
   if (spec.outputSchema !== undefined) {
-    const issue = await firstJsonSchemaIssueIsolated(spec.outputSchema, sinkResult, 'output');
+    const issue = await firstJsonSchemaIssueIsolated(spec.outputSchema, sinkResult, 'output', {
+      ...(runtime.signal === undefined ? {} : { signal: runtime.signal }),
+      ...(runtime.deadlineAtMs === undefined ? {} : { deadlineAtMs: runtime.deadlineAtMs }),
+    });
+    assertActive();
     if (issue) throw new Error(`WORKFLOW_SPEC_OUTPUT_INVALID: ${issue}`);
   }
   let serialized: string;

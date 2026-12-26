@@ -1,4 +1,5 @@
 import { types as utilTypes } from 'node:util';
+import { WORKFLOW_AUTHORING_INPUT_BUDGET } from '@openslack/core';
 
 export type JsonSchemaPrimitiveType = 'string' | 'integer' | 'boolean' | 'array' | 'object';
 
@@ -886,13 +887,13 @@ export class ToolInputValidationError extends Error {
 }
 
 const MAX_INPUT_DEPTH = 6;
-const MAX_WORKFLOW_AUTHORING_INPUT_DEPTH = 24;
+const MAX_WORKFLOW_AUTHORING_INPUT_DEPTH = WORKFLOW_AUTHORING_INPUT_BUDGET.maxDepth;
 const MAX_INPUT_NODES = 2_048;
 const MAX_INPUT_OBJECT_KEYS = 100;
 const MAX_INPUT_ARRAY_ITEMS = 1_000;
-const MAX_WORKFLOW_AUTHORING_INPUT_NODES = 131_072;
-const MAX_WORKFLOW_AUTHORING_INPUT_OBJECT_KEYS = 4_096;
-const MAX_WORKFLOW_AUTHORING_INPUT_ARRAY_ITEMS = 4_096;
+const MAX_WORKFLOW_AUTHORING_INPUT_NODES = WORKFLOW_AUTHORING_INPUT_BUDGET.maxNodes;
+const MAX_WORKFLOW_AUTHORING_INPUT_OBJECT_KEYS = WORKFLOW_AUTHORING_INPUT_BUDGET.maxObjectKeys;
+const MAX_WORKFLOW_AUTHORING_INPUT_ARRAY_ITEMS = WORKFLOW_AUTHORING_INPUT_BUDGET.maxArrayItems;
 const MAX_INPUT_KEY_LENGTH = 160;
 const MAX_VALIDATION_FINDINGS = 20;
 const MAX_VALIDATION_FINDING_LENGTH = 256;
@@ -996,7 +997,13 @@ function cloneInertValue(
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
       throw new ToolInputValidationError([`${path} properties must each be a data property`]);
     }
-    result[key] = cloneInertValue(descriptor.value, `${path}.property`, depth + 1, budget, limits);
+    const cloned = cloneInertValue(descriptor.value, `${path}.property`, depth + 1, budget, limits);
+    Object.defineProperty(result, key, {
+      value: cloned,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return Object.freeze(result);
 }
