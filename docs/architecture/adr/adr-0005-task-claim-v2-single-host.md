@@ -1,13 +1,13 @@
 ---
 schema: openslack.document.v1
 id: architecture-adr-task-claim-v2-single-host
-status: In Review
+status: Approved
 authority: canonical
 audience:
   - contributors
   - reviewers
 owner: architecture
-updated: 2026-11-07
+updated: 2026-12-26
 sources:
   - design/cdd/modules/github-task-loop.md
   - docs/architecture/contracts/task-claim-v2-c0.md
@@ -18,22 +18,50 @@ sources:
 
 ## Status
 
-**Proposed.** This is a C0 decision candidate, not an accepted implementation
-decision. No Task Control service, action grant, migration or deployment is
-authorized by its existence. Current Cleanup Permit-only qualification proceeds
-independently. Review recommendations do not accept this ADR.
+**Accepted.** This is the C0 single-host architecture decision, accepted for the
+exact byte-bound candidate recorded below. The acceptance covers that
+architecture decision only; it does not accept or close the review gates for the
+C0 contract, reference schema or data vectors, which remain In Review/Proposed.
+It authorizes no Task Control service, action grant, migration, installation,
+deployment or activation; C1-C3 retain their own separate gates. Current Cleanup
+Permit-only qualification proceeds independently and is not blocked by this ADR.
+
+The frontmatter `Approved` value is the document-schema status for this accepted
+ADR; it is not a GitHub `APPROVE` review or permission to approve the PR.
 
 ## Acceptance Record
 
-Pending. The approved work plan authorizes drafting, local review and task
-preparation, not acceptance of these exact bytes. Separate acceptance must bind
-the retained reviewed Proposed revision's full SHA-256 and byte length, actual
-decision authority/time, precise implementation scope and unresolved exceptions.
-Do not invent an acceptance date or inherit acceptance from ADR-0003/0004.
+The requesting OpenSlack maintainer (WSMAN), acting as the decision authority,
+explicitly accepted the retained Proposed ADR-0005 for C0 single-host
+architecture with no additional exceptions. The accepted material is the
+byte-bound candidate described below, not this file's current bytes.
+
+- Accepted Proposed SHA-256: `4f4a4b47d3f23285d450c2be0b17d17fc3eafd4f78654e74db11d5101e05a0d5`.
+- Accepted size: 13,578 bytes; raw Git blob `b0c39f758f9bdb101f791ec7a7ad4046aee29512`.
+- Retained bytes: unchanged at R6 `7041cb15a3a86c963279b54c08f7d8bb26c86c2b` and on
+  `a6cf3f3a09b1d857f5514dcbabfe701d551a70a0`. The C0 contract, schema and vectors
+  were byte-compared to the same revision during acceptance.
+- Decision recorded `2026-11-30T05:21:10.918Z` and relayed to
+  [the #428 decision receipt](https://github.com/Negentropy-Laby/OpenSlack/issues/428#issuecomment-7269619598).
+  This is a maintainer decision in session, not an authenticated GitHub review or
+  an inferred human account identity.
+- Scope: the C0 single-host architecture decision only. Additional exceptions:
+  none. The C0 contract, reference schema and data vectors were byte-compared at
+  the same revision, but this decision does not accept them as final normative
+  bytes or close their full-mode review gate.
+- Not granted: C1 state kernel, C2 PostgreSQL authority and session installation,
+  C3 claimed-cleanup action grants, deployment and activation. TS/Go state-machine
+  execution remains `NOT_RUN`.
+- Preservation: the retained Proposed bytes stay recoverable from the commits
+  above. Recording acceptance changes this file's bytes, so this document is no
+  longer byte-identical to the accepted artifact; the digest and blob above
+  identify that artifact. The dated R6 attestation in the QA ledger describes
+  those same bytes and is not rewritten.
 
 ## Date
 
-2026-11-03 (Asia/Shanghai), candidate drafting date, not decision acceptance.
+2026-11-03 (Asia/Shanghai), candidate drafting date. The decision acceptance time
+is recorded above and is not changed by later edits to this document.
 
 ## Technology Compatibility
 
@@ -49,13 +77,13 @@ Do not invent an acceptance date or inherit acceptance from ADR-0003/0004.
 
 ## ADR Dependencies
 
-| Field                  | Candidate constraint                                                                                                                                                                                                 |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Depends On             | No Accepted predecessor establishes this new Claim authority. ADR-0002 is still In Review and is context, not Accepted permission. Its independent-module/build constraints remain the current repository convention |
-| Enables                | C1 state kernel, then C2 authenticated PostgreSQL authority, then C3 independently governed Claim-required cleanup; each has separate readiness and delivery gates                                                   |
-| Blocks                 | Those new Claim implementations until this exact decision and the C0 contract are accepted, or an exact existing-governance exception is recorded                                                                    |
-| Does not block         | Existing `pr.cleanup_branch_scoped.v1`, Cleanup real qualification, #411 preparation, or legacy Task Loop operation                                                                                                  |
-| Related accepted scope | ADR-0003/0004 govern Harness and RunStore repairs, not task-slot authentication or a Claim cutover                                                                                                                   |
+| Field                  | Candidate constraint                                                                                                                                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Depends On             | No Accepted predecessor establishes this new Claim authority. ADR-0002 is still In Review and is context, not Accepted permission. Its independent-module/build constraints remain the current repository convention         |
+| Enables                | C1 state kernel, then C2 authenticated PostgreSQL authority, then C3 independently governed Claim-required cleanup; each has separate readiness and delivery gates                                                           |
+| Blocks                 | Those new Claim implementations until this exact decision is accepted and the C0 contract, reference schema and vectors complete their required review and acceptance, or an exact existing-governance exception is recorded |
+| Does not block         | Existing `pr.cleanup_branch_scoped.v1`, Cleanup real qualification, #411 preparation, or legacy Task Loop operation                                                                                                          |
+| Related accepted scope | ADR-0003/0004 govern Harness and RunStore repairs, not task-slot authentication or a Claim cutover                                                                                                                           |
 
 ## Context
 
@@ -161,13 +189,23 @@ implementation or deployment steps.
 
 ## Validation and Review Gates
 
-- Full-mode independent technical-director and architecture/security review of
-  exact retained C0/ADR/vector bytes, followed by separate decision acceptance.
-- C1–C3 remain blocked backlog tasks until their predecessors and scopes close.
+- Full-mode independent technical-director and architecture/security review is a
+  separate gate from decision acceptance. The QA ledger records those full
+  reviews for the R5 four-file input set only, and states that they do not
+  accept ADR-0005. R6 records an independent read-only source review
+  (`ADEQUATE`) and a read-only BOM follow-up review, not a full-mode
+  technical-director and architecture/security review of the exact R6 retained
+  bytes. The 2026-11-30 acceptance above is the separate decision record for
+  the C0 single-host architecture decision only. It does not accept the C0
+  contract, schema or vectors or close their full-mode review gate. No
+  full-mode review of the exact R6 retained bytes is recorded, and this gate
+  is not closed.
+- C1–C3 remain blocked backlog tasks until their predecessors, review
+  obligations and scopes close.
 - Independent TS/Go vectors, concurrency/ABA, lock-wait expiry, response loss,
   stale/delegated subject denial, restart and old-backup refusal.
 - Actual OS/credential fencing and GitHub qualification distinct from local
   regression, hosted CI, human GitHub review, merge and release.
 
 No C1 service code, SQL migration, new action registration, identity or live
-effect was performed for this proposal.
+effect was performed as part of this accepted architecture decision.
