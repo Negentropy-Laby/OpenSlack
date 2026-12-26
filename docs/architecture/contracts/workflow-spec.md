@@ -7,7 +7,7 @@ audience:
   - contributors
   - reviewers
 owner: architecture
-updated: 2026-12-24
+updated: 2026-12-26
 sources:
   - packages/workflows/contracts/workflow-spec/v1/workflow-spec.v1.schema.json
   - packages/workflows/contracts/workflow-spec/v1/manifest.json
@@ -16,10 +16,11 @@ sources:
 
 # WorkflowSpec v1 Contract
 
-Status: implemented local authoring contract for agent-authored workflows. It compiles
-deterministically into an ordinary self-contained workflow `.mjs` module and executes through the
-existing Workflow Runtime, runner-v2, sealed worker, budget, permission, effect-approval, and
-checkpoint chain. It does not change the Go Workflow Control protocol or grant execution trust.
+Status, authoring surface: implemented for typed agent-authored workflows. The compiler produces
+a deterministic, self-contained workflow `.mjs` module, and the runtime interpreter exposes it
+through `ctx.runSpec` and `ctx.previewSpec`. This change does not provide a trusted artifact
+loader, qualify published definitions for runner-v2, sealed-worker, budget or effect execution,
+change the Go Workflow Control protocol, or grant execution trust.
 
 ## Authority Boundary
 
@@ -161,6 +162,26 @@ unchanged 12 read-only tools plus nine authoring tools:
 The existing `read-only` 12, `agent-bound` 16, and `human-attested` 17 tool profiles remain
 unchanged. Authoring tools cannot execute a published workflow, approve an effect, modify trust,
 merge a pull request, invoke shell commands, fetch arbitrary URLs, or mutate GitHub.
+
+## Implementation Status and Deferred Gates
+
+This section records the implemented boundary of this change separately from the future gates
+required to make a published definition executable. Deferred items are not authority, promises
+of automatic rollout, or evidence that a runtime consumer exists.
+
+| Surface                                                      | Current status                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WorkflowSpec v1 validation, canonicalization and compilation | Implemented: closed typed node graph, capability-bound validation, deterministic self-contained `.mjs`, runtime interpreter through `ctx.runSpec` / `ctx.previewSpec`, and local dry-run with read-only capabilities.                                                                                                                                                           |
+| MCP authoring and local publication                          | Implemented: explicit `workflow-authoring` profile with 12 read tools plus 9 authoring tools; private drafts, optimistic revisions, local sealed publication, and catalog drift checks. Publication cannot alter MCP tools, trust, approval or execution authority.                                                                                                             |
+| Remote authoring and PostgreSQL publication                  | Implemented: explicit HTTPS authoring profile, server-bound scope, durable drafts and immutable published definitions keyed by scope and workflow ID, idempotent identical publication, and `WORKFLOW_PUBLISH_CONFLICT` for different content. The tables are created by repository initialization; a versioned deployment migration and upgrade rollout are not supplied here. |
+| Independent trust admission                                  | Not implemented: no authority grants trust to published authored definitions. The existing name-keyed trust store is not an exact-byte admission record for this path. Authoring and publication cannot grant trust.                                                                                                                                                            |
+| Published-artifact runtime loader                            | Not implemented: no runner or worker resolves `workflow-artifact://published/...` into executable code. A future consumer must fetch the exact immutable artifact, recheck digests, catalog and compiler versions, and require a current trust grant before use.                                                                                                                |
+| Multi-version activation and withdrawal                      | Not implemented: PostgreSQL allows one immutable definition per scope and workflow ID. Versioned storage, an explicitly approved active version, atomic activation, rollback, expiry and revocation are deferred.                                                                                                                                                               |
+| Runtime registry and hot replacement                         | Not implemented: publication does not register, activate, replace or reload a workflow in a running process. MCP tool lists and bound profiles remain fixed at server startup; scenario or workflow changes that require a new binding are not hot-swapped by this contract.                                                                                                    |
+| Write and external-effect capabilities                       | Not implemented in this authoring slice: the registered capability catalog is read-only. Future write or external effects require separately registered bounded capabilities and the existing distinct effect-approval authority; Workflow trust cannot substitute for them.                                                                                                    |
+| Authoring plus governed execution in one HTTP process        | Not implemented: the remote server selects one profile at startup, and authoring and governed-mutation profiles are mutually exclusive. An end-to-end flow needs separate identities and bindings or a future reviewed composition.                                                                                                                                             |
+| Approval product surface                                     | Not implemented: there is no authoring UI or reviewer API for inspecting, approving, rejecting, expiring or revoking an exact published definition. A future trust grant needs its own independent authority and durable evidence.                                                                                                                                              |
+| Production qualification                                     | Not established by local contract tests: real PostgreSQL deployment, OIDC/JWKS and certificate rotation, multi-replica behavior, sealed-worker delivery and live-effect qualification remain separate gates.                                                                                                                                                                    |
 
 ## Diagnostics
 

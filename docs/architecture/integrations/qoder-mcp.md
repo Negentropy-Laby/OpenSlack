@@ -6,7 +6,7 @@ authority: canonical
 audience:
   - contributors
 owner: architecture
-updated: 2026-12-25
+updated: 2026-12-26
 sources:
   - docs/reference/document-path-migration-v1.yaml
 ---
@@ -269,6 +269,13 @@ server composes this binding once before listening; failure returns
 `MCP_HTTP_SERVICE_GOVERNED_UNAVAILABLE` with no read-only fallback. Mutable governed plans,
 Scenario instances, audit events, and workflow-effect approvals are written under the private
 state root; the workspace PVC remains read-only.
+
+The remote workflow-authoring profile is a separate startup mode and cannot be combined with
+the governed or human-attested profile in one HTTP service. Its PostgreSQL publication path
+stores untrusted immutable definitions and returns `workflow-artifact://published/...` locators;
+it does not load those artifacts into a runner, add MCP tools, grant trust or activate execution.
+Dynamic execution requires separate trust admission and a reviewed runtime loader/registry,
+which are not supplied by the authoring profile.
 
 Adding `OPENSLACK_MCP_HUMAN_PRINCIPAL_ID` and
 `OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256` selects the remote 17-tool human-attested

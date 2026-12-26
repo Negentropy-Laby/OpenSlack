@@ -6,7 +6,7 @@ authority: canonical
 audience:
   - contributors
 owner: architecture
-updated: 2026-12-25
+updated: 2026-12-26
 sources:
   - docs/reference/document-path-migration-v1.yaml
   - packages/operator/contracts/governed-plan-authority/v1/manifest.json
@@ -158,6 +158,10 @@ under the server-private state root rather than the read-only workspace mount. E
 remain deny-by-default: the scope policy must explicitly grant the four governed mutation tool
 names in addition to whatever read tools the client may call. Authoring and governed mutation
 profiles are mutually exclusive, and startup failure exposes no partial or fallback catalog.
+Authoring publication stores an untrusted immutable definition in PostgreSQL or the local
+workspace as applicable; it does not dynamically register a tool, activate a runtime definition,
+grant trust or make that definition executable. The trust admission, artifact loader and
+version-activation gates required for execution are not part of this profile.
 
 The remote governed profile optionally enables the independent per-decision human channel with
 `OPENSLACK_MCP_HUMAN_PRINCIPAL_ID` and

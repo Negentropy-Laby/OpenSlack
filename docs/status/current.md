@@ -50,12 +50,11 @@ standalone P0 completion.
 | ---- | -------- | -------- | ------------------------ | ------ | -------- | ----- |
 | None | DEFERRED | PLANNED  | NO                       |        | None     |       |
 
-## Packages (29 active)
+## Packages (28 active)
 
 - @openslack/kernel
 - @openslack/plugin-api
 - @openslack/plugin-host
-- @openslack/host-runtime
 - @openslack/plugin-testkit
 - @openslack/sdk
 - @openslack/workspace
