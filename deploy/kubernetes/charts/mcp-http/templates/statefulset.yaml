@@ -3,6 +3,9 @@ kind: StatefulSet
 {{- if and (gt (int .Values.replicaCount) 1) (ne .Values.runtime.quotaBackend "postgres") }}
 {{- fail "replicaCount > 1 requires runtime.quotaBackend=postgres; SQLite quota is node-local" }}
 {{- end }}
+{{- if and (gt (int .Values.replicaCount) 1) .Values.governed.enabled }}
+{{- fail "replicaCount > 1 is not supported with governed.enabled; governed plans, scenarios, events, approvals, and human attestation challenges are pod-local" }}
+{{- end }}
 {{- if and .Values.oidc.caSecretName (not (and .Values.oidc.issuer .Values.oidc.audience)) }}
 {{- fail "oidc.caSecretName requires oidc.issuer and oidc.audience" }}
 {{- end }}

@@ -87,7 +87,9 @@ authoring:
 
 # Optional production agent-bound governed mutation profile. The authenticated
 # subject must equal governed.principalRef; the workspace remains read-only and
-# mutable governed state lives under runtime.stateRoot.
+# mutable governed state lives under runtime.stateRoot. Governed plans,
+# scenarios, events, approvals, and human attestation challenges are pod-local,
+# so replicaCount must remain 1 while governed.enabled is true.
 governed:
   enabled: false
   principalRef: ''

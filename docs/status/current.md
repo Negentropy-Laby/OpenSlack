@@ -102,9 +102,12 @@ standalone P0 completion.
 - openslack mcp serve --stdio
 - openslack mcp serve --stdio --profile read-only
 - openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>
+- openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>
+- openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id> --workflow-authoring-timeout-ms <ms>
 - openslack mcp attestation status
 - openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm
 - openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>
+- openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id> --workflow-approval-timeout-ms <ms>
 - openslack mcp serve --stdio --graph-read-mirror-origin <origin>
 - openslack mcp serve --stdio --graph-read-mirror-origin <origin> --graph-read-mirror-network internal
 - openslack mcp serve --stdio --graph-read-canary-backend go --graph-read-canary-routing-epoch <epoch> --graph-read-canary-tenant <workspace-id> --graph-read-canary-scenarios <csv> --graph-read-canary-expires-at <timestamp> --graph-read-canary-origin <origin> --graph-read-canary-build-sha <sha>
@@ -132,6 +135,13 @@ standalone P0 completion.
 - openslack collaboration workflow start
 - openslack collaboration workflow generate
 - openslack collaboration workflow preview-draft
+- openslack collaboration workflow draft create
+- openslack collaboration workflow draft get <draftId>
+- openslack collaboration workflow draft update <draftId> --revision <n> --spec-file <path>
+- openslack collaboration workflow draft validate <draftId>
+- openslack collaboration workflow draft preview <draftId>
+- openslack collaboration workflow draft dry-run <draftId> [--input <key=value>]
+- openslack collaboration workflow draft publish <draftId> --revision <n>
 - openslack collaboration workflow patterns
 - openslack collaboration workflow catalog
 - openslack collaboration workflow runs
@@ -176,9 +186,9 @@ standalone P0 completion.
 
 ## Test Inventory
 
-9685 Vitest tests across 620 test files are recorded in `.openslack/modules.yaml`.
+9712 Vitest tests across 624 test files are recorded in `.openslack/modules.yaml`.
 
-Module-attributed coverage: 12852 tests across 851 module test files (packages shared across modules are counted per module).
+Module-attributed coverage: 12879 tests across 855 module test files (packages shared across modules are counted per module).
 
 Note: The Vitest line is a repository inventory, not a current execution result. The module-attributed coverage line is the per-module sum from .openslack/modules.yaml, where each test file is counted once per module that claims it. Use module counts for coverage tracking; use current bun run test or CI output for pass, fail, and skip evidence.
 
