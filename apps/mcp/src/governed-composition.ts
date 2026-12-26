@@ -96,6 +96,8 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 
 export interface CreateOpenSlackAgentBoundMutationCompositionOptions {
   readonly workspaceRoot: string;
+  /** Writable root for mutable governed state; defaults to workspaceRoot. */
+  readonly stateRoot?: string;
   readonly principalRef: string;
   readonly provider?: 'cli' | 'slack' | 'github' | 'webhook';
   readonly workspaceIdAssertion?: string;
@@ -175,7 +177,7 @@ function inspectCompositionOptions(
   > &
     Pick<
       CreateOpenSlackAgentBoundMutationCompositionOptions,
-      'workspaceIdAssertion' | 'governanceAuthority' | 'harnessTaskHost'
+      'stateRoot' | 'workspaceIdAssertion' | 'governanceAuthority' | 'harnessTaskHost'
     >
 > {
   if (!value || typeof value !== 'object' || nodeTypes.isProxy(value)) {
@@ -184,6 +186,7 @@ function inspectCompositionOptions(
   const descriptors = Object.getOwnPropertyDescriptors(value);
   const allowed = [
     'workspaceRoot',
+    'stateRoot',
     'principalRef',
     'provider',
     'workspaceIdAssertion',
@@ -207,6 +210,7 @@ function inspectCompositionOptions(
     return fail('GOVERNED_COMPOSITION_INPUT_INVALID', 'Governed composition options are invalid.');
   }
   const workspaceRoot = descriptors.workspaceRoot.value;
+  const stateRoot = descriptors.stateRoot?.value;
   const principalRef = descriptors.principalRef.value;
   const provider = descriptors.provider?.value ?? 'cli';
   const workspaceIdAssertion = descriptors.workspaceIdAssertion?.value;
@@ -286,6 +290,7 @@ function inspectCompositionOptions(
   }
   if (
     typeof workspaceRoot !== 'string' ||
+    (stateRoot !== undefined && typeof stateRoot !== 'string') ||
     typeof principalRef !== 'string' ||
     !SAFE_REFERENCE.test(principalRef) ||
     !['cli', 'slack', 'github', 'webhook'].includes(provider) ||
@@ -296,6 +301,7 @@ function inspectCompositionOptions(
   }
   return Object.freeze({
     workspaceRoot,
+    ...(stateRoot === undefined ? {} : { stateRoot }),
     principalRef,
     provider: provider as 'cli' | 'slack' | 'github' | 'webhook',
     ...(workspaceIdAssertion === undefined ? {} : { workspaceIdAssertion }),
@@ -358,6 +364,38 @@ function bindRoot(workspaceRootValue: string): RootBinding {
     );
   }
   return Object.freeze({ path: workspaceRootValue, real, stat });
+}
+
+function bindStateRoot(stateRootValue: string): RootBinding {
+  if (
+    typeof stateRootValue !== 'string' ||
+    !isAbsolute(stateRootValue) ||
+    resolve(stateRootValue) !== stateRootValue ||
+    stateRootValue.includes('\0')
+  ) {
+    return fail(
+      'GOVERNED_COMPOSITION_INPUT_INVALID',
+      'Governed composition requires a normalized absolute state root.',
+    );
+  }
+  let stat: Stats;
+  let real: string;
+  try {
+    stat = lstatSync(stateRootValue);
+    real = realpathSync.native(stateRootValue);
+  } catch {
+    return fail(
+      'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE',
+      'Governed composition state root is unavailable.',
+    );
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !samePath(stateRootValue, real)) {
+    return fail(
+      'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE',
+      'Governed composition requires an existing canonical non-symbolic state root.',
+    );
+  }
+  return Object.freeze({ path: stateRootValue, real, stat });
 }
 
 function assertRootStable(binding: RootBinding): void {
@@ -710,7 +748,7 @@ function ensureChild(parent: string, child: string): void {
   if (!contained(parent, child)) {
     return fail(
       'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE',
-      'Governed local state must remain inside the workspace.',
+      'Governed local state must remain inside its bound state root.',
     );
   }
   try {
@@ -891,6 +929,8 @@ export async function createOpenSlackAgentBoundMutationComposition(
   const safeOptions = inspectCompositionOptions(options);
   const provider = safeOptions.provider;
   const rootBinding = bindRoot(safeOptions.workspaceRoot);
+  const stateBinding =
+    safeOptions.stateRoot === undefined ? rootBinding : bindStateRoot(safeOptions.stateRoot);
   const initialWorkspace = currentWorkspace(rootBinding);
   if (
     safeOptions.workspaceIdAssertion !== undefined &&
@@ -981,13 +1021,14 @@ export async function createOpenSlackAgentBoundMutationComposition(
   let scenarioInstanceRoot: string;
   let workflowEventAppender: BoundCollaborationEventAppender;
   try {
-    audit = createGovernedPlanCollaborationAuditSink(rootBinding.real);
-    workflowEventAppender = createBoundEventAppender(rootBinding.real);
-    const localRoot = join(rootBinding.real, '.openslack.local');
-    ensureChild(rootBinding.real, localRoot);
+    const stateRootReal = stateBinding.real;
+    audit = createGovernedPlanCollaborationAuditSink(stateRootReal);
+    workflowEventAppender = createBoundEventAppender(stateRootReal);
+    const localRoot = join(stateRootReal, '.openslack.local');
+    ensureChild(stateRootReal, localRoot);
     const operatorRoot = join(localRoot, 'operator');
     ensureChild(localRoot, operatorRoot);
-    const planRoot = governedPlanStoreRoot(rootBinding.real);
+    const planRoot = governedPlanStoreRoot(stateRootReal);
     ensureChild(operatorRoot, planRoot);
     const localPlanStore = new LocalGovernedPlanStore(planRoot);
     const authorityPolicy = safeOptions.governanceAuthority ?? {
@@ -1020,7 +1061,7 @@ export async function createOpenSlackAgentBoundMutationComposition(
         })
       : undefined;
     planStore = await createRoutedGovernedPlanStore({
-      routeRoot: governedPlanAuthorityRoot(rootBinding.real),
+      routeRoot: governedPlanAuthorityRoot(stateRootReal),
       localStore: localPlanStore,
       backend: authorityPolicy.backend,
       routingEpoch: authorityPolicy.routingEpoch,
@@ -1028,10 +1069,10 @@ export async function createOpenSlackAgentBoundMutationComposition(
     });
     await planStore.recoverAudits?.(audit);
     await planStore.list();
-    scenarioInstanceRoot = scenarioInstanceStoreRoot(rootBinding.real);
+    scenarioInstanceRoot = scenarioInstanceStoreRoot(stateRootReal);
     if (scenarioSupport.status === 'ready') {
       try {
-        await initializeScenarioInstanceStoreRoot(rootBinding.real);
+        await initializeScenarioInstanceStoreRoot(stateRootReal);
       } catch (error) {
         if (!enabledFamilies.length) throw error;
         scenarioSupport = { status: 'unavailable' };
@@ -1532,7 +1573,7 @@ export async function createOpenSlackAgentBoundMutationComposition(
   return Object.freeze({
     authority,
     governedMutations,
-    governedPlanRoot: governedPlanStoreRoot(rootBinding.real),
+    governedPlanRoot: governedPlanStoreRoot(stateBinding.real),
     scenarioInstanceRoot,
     scenarioIds,
   });

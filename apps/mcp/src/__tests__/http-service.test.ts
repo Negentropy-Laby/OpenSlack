@@ -785,6 +785,20 @@ describe('runnable MCP HTTPS service', () => {
       ]);
       expect(existsSync(join(fixture.workspaceRoot, '.openslack.local', 'operator'))).toBe(false);
       expect(existsSync(join(fixture.stateRoot, '.openslack.local', 'operator'))).toBe(true);
+      expect(
+        existsSync(
+          join(fixture.workspaceRoot, '.openslack.local', 'collaboration', 'events.jsonl'),
+        ),
+      ).toBe(false);
+      expect(
+        existsSync(join(fixture.stateRoot, '.openslack.local', 'collaboration', 'events.jsonl')),
+      ).toBe(true);
+      expect(
+        existsSync(join(fixture.workspaceRoot, '.openslack.local', 'scenario-instances')),
+      ).toBe(false);
+      expect(existsSync(join(fixture.stateRoot, '.openslack.local', 'scenario-instances'))).toBe(
+        true,
+      );
       const preview = await postMcp(service.port, {
         jsonrpc: '2.0',
         id: 2,
