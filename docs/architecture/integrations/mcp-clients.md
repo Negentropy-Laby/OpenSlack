@@ -73,6 +73,16 @@ The remote service supports explicit startup profiles as documented in
 - governed agent profile with a private writable `stateRoot` separate from a read-only
   workspace.
 
+Remote service timeouts are explicit: `OPENSLACK_MCP_AUTHORING_TIMEOUT_MS` (default 330000,
+range 1000–3600000) applies only to authoring calls, and
+`OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS` (default 300000, same range) applies only when human
+attestation is configured. The STDIO profile exposes matching
+`--workflow-authoring-timeout-ms` and `--workflow-approval-timeout-ms` options. Invalid
+authoring subjects fail at startup. Governed plans, events, pending approvals, activity, and
+overview projections all read the bound governed state root; a read-only workspace still
+supplies scenarios, module configuration, and policy. Deploy governed services with one
+replica; the chart rejects multiple replicas while governed state is enabled.
+
 The remote service validates its configured subject against the principal binding. mTLS/OIDC
 authentication does not make one endpoint multi-principal: deploy separate bindings for
 different agents. Authoring and governed mutation profiles are mutually exclusive in one

@@ -121,7 +121,17 @@ export async function createOpenSlackMcpHttpsServer(
       minVersion: 'TLSv1.2',
     },
     (request, response) => {
-      void handler(request, response);
+      void handler(request, response).catch(() => {
+        if (!response.headersSent) {
+          response.writeHead(503, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          response.end(JSON.stringify({ error: 'MCP_HTTP_UNAVAILABLE' }));
+        } else if (!response.destroyed) {
+          response.destroy();
+        }
+      });
     },
   );
   let closeTask: Promise<void> | undefined;

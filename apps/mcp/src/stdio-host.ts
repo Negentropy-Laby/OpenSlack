@@ -5,6 +5,7 @@ import {
   type HarnessTaskHost,
 } from '@openslack/agent-runtime/internal/harness';
 import type { OpenSlackMcpContext } from './context.js';
+import type { OpenSlackMcpCoreOptions } from './core.js';
 import { createOpenSlackMcpServer } from './server.js';
 
 export class McpStdioProfileError extends Error {
@@ -71,6 +72,8 @@ export function selectMcpHarnessOwner(options: McpHarnessOwnerOptions): McpHarne
 export interface McpStdioHostOptions extends McpHarnessOwnerOptions {
   createContext(owner: McpHarnessOwner): Promise<OpenSlackMcpContext>;
   createServer?: typeof createOpenSlackMcpServer;
+  workflowApprovalTimeoutMs?: number;
+  workflowAuthoringTimeoutMs?: number;
 }
 
 /** Owns one server lifecycle. Signal wiring and rendering stay with the caller. */
@@ -83,9 +86,22 @@ export async function createOpenSlackMcpStdioHost(options: McpStdioHostOptions) 
   try {
     const context = await options.createContext(owner);
     const createServer = options.createServer ?? createOpenSlackMcpServer;
+    const serverOptions: OpenSlackMcpCoreOptions = {
+      ...(options.workflowApprovalTimeoutMs === undefined
+        ? {}
+        : { workflowApprovalTimeoutMs: options.workflowApprovalTimeoutMs }),
+      ...(options.workflowAuthoringTimeoutMs === undefined
+        ? {}
+        : { workflowAuthoringTimeoutMs: options.workflowAuthoringTimeoutMs }),
+    };
+    const hasServerOptions =
+      options.workflowApprovalTimeoutMs !== undefined ||
+      options.workflowAuthoringTimeoutMs !== undefined;
     server = closeOwnedResources
-      ? createServer(context, {}, { closeOwnedResources })
-      : createServer(context);
+      ? createServer(context, serverOptions, { closeOwnedResources })
+      : hasServerOptions
+        ? createServer(context, serverOptions)
+        : createServer(context);
   } catch (error) {
     try {
       await closeOwnedResources?.();

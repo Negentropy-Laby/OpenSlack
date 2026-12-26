@@ -10,7 +10,11 @@ import {
   LocalWorkflowEffectApprovalStore,
   WorkflowAuthoringPostgresRepository,
 } from '@openslack/workflows';
-import { createOpenSlackMcpContext, type OpenSlackMcpContext } from './context.js';
+import {
+  createOpenSlackMcpContext,
+  isWorkflowAuthoringPrincipal,
+  type OpenSlackMcpContext,
+} from './context.js';
 import { createGovernedPlanCollaborationAuditSink } from './audit.js';
 import { createMtlsMcpHttpAuthorizer } from './http-auth.js';
 import { openPersistentMcpHttpAuditSink, type PersistentMcpHttpAuditSink } from './http-audit.js';
@@ -59,6 +63,8 @@ export interface OpenSlackMcpHttpServiceConfig {
   readonly quotaRefillPerSecond: number;
   readonly scopePolicyPath: string;
   readonly shutdownTimeoutMs: number;
+  readonly workflowApprovalTimeoutMs: number;
+  readonly workflowAuthoringTimeoutMs: number;
   readonly oidc?: Readonly<{ issuer: string; audience: string }>;
   readonly authoring?: Readonly<{ databaseUrl: string; scopeId: string; scratchDir: string }>;
   readonly governed?: Readonly<{
@@ -116,6 +122,8 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
     'OPENSLACK_MCP_OIDC_AUDIENCE',
     'OPENSLACK_MCP_AUTHORING_ENABLED',
     'OPENSLACK_MCP_AUTHORING_SCRATCH_DIR',
+    'OPENSLACK_MCP_AUTHORING_TIMEOUT_MS',
+    'OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS',
     'OPENSLACK_MCP_DATABASE_URL',
     'OPENSLACK_MCP_GOVERNED_PRINCIPAL_REF',
     'OPENSLACK_MCP_GOVERNED_STATE_ROOT',
@@ -165,16 +173,23 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
   const capacityText = environment.OPENSLACK_MCP_QUOTA_CAPACITY?.trim() ?? '60';
   const refillText = environment.OPENSLACK_MCP_QUOTA_REFILL_PER_SECOND?.trim() ?? '1';
   const shutdownText = environment.OPENSLACK_MCP_SHUTDOWN_TIMEOUT_MS?.trim() ?? '10000';
+  const authoringTimeoutText = environment.OPENSLACK_MCP_AUTHORING_TIMEOUT_MS?.trim() ?? '330000';
+  const approvalTimeoutText =
+    environment.OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS?.trim() ?? '300000';
   if (
     !INTEGER.test(capacityText) ||
     !POSITIVE_DECIMAL.test(refillText) ||
-    !INTEGER.test(shutdownText)
+    !INTEGER.test(shutdownText) ||
+    !INTEGER.test(authoringTimeoutText) ||
+    !INTEGER.test(approvalTimeoutText)
   ) {
     throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:numeric');
   }
   const quotaCapacity = Number(capacityText);
   const quotaRefillPerSecond = Number(refillText);
   const shutdownTimeoutMs = Number(shutdownText);
+  const workflowAuthoringTimeoutMs = Number(authoringTimeoutText);
+  const workflowApprovalTimeoutMs = Number(approvalTimeoutText);
   if (
     quotaCapacity < 1 ||
     quotaCapacity > 100_000 ||
@@ -182,7 +197,11 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
     quotaRefillPerSecond <= 0 ||
     quotaRefillPerSecond > 100_000 ||
     shutdownTimeoutMs < 100 ||
-    shutdownTimeoutMs > 60_000
+    shutdownTimeoutMs > 60_000 ||
+    workflowAuthoringTimeoutMs < 1_000 ||
+    workflowAuthoringTimeoutMs > 3_600_000 ||
+    workflowApprovalTimeoutMs < 1_000 ||
+    workflowApprovalTimeoutMs > 3_600_000
   ) {
     throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:numeric');
   }
@@ -225,6 +244,7 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
   }
   const authoringEnabled = environment.OPENSLACK_MCP_AUTHORING_ENABLED?.trim();
   const authoringScratchDirText = environment.OPENSLACK_MCP_AUTHORING_SCRATCH_DIR?.trim();
+  const authoringTimeoutConfigured = environment.OPENSLACK_MCP_AUTHORING_TIMEOUT_MS !== undefined;
   const databaseUrl = environment.OPENSLACK_MCP_DATABASE_URL?.trim();
   if (authoringEnabled !== undefined && authoringEnabled !== '0' && authoringEnabled !== '1') {
     throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:authoring');
@@ -269,6 +289,12 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
   } else if (databaseUrl !== undefined || authoringScratchDirText !== undefined) {
     throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:authoring');
   }
+  if (authoringTimeoutConfigured && authoringEnabled !== '1') {
+    throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:authoring');
+  }
+  if (authoringEnabled === '1' && !isWorkflowAuthoringPrincipal(subject)) {
+    throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:subject');
+  }
   const governedPrincipalRef = environment.OPENSLACK_MCP_GOVERNED_PRINCIPAL_REF?.trim();
   const governedStateRootText = environment.OPENSLACK_MCP_GOVERNED_STATE_ROOT?.trim();
   let governed:
@@ -296,8 +322,9 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
     });
   }
   const humanPrincipalId = environment.OPENSLACK_MCP_HUMAN_PRINCIPAL_ID?.trim();
-  const humanCertificateText =
-    environment.OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256?.trim();
+  const humanCertificateText = environment.OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256?.trim();
+  const approvalTimeoutConfigured =
+    environment.OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS !== undefined;
   if (humanPrincipalId !== undefined || humanCertificateText !== undefined) {
     if (
       governed === undefined ||
@@ -312,10 +339,7 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
       .toLowerCase()
       .replace(/^sha256:/u, '')
       .replaceAll(':', '');
-    if (
-      !/^[0-9a-f]{64}$/u.test(humanFingerprint) ||
-      humanFingerprint === normalizedFingerprint
-    ) {
+    if (!/^[0-9a-f]{64}$/u.test(humanFingerprint) || humanFingerprint === normalizedFingerprint) {
       throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:humanAttestation');
     }
     governed = Object.freeze({
@@ -325,6 +349,9 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
         certificateSha256: humanFingerprint,
       }),
     });
+  }
+  if (approvalTimeoutConfigured && governed?.human === undefined) {
+    throw new Error('MCP_HTTP_SERVICE_CONFIG_INVALID:humanAttestation');
   }
   return Object.freeze({
     listenHost,
@@ -345,6 +372,8 @@ export function parseOpenSlackMcpHttpServiceEnvironment(
     quotaRefillPerSecond,
     scopePolicyPath: pathValue(environment, 'OPENSLACK_MCP_SCOPE_POLICY_FILE'),
     shutdownTimeoutMs,
+    workflowApprovalTimeoutMs,
+    workflowAuthoringTimeoutMs,
     ...(oidc === undefined ? {} : { oidc }),
     ...(authoring === undefined ? {} : { authoring }),
     ...(governed === undefined ? {} : { governed }),
@@ -419,6 +448,13 @@ export interface OpenSlackMcpHttpService {
   close(): Promise<void>;
 }
 
+export function formatMcpHttpOrigin(
+  address: Pick<AddressInfo, 'address' | 'family' | 'port'>,
+): string {
+  const host = address.family === 'IPv6' ? `[${address.address}]` : address.address;
+  return `https://${host}:${address.port}`;
+}
+
 export async function startOpenSlackMcpHttpServiceFromEnvironment(
   environment: NodeJS.ProcessEnv,
   dependencies: OpenSlackMcpHttpServiceDependencies = {},
@@ -440,6 +476,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
   let humanBroker: RemoteHumanAttestationBroker | undefined;
   try {
     audit = await openPersistentMcpHttpAuditSink({ path: config.auditPath });
+    const persistentAudit = audit;
     const databaseUrl = config.authoring?.databaseUrl ?? config.quotaPostgres?.databaseUrl;
     if (databaseUrl !== undefined) {
       databasePool = new Pool({
@@ -500,9 +537,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
       }
     }
     let workflowApprovalAuthority: OpenSlackWorkflowApprovalPort | undefined;
-    let humanAttestation:
-      | ReturnType<typeof createRemoteHumanAttestationRoute>
-      | undefined;
+    let humanAttestation: ReturnType<typeof createRemoteHumanAttestationRoute> | undefined;
     if (config.governed?.human !== undefined) {
       const human = config.governed.human;
       try {
@@ -512,12 +547,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
           humanPrincipalId: human.principalId,
         });
         const approvalStore = new LocalWorkflowEffectApprovalStore(
-          join(
-            config.governed.stateRoot,
-            '.openslack.local',
-            'workflows',
-            'effect-approvals',
-          ),
+          join(config.governed.stateRoot, '.openslack.local', 'workflows', 'effect-approvals'),
           humanBroker.authority,
         );
         workflowApprovalAuthority = createOpenSlackWorkflowApprovalPort({
@@ -551,8 +581,10 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
             return {
               subject: asserted.subject,
               workspaceId: asserted.workspaceId,
+              tenantId: asserted.tenantId,
             };
           },
+          audit: (event) => persistentAudit.write(event),
         });
       } catch {
         await humanBroker?.close().catch(() => undefined);
@@ -573,10 +605,12 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
               ...(dependencies.fetchOidc === undefined ? {} : { fetch: dependencies.fetchOidc }),
             }),
           });
-    const fixedAudit = audit;
+    const fixedAudit = persistentAudit;
     const service = await createOpenSlackMcpHttpsServer({
       tls: { keyPath: config.keyPath, certPath: config.certPath, caPath: config.caPath },
       shutdownTimeoutMs: config.shutdownTimeoutMs,
+      workflowApprovalTimeoutMs: config.workflowApprovalTimeoutMs,
+      workflowAuthoringTimeoutMs: config.workflowAuthoringTimeoutMs,
       ...(humanAttestation === undefined ? {} : { humanAttestation }),
       authorize: async (request: IncomingMessage) => {
         const authenticated = await authorize(request);
@@ -613,6 +647,9 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
         return createOpenSlackMcpContext({
           workspaceRoot: config.workspaceRoot,
           operator: createReadOnlyOperatorApplicationContext(config.workspaceRoot),
+          ...(config.governed === undefined
+            ? {}
+            : { governedStateRoot: config.governed.stateRoot }),
           ...(governedMutations === undefined ? {} : { governedMutations }),
           ...(workflowApprovalAuthority === undefined ? {} : { workflowApprovalAuthority }),
           ...(authoringRepository === undefined || config.authoring === undefined
@@ -648,7 +685,7 @@ export async function startOpenSlackMcpHttpServiceFromEnvironment(
     return Object.freeze({
       host: address.address,
       port: address.port,
-      origin: `https://${address.address}:${address.port}`,
+      origin: formatMcpHttpOrigin(address),
       close(): Promise<void> {
         closeTask ??= (async () => {
           try {

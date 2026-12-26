@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
+import type { OpenSlackMcpHttpAuditEvent } from './http-host.js';
 import {
   createWorkflowEffectDecisionAuthority,
   type HumanWorkflowEffectDecisionBinding,
@@ -73,6 +74,10 @@ export interface RemoteHumanAttestationBroker {
   attest(request: WorkflowApprovalAttestationRequest): Promise<HumanWorkflowEffectDecisionBinding>;
   list(): readonly RemoteHumanAttestationChallenge[];
   get(challengeId: string): RemoteHumanAttestationChallenge | undefined;
+  checkDecision(
+    challengeId: string,
+    confirmation: string,
+  ): { readonly ok: true } | { readonly ok: false; readonly code: RemoteHumanAttestationErrorCode };
   decide(
     challengeId: string,
     confirmation: string,
@@ -196,15 +201,18 @@ export function createRemoteHumanAttestationBroker(
           ),
         );
       };
-      const timer = setTimeout(() => {
-        rejectPending(
-          challengeId,
-          new RemoteHumanAttestationError(
-            'REMOTE_HUMAN_ATTESTATION_EXPIRED',
-            'The remote human attestation challenge expired.',
-          ),
-        );
-      }, Math.max(0, expiresAtMs - at));
+      const timer = setTimeout(
+        () => {
+          rejectPending(
+            challengeId,
+            new RemoteHumanAttestationError(
+              'REMOTE_HUMAN_ATTESTATION_EXPIRED',
+              'The remote human attestation challenge expired.',
+            ),
+          );
+        },
+        Math.max(0, expiresAtMs - at),
+      );
       timer.unref?.();
       request.signal.addEventListener('abort', onAbort, { once: true });
       pending.set(challengeId, {
@@ -320,6 +328,35 @@ export function createRemoteHumanAttestationBroker(
     });
   };
 
+  const checkDecision = (
+    challengeId: string,
+    confirmation: string,
+  ):
+    | { readonly ok: true }
+    | { readonly ok: false; readonly code: RemoteHumanAttestationErrorCode } => {
+    const challenge = pending.get(challengeId);
+    if (!challenge) return Object.freeze({ ok: false, code: 'REMOTE_HUMAN_ATTESTATION_NOT_FOUND' });
+    const at = now();
+    if (at >= challenge.expiresAtMs) {
+      return Object.freeze({ ok: false, code: 'REMOTE_HUMAN_ATTESTATION_EXPIRED' });
+    }
+    if (confirmation !== challenge.details.expectedConfirmation) {
+      return Object.freeze({
+        ok: false,
+        code: 'REMOTE_HUMAN_ATTESTATION_CONFIRMATION_MISMATCH',
+      });
+    }
+    const expiresAtMs = Math.min(
+      at + BINDING_TTL_MS,
+      Date.parse(challenge.request.deadlineAt),
+      Date.parse(challenge.request.approvalExpiresAt),
+    );
+    if (expiresAtMs - at < MIN_BINDING_TTL_MS) {
+      return Object.freeze({ ok: false, code: 'REMOTE_HUMAN_ATTESTATION_EXPIRED' });
+    }
+    return Object.freeze({ ok: true });
+  };
+
   return Object.freeze({
     humanPrincipalId: options.humanPrincipalId,
     workspaceId: options.workspaceId,
@@ -328,6 +365,7 @@ export function createRemoteHumanAttestationBroker(
     attest,
     list,
     get,
+    checkDecision,
     decide,
     async close(): Promise<void> {
       for (const challengeId of [...pending.keys()]) {
@@ -394,7 +432,11 @@ export interface RemoteHumanAttestationRouteOptions {
   readonly broker: RemoteHumanAttestationBroker;
   readonly authorizeHuman: (
     request: IncomingMessage,
-  ) => Promise<{ readonly subject: string; readonly workspaceId: string } | undefined>;
+  ) => Promise<
+    | { readonly subject: string; readonly workspaceId: string; readonly tenantId?: string }
+    | undefined
+  >;
+  readonly audit?: (event: OpenSlackMcpHttpAuditEvent) => void | Promise<void>;
 }
 
 /**
@@ -405,60 +447,111 @@ export function createRemoteHumanAttestationRoute(
   options: RemoteHumanAttestationRouteOptions,
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   return async (request, response) => {
-    let principal: { readonly subject: string; readonly workspaceId: string } | undefined;
+    let pathname = '/';
+    let segments: string[] | undefined;
+    try {
+      pathname = new URL(request.url ?? '/', 'https://localhost').pathname;
+      segments = pathname
+        .split('/')
+        .filter(Boolean)
+        .map((segment) => decodeURIComponent(segment));
+    } catch {
+      segments = undefined;
+    }
+    const challengeId =
+      segments !== undefined &&
+      segments[0] === 'human-attestations' &&
+      segments[1] !== undefined &&
+      CHALLENGE_ID.test(segments[1])
+        ? segments[1]
+        : undefined;
+    let principal:
+      | { readonly subject: string; readonly workspaceId: string; readonly tenantId?: string }
+      | undefined;
     try {
       principal =
         tlsAuthorized(request) === true ? await options.authorizeHuman(request) : undefined;
     } catch {
       principal = undefined;
     }
+    const writeAudit = async (outcome: OpenSlackMcpHttpAuditEvent['outcome']): Promise<boolean> => {
+      if (options.audit === undefined) return true;
+      try {
+        await options.audit({
+          at: new Date().toISOString(),
+          ...(principal?.tenantId === undefined
+            ? {}
+            : {
+                principal: {
+                  subject: principal.subject,
+                  workspaceId: principal.workspaceId,
+                  tenantId: principal.tenantId,
+                },
+              }),
+          method: request.method ?? '',
+          path: pathname.startsWith('/') ? pathname.slice(0, 2048) : '/',
+          outcome,
+          ...(challengeId === undefined ? {} : { challengeId }),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const respond = async (
+      status: number,
+      body: Record<string, unknown>,
+      outcome: OpenSlackMcpHttpAuditEvent['outcome'],
+    ): Promise<void> => {
+      if (!(await writeAudit(outcome))) {
+        sendJson(response, 503, { error: 'MCP_HTTP_HUMAN_ATTESTATION_UNAVAILABLE' });
+        return;
+      }
+      sendJson(response, status, body);
+    };
     if (
       principal === undefined ||
       principal.subject !== options.broker.humanPrincipalId ||
       principal.workspaceId !== options.broker.workspaceId
     ) {
       response.setHeader('WWW-Authenticate', 'Mutual');
-      sendJson(response, 401, { error: 'MCP_HTTP_HUMAN_UNAUTHENTICATED' });
+      await respond(401, { error: 'MCP_HTTP_HUMAN_UNAUTHENTICATED' }, 'unauthenticated');
       return;
     }
-    let segments: string[];
-    try {
-      const pathname = new URL(request.url ?? '/', 'https://localhost').pathname;
-      segments = pathname.split('/').filter(Boolean).map((segment) => decodeURIComponent(segment));
-    } catch {
-      sendJson(response, 400, { error: 'MCP_HTTP_HUMAN_REQUEST_INVALID' });
+    if (segments === undefined) {
+      await respond(400, { error: 'MCP_HTTP_HUMAN_REQUEST_INVALID' }, 'body_invalid');
       return;
     }
     if (segments[0] !== 'human-attestations' || segments.length > 2) {
-      sendJson(response, 404, { error: 'MCP_HTTP_HUMAN_NOT_FOUND' });
+      await respond(404, { error: 'MCP_HTTP_HUMAN_NOT_FOUND' }, 'not_found');
       return;
     }
     if (segments.length === 1) {
       if (request.method !== 'GET') {
         response.setHeader('Allow', 'GET');
-        sendJson(response, 405, { error: 'MCP_HTTP_HUMAN_METHOD_NOT_ALLOWED' });
+        await respond(405, { error: 'MCP_HTTP_HUMAN_METHOD_NOT_ALLOWED' }, 'method_not_allowed');
         return;
       }
-      sendJson(response, 200, { challenges: options.broker.list() });
+      await respond(200, { challenges: options.broker.list() }, 'completed');
       return;
     }
-    const challengeId = segments[1]!;
-    if (!CHALLENGE_ID.test(challengeId)) {
-      sendJson(response, 400, { error: 'MCP_HTTP_HUMAN_REQUEST_INVALID' });
+    const pathChallengeId = segments[1]!;
+    if (!CHALLENGE_ID.test(pathChallengeId)) {
+      await respond(400, { error: 'MCP_HTTP_HUMAN_REQUEST_INVALID' }, 'body_invalid');
       return;
     }
     if (request.method === 'GET') {
-      const challenge = options.broker.get(challengeId);
+      const challenge = options.broker.get(pathChallengeId);
       if (!challenge) {
-        sendJson(response, 404, { error: 'MCP_HTTP_HUMAN_ATTESTATION_NOT_FOUND' });
+        await respond(404, { error: 'MCP_HTTP_HUMAN_ATTESTATION_NOT_FOUND' }, 'not_found');
         return;
       }
-      sendJson(response, 200, { challenge });
+      await respond(200, { challenge }, 'completed');
       return;
     }
     if (request.method !== 'POST') {
       response.setHeader('Allow', 'GET, POST');
-      sendJson(response, 405, { error: 'MCP_HTTP_HUMAN_METHOD_NOT_ALLOWED' });
+      await respond(405, { error: 'MCP_HTTP_HUMAN_METHOD_NOT_ALLOWED' }, 'method_not_allowed');
       return;
     }
     let confirmation: string;
@@ -466,13 +559,36 @@ export function createRemoteHumanAttestationRoute(
       confirmation = await readConfirmation(request);
     } catch (error) {
       const tooLarge = error instanceof Error && error.message === 'TOO_LARGE';
-      sendJson(response, tooLarge ? 413 : 400, {
-        error: tooLarge ? 'MCP_HTTP_HUMAN_REQUEST_TOO_LARGE' : 'MCP_HTTP_HUMAN_REQUEST_INVALID',
-      });
+      await respond(
+        tooLarge ? 413 : 400,
+        {
+          error: tooLarge ? 'MCP_HTTP_HUMAN_REQUEST_TOO_LARGE' : 'MCP_HTTP_HUMAN_REQUEST_INVALID',
+        },
+        tooLarge ? 'request_too_large' : 'body_invalid',
+      );
+      return;
+    }
+    const checked = options.broker.checkDecision(pathChallengeId, confirmation);
+    if (!checked.ok) {
+      const status =
+        checked.code === 'REMOTE_HUMAN_ATTESTATION_NOT_FOUND'
+          ? 404
+          : checked.code === 'REMOTE_HUMAN_ATTESTATION_EXPIRED'
+            ? 410
+            : 409;
+      await respond(
+        status,
+        { error: `MCP_HTTP_${checked.code}` },
+        status === 404 ? 'not_found' : status === 410 ? 'expired' : 'conflict',
+      );
+      return;
+    }
+    if (!(await writeAudit('completed'))) {
+      sendJson(response, 503, { error: 'MCP_HTTP_HUMAN_ATTESTATION_UNAVAILABLE' });
       return;
     }
     try {
-      const decided = options.broker.decide(challengeId, confirmation);
+      const decided = options.broker.decide(pathChallengeId, confirmation);
       sendJson(response, 200, { status: 'attested', ...decided });
     } catch (error) {
       if (error instanceof RemoteHumanAttestationError) {

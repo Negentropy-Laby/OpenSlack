@@ -325,7 +325,7 @@
       "items": {
         "type": "string",
         "maxLength": 512,
-        "pattern": "^(?:(?:event|query|artifact|test|repo|workflow-run|run|plan|issue|pr|decision|handoff|notification|assumption|fixture):[A-Za-z0-9][A-Za-z0-9._~:/@+?%=&-]{0,499}|commit:[0-9A-Fa-f]{40}|repo:(?=[^#]{1,374}#)(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*(?!\\.{1,2}#)[A-Za-z0-9._-]+#[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,63})$"
+        "pattern": "^(?:(?:event|query|artifact|test|repo|workflow-run|workflow-draft|workflow-definition|run|plan|issue|pr|decision|handoff|notification|assumption|fixture):[A-Za-z0-9][A-Za-z0-9._~:/@+?%=&-]{0,499}|commit:[0-9A-Fa-f]{40}|repo:(?=[^#]{1,374}#)(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*(?!\\.{1,2}#)[A-Za-z0-9._-]+#[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,63})$"
       }
     },
     "planId": {

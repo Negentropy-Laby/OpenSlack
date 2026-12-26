@@ -57,6 +57,7 @@ export async function callWorkflowAuthoringTool(
   context: OpenSlackMcpContext,
   name: OpenSlackWorkflowAuthoringToolName,
   input: Readonly<Record<string, unknown>>,
+  invocation?: { readonly signal: AbortSignal; readonly deadlineAt: string },
 ): Promise<OpenSlackMcpResult> {
   const principal = context.workflowAuthoringPrincipal;
   if (!principal) throw new Error('WORKFLOW_AUTHORING_PROFILE_REQUIRED');
@@ -171,6 +172,7 @@ export async function callWorkflowAuthoringTool(
     const report = await service.dryRunDraft(
       stringField(input, 'draftId'),
       optionalObjectField(input, 'inputs'),
+      invocation ?? {},
     );
     return createOpenSlackMcpResult({
       status: report.ok ? 'completed' : 'failed',

@@ -83,8 +83,15 @@ describe('workflow-authoring MCP profile', () => {
       prompt: 'read one file',
     });
     expect(created.isError).toBe(false);
+    expect(created.structuredContent.evidenceRefs).toEqual([
+      expect.stringMatching(/^workflow-draft:.+@1$/u),
+    ]);
     const draft = created.structuredContent.data as { draftId: string; revision: number };
     expect(draft.revision).toBe(1);
+    const fetched = await core.callTool('openslack_get_workflow_draft', {
+      draftId: draft.draftId,
+    });
+    expect(fetched.structuredContent.evidenceRefs).toEqual([`workflow-draft:${draft.draftId}@1`]);
 
     const updated = await core.callTool('openslack_update_workflow_draft', {
       draftId: draft.draftId,
@@ -94,6 +101,7 @@ describe('workflow-authoring MCP profile', () => {
     expect(updated.isError).toBe(false);
     expect(updated.structuredContent.status).toBe('completed');
     expect(validateOpenSlackMcpResultV2(updated.structuredContent)).toBe(true);
+    expect(updated.structuredContent.evidenceRefs).toEqual([`workflow-draft:${draft.draftId}@2`]);
 
     const preview = await core.callTool('openslack_preview_workflow_draft', {
       draftId: draft.draftId,
@@ -115,6 +123,9 @@ describe('workflow-authoring MCP profile', () => {
     expect(published.isError).toBe(false);
     expect(published.structuredContent.status).toBe('completed');
     expect(validateOpenSlackMcpResultV2(published.structuredContent)).toBe(true);
+    expect(published.structuredContent.evidenceRefs).toEqual([
+      'workflow-definition:mcp-read-file@0.1.0',
+    ]);
     expect(existsSync(join(root, '.openslack', 'workflows', 'mcp-read-file.mjs'))).toBe(true);
     expect(existsSync(join(root, '.openslack', 'workflows', 'mcp-read-file.spec.json'))).toBe(true);
   });
@@ -152,5 +163,59 @@ describe('workflow-authoring MCP profile', () => {
       draftId: draft.draftId,
     });
     expect(validation.structuredContent.status).toBe('blocked');
+  });
+
+  it('accepts a legal 256-node WorkflowSpec through authoring input cloning before validation', async () => {
+    const root = tempRoot();
+    const context = createOpenSlackMcpContext({
+      workspaceRoot: root,
+      operator: Object.freeze({}) as never,
+      workflowAuthoringPrincipal: 'agent-authoring-test',
+    });
+    const core = new OpenSlackMcpCore(context);
+    const created = await core.callTool('openslack_create_workflow_draft', { prompt: 'large' });
+    const draft = created.structuredContent.data as { draftId: string };
+    const nodes = Array.from({ length: 256 }, (_, index) =>
+      index === 0
+        ? {
+            id: 'node-0',
+            kind: 'aggregate',
+            phase: 'phase-1-main',
+            config: { fields: { value: { kind: 'literal', value: 'start' } } },
+          }
+        : {
+            id: `node-${index}`,
+            kind: 'aggregate',
+            phase: 'phase-1-main',
+            needs: [`node-${index - 1}`],
+            config: {
+              fields: {
+                value: {
+                  kind: 'node',
+                  nodeId: `node-${index - 1}`,
+                  path: ['value'],
+                },
+              },
+            },
+          },
+    );
+    const spec = {
+      schema: 'openslack.workflow_spec.v1',
+      id: 'max-node-spec',
+      version: '0.1.0',
+      description: 'Maximum legal aggregate chain.',
+      phases: [{ id: 'phase-1-main', title: 'Main', detail: 'Main.' }],
+      inputs: {},
+      nodes,
+    };
+    expect(JSON.stringify(spec).length).toBeGreaterThan(2_000);
+    const updated = await core.callTool('openslack_update_workflow_draft', {
+      draftId: draft.draftId,
+      expectedRevision: 1,
+      spec,
+    });
+    expect(updated.isError).toBe(false);
+    expect(updated.structuredContent.status).toBe('completed');
+    expect(validateOpenSlackMcpResultV2(updated.structuredContent)).toBe(true);
   });
 });

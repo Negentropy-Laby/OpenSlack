@@ -28,6 +28,9 @@ export interface CreateOidcMcpHttpAuthorizerOptions {
   readonly tenantIdClaim?: string;
   readonly workspaceIdClaim?: string;
   readonly scopeClaim?: string;
+  readonly unknownKeyRefreshCooldownMs?: number;
+  readonly negativeKidTtlMs?: number;
+  readonly maxNegativeKids?: number;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -113,6 +116,9 @@ export function createOidcMcpHttpAuthorizer(
   const tenantIdClaim = options.tenantIdClaim ?? 'tenant_id';
   const workspaceIdClaim = options.workspaceIdClaim ?? 'workspace_id';
   const scopeClaim = options.scopeClaim ?? 'scope';
+  const refreshCooldownMs = options.unknownKeyRefreshCooldownMs ?? 5_000;
+  const negativeKidTtlMs = options.negativeKidTtlMs ?? 5_000;
+  const maxNegativeKids = options.maxNegativeKids ?? 1_024;
   if (
     typeof options.jwks !== 'function' ||
     !Number.isFinite(clockSkewSeconds) ||
@@ -127,10 +133,40 @@ export function createOidcMcpHttpAuthorizer(
         maxTokenAgeSeconds > 86_400)) ||
     !/^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/u.test(tenantIdClaim) ||
     !/^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/u.test(workspaceIdClaim) ||
-    !/^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/u.test(scopeClaim)
+    !/^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/u.test(scopeClaim) ||
+    !Number.isInteger(refreshCooldownMs) ||
+    refreshCooldownMs < 0 ||
+    refreshCooldownMs > 300_000 ||
+    !Number.isInteger(negativeKidTtlMs) ||
+    negativeKidTtlMs < 1 ||
+    negativeKidTtlMs > 300_000 ||
+    !Number.isInteger(maxNegativeKids) ||
+    maxNegativeKids < 1 ||
+    maxNegativeKids > 4_096
   ) {
     throw new Error('MCP_HTTP_OIDC_CONFIG_INVALID');
   }
+  const negativeKids = new Map<string, number>();
+  let lastRefreshAt = Number.NEGATIVE_INFINITY;
+  let inflightRefresh: Promise<OidcJwks> | undefined;
+  const hasNegativeKid = (key: string, at: number): boolean => {
+    const expiresAt = negativeKids.get(key);
+    if (expiresAt === undefined) return false;
+    if (at >= expiresAt) {
+      negativeKids.delete(key);
+      return false;
+    }
+    negativeKids.delete(key);
+    negativeKids.set(key, expiresAt);
+    return true;
+  };
+  const rememberNegativeKid = (key: string, at: number): void => {
+    if (negativeKids.size >= maxNegativeKids) {
+      const oldest = negativeKids.keys().next().value;
+      if (oldest !== undefined) negativeKids.delete(oldest);
+    }
+    negativeKids.set(key, at + negativeKidTtlMs);
+  };
   return async (request) => {
     try {
       const token = bearerToken(request, maxTokenBytes);
@@ -182,7 +218,37 @@ export function createOidcMcpHttpAuthorizer(
       };
       let publicKey = await selectKey(await options.jwks());
       if (publicKey === undefined && options.jwks.refresh !== undefined) {
-        publicKey = await selectKey(await options.jwks.refresh());
+        const refreshNow = now();
+        const negativeKey = kid ?? '\u0000';
+        if (
+          Number.isFinite(refreshNow) &&
+          refreshNow >= 0 &&
+          !hasNegativeKid(negativeKey, refreshNow)
+        ) {
+          if (inflightRefresh !== undefined) {
+            try {
+              publicKey = await selectKey(await inflightRefresh);
+            } catch {
+              publicKey = undefined;
+            }
+          } else if (
+            lastRefreshAt === Number.NEGATIVE_INFINITY ||
+            refreshNow - lastRefreshAt >= refreshCooldownMs
+          ) {
+            lastRefreshAt = refreshNow;
+            const operation = options.jwks.refresh();
+            inflightRefresh = operation;
+            try {
+              const refreshed = await operation;
+              publicKey = await selectKey(refreshed);
+              if (publicKey === undefined) rememberNegativeKid(negativeKey, refreshNow);
+            } catch {
+              publicKey = undefined;
+            } finally {
+              if (inflightRefresh === operation) inflightRefresh = undefined;
+            }
+          }
+        }
       }
       if (publicKey === undefined) return undefined;
       const signed = Buffer.from(`${encodedHeader}.${encodedClaims}`, 'ascii');

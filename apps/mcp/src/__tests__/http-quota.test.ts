@@ -127,4 +127,24 @@ describe('shared SQLite MCP HTTP quota', () => {
     quota.close();
     await expect(quota.consume(principal())).rejects.toThrow('MCP_HTTP_QUOTA_CLOSED');
   });
+
+  it('never resets an exhausted principal by evicting it for a new principal', async () => {
+    let now = 0;
+    const quota = openSqliteMcpHttpQuota({
+      path: quotaPath(),
+      capacity: 1,
+      refillPerSecond: 1,
+      maxPrincipals: 2,
+      now: () => now,
+    });
+    quotas.push(quota);
+    expect(await quota.consume(principal('a'))).toBe(true);
+    expect(await quota.consume(principal('a'))).toBe(false);
+    expect(await quota.consume(principal('b'))).toBe(true);
+    expect(await quota.consume(principal('b'))).toBe(false);
+    expect(await quota.consume(principal('c'))).toBe(false);
+    expect(await quota.consume(principal('a'))).toBe(false);
+    now = 1000;
+    expect(await quota.consume(principal('c'))).toBe(true);
+  });
 });

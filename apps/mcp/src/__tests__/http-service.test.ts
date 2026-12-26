@@ -30,6 +30,7 @@ import {
   LocalWorkflowEffectApprovalStore,
 } from '@openslack/workflows';
 import {
+  formatMcpHttpOrigin,
   parseOpenSlackMcpHttpServiceEnvironment,
   startOpenSlackMcpHttpServiceFromEnvironment,
   type OpenSlackMcpHttpService,
@@ -229,14 +230,7 @@ function createGovernedWorkspace(): {
   const workspaceRoot = join(base, `governed-workspace-${randomUUID()}`);
   const stateRoot = join(base, `governed-state-${randomUUID()}`);
   mkdirSync(join(workspaceRoot, '.openslack', 'agents', 'registry'), { recursive: true });
-  for (const name of [
-    'agents/prompts',
-    'policies',
-    'tasks',
-    'leases',
-    'audit',
-    'collaboration',
-  ]) {
+  for (const name of ['agents/prompts', 'policies', 'tasks', 'leases', 'audit', 'collaboration']) {
     mkdirSync(join(workspaceRoot, '.openslack', name), { recursive: true });
   }
   writeFileSync(
@@ -314,6 +308,12 @@ function createGovernedWorkspace(): {
       '  require_human_approval_for: []',
       '',
     ].join('\n'),
+  );
+  writeFileSync(
+    join(workspaceRoot, '.openslack', 'modules.yaml'),
+    ['schema: openslack.modules.v2', 'vitest_tests: 1', 'vitest_files: 1', 'modules: []', ''].join(
+      '\n',
+    ),
   );
   const identityDirectory = join(workspaceRoot, '.openslack.local', 'agents', principalRef);
   mkdirSync(identityDirectory, { recursive: true });
@@ -524,6 +524,30 @@ describe('runnable MCP HTTPS service', () => {
         OPENSLACK_MCP_AUTHORING_ENABLED: '1',
       }),
     ).toThrow('MCP_HTTP_SERVICE_CONFIG_INVALID:authoring');
+    const authoringBase = {
+      ...env,
+      OPENSLACK_MCP_AUTHORING_ENABLED: '1',
+      OPENSLACK_MCP_DATABASE_URL: 'postgresql://user:pass@database.example/workflow',
+    };
+    for (const subject of ['agent@example.com', 'auth0|123', 'a', 'a'.repeat(129)]) {
+      expect(() =>
+        parseOpenSlackMcpHttpServiceEnvironment({
+          ...authoringBase,
+          OPENSLACK_MCP_SUBJECT: subject,
+        }),
+      ).toThrow('MCP_HTTP_SERVICE_CONFIG_INVALID:subject');
+    }
+    expect(
+      parseOpenSlackMcpHttpServiceEnvironment({
+        ...authoringBase,
+        OPENSLACK_MCP_SUBJECT: 'agent.author-1:ok',
+        OPENSLACK_MCP_AUTHORING_TIMEOUT_MS: '450000',
+      }),
+    ).toMatchObject({
+      subject: 'agent.author-1:ok',
+      workflowAuthoringTimeoutMs: 450_000,
+      workflowApprovalTimeoutMs: 300_000,
+    });
     expect(() =>
       parseOpenSlackMcpHttpServiceEnvironment({
         ...env,
@@ -673,9 +697,8 @@ describe('runnable MCP HTTPS service', () => {
       parseOpenSlackMcpHttpServiceEnvironment({
         ...governedEnvironment,
         OPENSLACK_MCP_HUMAN_PRINCIPAL_ID: 'human-reviewer-1',
-        OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256: new X509Certificate(
-          readFileSync(clientCert),
-        ).fingerprint256,
+        OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256: new X509Certificate(readFileSync(clientCert))
+          .fingerprint256,
       }),
     ).toThrow('MCP_HTTP_SERVICE_CONFIG_INVALID:humanAttestation');
     expect(() =>
@@ -695,6 +718,26 @@ describe('runnable MCP HTTPS service', () => {
       principalId: 'human-reviewer-1',
       certificateSha256: humanFingerprint.toLowerCase().replaceAll(':', ''),
     });
+    expect(
+      parseOpenSlackMcpHttpServiceEnvironment({
+        ...governedEnvironment,
+        OPENSLACK_MCP_HUMAN_PRINCIPAL_ID: 'human-reviewer-1',
+        OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256: humanFingerprint,
+        OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS: '123456',
+      }).workflowApprovalTimeoutMs,
+    ).toBe(123_456);
+    expect(() =>
+      parseOpenSlackMcpHttpServiceEnvironment({
+        ...env,
+        OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS: '123456',
+      }),
+    ).toThrow('MCP_HTTP_SERVICE_CONFIG_INVALID:humanAttestation');
+    expect(formatMcpHttpOrigin({ address: '::1', family: 'IPv6', port: 8443 })).toBe(
+      'https://[::1]:8443',
+    );
+    expect(formatMcpHttpOrigin({ address: '127.0.0.1', family: 'IPv4', port: 8443 })).toBe(
+      'https://127.0.0.1:8443',
+    );
   });
 
   it('serves real mTLS initialize/tools-list with persistent audit and shared quota', async () => {
@@ -756,9 +799,12 @@ describe('runnable MCP HTTPS service', () => {
 
   it('serves the production agent-bound governed mutation catalog over mTLS', async () => {
     const fixture = createGovernedWorkspace();
-    const extraPolicy = Object.fromEntries(
-      OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES.map((name) => [name, ['workflow:write']]),
-    );
+    const extraPolicy = {
+      ...Object.fromEntries(OPENSLACK_READ_TOOL_NAMES.map((name) => [name, ['workflow:read']])),
+      ...Object.fromEntries(
+        OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES.map((name) => [name, ['workflow:write']]),
+      ),
+    };
     const env = baseEnvironment(await freePort(), 'governed', extraPolicy);
     Object.assign(env, {
       OPENSLACK_MCP_WORKSPACE_ROOT: fixture.workspaceRoot,
@@ -811,13 +857,44 @@ describe('runnable MCP HTTPS service', () => {
       expect(preview.status).toBe(200);
       const structured = (
         preview.body as {
-          result?: { structuredContent?: { status?: string; authority?: { mode?: string } } };
+          result?: {
+            structuredContent?: {
+              status?: string;
+              authority?: { mode?: string };
+              planId?: string;
+            };
+          };
         }
       ).result?.structuredContent;
       expect(structured).toMatchObject({
         status: 'needs_confirmation',
         authority: { mode: 'governed_mutation' },
       });
+      expect(structured?.planId).toBeTruthy();
+      const callRead = async (name: string, args: Record<string, unknown>, id: number) => {
+        const response = await postMcp(service.port, {
+          jsonrpc: '2.0',
+          id,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        });
+        expect(response.status).toBe(200);
+        return (
+          response.body as {
+            result?: { structuredContent?: { data?: Record<string, unknown> } };
+          }
+        ).result?.structuredContent?.data;
+      };
+      const pending = await callRead('openslack_list_pending_approvals', { limit: 10 }, 3);
+      expect(JSON.stringify(pending)).toContain(structured!.planId!);
+      const activity = await callRead('openslack_get_activity', { sinceHours: 1, limit: 20 }, 4);
+      expect(JSON.stringify(activity)).toContain(structured!.planId!);
+      const overview = await callRead(
+        'openslack_get_executive_overview',
+        { sinceHours: 1, limit: 10 },
+        5,
+      );
+      expect(JSON.stringify(overview)).toContain(structured!.planId!);
     } finally {
       await service.close().catch(() => undefined);
     }
@@ -842,9 +919,8 @@ describe('runnable MCP HTTPS service', () => {
       OPENSLACK_MCP_GOVERNED_PRINCIPAL_REF: fixture.principalRef,
       OPENSLACK_MCP_GOVERNED_STATE_ROOT: fixture.stateRoot,
       OPENSLACK_MCP_HUMAN_PRINCIPAL_ID: 'human-reviewer-1',
-      OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256: new X509Certificate(
-        readFileSync(humanCert),
-      ).fingerprint256,
+      OPENSLACK_MCP_HUMAN_CLIENT_CERTIFICATE_SHA256: new X509Certificate(readFileSync(humanCert))
+        .fingerprint256,
     });
     const service = await startOpenSlackMcpHttpServiceFromEnvironment(env);
     try {
@@ -924,14 +1000,10 @@ describe('runnable MCP HTTPS service', () => {
           }
         | undefined;
       for (let attempt = 0; attempt < 200; attempt += 1) {
-        const listedChallenges = await humanRequest(
-          service.port,
-          'GET',
-          '/human-attestations',
-        );
+        const listedChallenges = await humanRequest(service.port, 'GET', '/human-attestations');
         expect(listedChallenges.status).toBe(200);
         const challenges =
-          (listedChallenges.body as { challenges?: typeof challenge[] }).challenges ?? [];
+          (listedChallenges.body as { challenges?: (typeof challenge)[] }).challenges ?? [];
         if (challenges.length > 0) {
           challenge = challenges[0];
           break;

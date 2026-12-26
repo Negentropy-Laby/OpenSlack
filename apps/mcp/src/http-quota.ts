@@ -27,6 +27,9 @@ export interface SqliteMcpHttpQuota {
 }
 
 interface BucketRow {
+  readonly tenantId?: string;
+  readonly workspaceId?: string;
+  readonly subject?: string;
   readonly tokens: number;
   readonly updatedAt: number;
 }
@@ -129,8 +132,15 @@ export function openSqliteMcpHttpQuota(options: SqliteMcpHttpQuotaOptions): Sqli
     'INSERT INTO mcp_http_quota_buckets (tenant_id, workspace_id, subject, tokens, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tenant_id, workspace_id, subject) DO UPDATE SET tokens = excluded.tokens, updated_at = excluded.updated_at',
   );
   const countBuckets = database.prepare('SELECT count(*) AS count FROM mcp_http_quota_buckets');
-  const deleteOldest = database.prepare(
-    'DELETE FROM mcp_http_quota_buckets WHERE (tenant_id, workspace_id, subject) IN (SELECT tenant_id, workspace_id, subject FROM mcp_http_quota_buckets ORDER BY updated_at ASC, subject ASC LIMIT 1)',
+  const selectEvictable = database.prepare(
+    `SELECT tenant_id AS tenantId, workspace_id AS workspaceId, subject, tokens, updated_at AS updatedAt
+     FROM mcp_http_quota_buckets
+     WHERE tokens + ((CASE WHEN ? > updated_at THEN ? - updated_at ELSE 0 END) / 1000.0) * ? >= ?
+     ORDER BY updated_at ASC, subject ASC
+     LIMIT 1`,
+  );
+  const deleteBucket = database.prepare(
+    'DELETE FROM mcp_http_quota_buckets WHERE tenant_id = ? AND workspace_id = ? AND subject = ?',
   );
   return Object.freeze({
     path,
@@ -145,18 +155,37 @@ export function openSqliteMcpHttpQuota(options: SqliteMcpHttpQuotaOptions): Sqli
       try {
         const row = selectBucket.get(tenantId, workspaceId, subject) as BucketRow | undefined;
         let tokens: number;
+        let admitted: boolean;
         if (row === undefined) {
           const count = (countBuckets.get() as { readonly count: number }).count;
           if (count >= maxPrincipals) {
-            deleteOldest.run();
+            const candidate = selectEvictable.get(
+              at,
+              at,
+              options.refillPerSecond,
+              options.capacity,
+            ) as
+              | (BucketRow & {
+                  readonly tenantId: string;
+                  readonly workspaceId: string;
+                  readonly subject: string;
+                })
+              | undefined;
+            if (candidate === undefined) {
+              database.exec('COMMIT');
+              return false;
+            }
+            deleteBucket.run(candidate.tenantId, candidate.workspaceId, candidate.subject);
           }
           tokens = options.capacity;
+          admitted = tokens >= 1;
+          if (admitted) tokens -= 1;
         } else {
           const elapsed = Math.max(0, at - row.updatedAt) / 1000;
           tokens = Math.min(options.capacity, row.tokens + elapsed * options.refillPerSecond);
+          admitted = tokens >= 1;
+          if (admitted) tokens -= 1;
         }
-        const admitted = tokens >= 1;
-        if (admitted) tokens -= 1;
         upsertBucket.run(tenantId, workspaceId, subject, tokens, at);
         database.exec('COMMIT');
         return admitted;

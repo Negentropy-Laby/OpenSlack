@@ -116,6 +116,28 @@ describe('OIDC discovery and JWKS provider', () => {
     expect(calls).toBe(4);
   });
 
+  it('skips unusable public keys in mixed JWKS sets but rejects private material anywhere', async () => {
+    const mixed = [
+      { ...publicJwk, kid: 'enc-1', use: 'enc', alg: 'RSA-OAEP-256' },
+      { kty: 'OKP', kid: 'ed-1', crv: 'Ed25519', alg: 'EdDSA', use: 'sig' },
+      { ...publicJwk, kid: 'ps-1', alg: 'PS256', use: 'sig' },
+      publicJwk,
+    ];
+    const jwks = provider(async (url) =>
+      json(url === discoveryUrl ? discovery() : { keys: mixed }),
+    );
+    expect((await jwks()).keys).toEqual([publicJwk]);
+
+    const withPrivate = provider(async (url) =>
+      json(
+        url === discoveryUrl
+          ? discovery()
+          : { keys: [publicJwk, { ...publicJwk, kid: 'private', d: 'private-material' }] },
+      ),
+    );
+    await expect(withPrivate()).rejects.toThrow('MCP_HTTP_OIDC_JWKS_UNAVAILABLE');
+  });
+
   it('rejects wrong issuer, insecure JWKS URI, bad content type, oversized bodies and private keys', async () => {
     const cases: Array<(url: string) => Response> = [
       () => json({ issuer: 'https://attacker.example', jwks_uri: jwksUrl }),

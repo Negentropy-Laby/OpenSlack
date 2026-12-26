@@ -173,7 +173,134 @@ describe('MCP HTTP OIDC JWT authorizer', () => {
         ),
       ),
     ).resolves.toBeUndefined();
+    expect(refreshes).toBe(1);
+  });
+
+  it('coalesces unknown-kid refreshes, negative-caches misses, and allows rotation after cooldown', async () => {
+    let clock = nowSeconds * 1000;
+    let cachedKeys = [rsaJwk];
+    let latestKeys = cachedKeys;
+    let refreshes = 0;
+    const source = Object.assign(async () => ({ keys: cachedKeys }), {
+      refresh: async () => {
+        refreshes += 1;
+        cachedKeys = latestKeys;
+        return { keys: cachedKeys };
+      },
+    });
+    const authorize = createOidcMcpHttpAuthorizer(
+      options(source, {
+        now: () => clock,
+        unknownKeyRefreshCooldownMs: 5_000,
+        negativeKidTtlMs: 5_000,
+        maxNegativeKids: 1_024,
+      }),
+    );
+    await expect(
+      authorize(
+        request(`Bearer ${token({ alg: 'RS256', kid: 'rsa-1' }, claims(), rsa.privateKey)}`),
+      ),
+    ).resolves.toMatchObject({ subject: 'workload-1' });
+    for (let index = 0; index < 100; index += 1) {
+      await expect(
+        authorize(
+          request(
+            `Bearer ${token({ alg: 'RS256', kid: `bogus-${index}` }, claims(), rsa.privateKey)}`,
+          ),
+        ),
+      ).resolves.toBeUndefined();
+    }
+    expect(refreshes).toBe(1);
+    await expect(
+      authorize(
+        request(`Bearer ${token({ alg: 'RS256', kid: 'bogus-0' }, claims(), rsa.privateKey)}`),
+      ),
+    ).resolves.toBeUndefined();
+    expect(refreshes).toBe(1);
+
+    clock += 5_000;
+    latestKeys = [
+      rsaJwk,
+      { ...rsaNext.publicKey.export({ format: 'jwk' }), kid: 'rsa-2', alg: 'RS256', use: 'sig' },
+    ];
+    await expect(
+      authorize(
+        request(`Bearer ${token({ alg: 'RS256', kid: 'rsa-2' }, claims(), rsaNext.privateKey)}`),
+      ),
+    ).resolves.toMatchObject({ subject: 'workload-1' });
     expect(refreshes).toBe(2);
+  });
+
+  it('bounds the negative kid cache and shares one refresh across concurrent key rotations', async () => {
+    let cachedKeys = [rsaJwk];
+    let refreshes = 0;
+    const boundedSource = Object.assign(async () => ({ keys: cachedKeys }), {
+      refresh: async () => {
+        refreshes += 1;
+        return { keys: cachedKeys };
+      },
+    });
+    const bounded = createOidcMcpHttpAuthorizer(
+      options(boundedSource, {
+        unknownKeyRefreshCooldownMs: 0,
+        negativeKidTtlMs: 60_000,
+        maxNegativeKids: 2,
+      }),
+    );
+    const unknown = (kid: string) =>
+      bounded(request(`Bearer ${token({ alg: 'RS256', kid }, claims(), rsa.privateKey)}`));
+    await unknown('a');
+    expect(refreshes).toBe(1);
+    await unknown('a');
+    expect(refreshes).toBe(1);
+    await unknown('b');
+    expect(refreshes).toBe(2);
+    await unknown('c');
+    expect(refreshes).toBe(3);
+    await unknown('a');
+    expect(refreshes).toBe(4);
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markRefreshStarted!: () => void;
+    const refreshStarted = new Promise<void>((resolve) => {
+      markRefreshStarted = resolve;
+    });
+    let sharedRefreshes = 0;
+    const rotating = Object.assign(async () => ({ keys: [rsaJwk] }), {
+      refresh: async () => {
+        sharedRefreshes += 1;
+        markRefreshStarted();
+        await gate;
+        return {
+          keys: [
+            rsaJwk,
+            {
+              ...rsaNext.publicKey.export({ format: 'jwk' }),
+              kid: 'rsa-2',
+              alg: 'RS256',
+              use: 'sig',
+            },
+          ],
+        };
+      },
+    });
+    const authorize = createOidcMcpHttpAuthorizer(options(rotating));
+    const nextToken = request(
+      `Bearer ${token({ alg: 'RS256', kid: 'rsa-2' }, claims(), rsaNext.privateKey)}`,
+    );
+    const first = authorize(nextToken);
+    await refreshStarted;
+    const second = authorize(nextToken);
+    await Promise.resolve();
+    release();
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      expect.objectContaining({ subject: 'workload-1' }),
+      expect.objectContaining({ subject: 'workload-1' }),
+    ]);
+    expect(sharedRefreshes).toBe(1);
   });
 
   it('enforces issuer, audience, exp, nbf, iat, token age and required identity claims', async () => {
@@ -223,5 +350,11 @@ describe('MCP HTTP OIDC JWT authorizer', () => {
     expect(() =>
       createOidcMcpHttpAuthorizer(options(undefined, { tenantIdClaim: 'bad claim' })),
     ).toThrow('MCP_HTTP_OIDC_CONFIG_INVALID');
+    expect(() =>
+      createOidcMcpHttpAuthorizer(options(undefined, { unknownKeyRefreshCooldownMs: -1 })),
+    ).toThrow('MCP_HTTP_OIDC_CONFIG_INVALID');
+    expect(() => createOidcMcpHttpAuthorizer(options(undefined, { maxNegativeKids: 0 }))).toThrow(
+      'MCP_HTTP_OIDC_CONFIG_INVALID',
+    );
   });
 });

@@ -889,12 +889,23 @@ const MAX_INPUT_DEPTH = 6;
 const MAX_WORKFLOW_AUTHORING_INPUT_DEPTH = 24;
 const MAX_INPUT_NODES = 2_048;
 const MAX_INPUT_OBJECT_KEYS = 100;
+const MAX_INPUT_ARRAY_ITEMS = 1_000;
+const MAX_WORKFLOW_AUTHORING_INPUT_NODES = 131_072;
+const MAX_WORKFLOW_AUTHORING_INPUT_OBJECT_KEYS = 4_096;
+const MAX_WORKFLOW_AUTHORING_INPUT_ARRAY_ITEMS = 4_096;
 const MAX_INPUT_KEY_LENGTH = 160;
 const MAX_VALIDATION_FINDINGS = 20;
 const MAX_VALIDATION_FINDING_LENGTH = 256;
 
 interface CloneBudget {
   nodes: number;
+}
+
+interface CloneLimits {
+  readonly maxDepth: number;
+  readonly maxNodes: number;
+  readonly maxObjectKeys: number;
+  readonly maxArrayItems: number;
 }
 
 function isOrdinaryObjectAcrossRealms(value: object): boolean {
@@ -916,13 +927,18 @@ function cloneInertValue(
   path: string,
   depth = 0,
   budget: CloneBudget = { nodes: 0 },
-  maxDepth = MAX_INPUT_DEPTH,
+  limits: CloneLimits = {
+    maxDepth: MAX_INPUT_DEPTH,
+    maxNodes: MAX_INPUT_NODES,
+    maxObjectKeys: MAX_INPUT_OBJECT_KEYS,
+    maxArrayItems: MAX_INPUT_ARRAY_ITEMS,
+  },
 ): unknown {
   budget.nodes += 1;
-  if (budget.nodes > MAX_INPUT_NODES) {
+  if (budget.nodes > limits.maxNodes) {
     throw new ToolInputValidationError(['arguments exceeds the total node limit']);
   }
-  if (depth > maxDepth) {
+  if (depth > limits.maxDepth) {
     throw new ToolInputValidationError([`${path} exceeds the depth limit`]);
   }
   if (utilTypes.isProxy(value)) {
@@ -937,7 +953,7 @@ function cloneInertValue(
     return value;
   }
   if (Array.isArray(value)) {
-    if (!isOrdinaryArrayAcrossRealms(value) || value.length > 1_000) {
+    if (!isOrdinaryArrayAcrossRealms(value) || value.length > limits.maxArrayItems) {
       throw new ToolInputValidationError([`${path} must be a bounded ordinary array`]);
     }
     const expected = new Set<string>(['length']);
@@ -950,7 +966,7 @@ function cloneInertValue(
         throw new ToolInputValidationError([`${path} contains sparse or accessor entries`]);
       }
       result.push(
-        cloneInertValue(descriptor.value, `${path}[${index}]`, depth + 1, budget, maxDepth),
+        cloneInertValue(descriptor.value, `${path}[${index}]`, depth + 1, budget, limits),
       );
     }
     if (Reflect.ownKeys(value).some((key) => typeof key !== 'string' || !expected.has(key))) {
@@ -965,7 +981,7 @@ function cloneInertValue(
     throw new ToolInputValidationError([`${path} must be an inert plain object`]);
   }
   const keys = Reflect.ownKeys(value);
-  if (keys.length > MAX_INPUT_OBJECT_KEYS) {
+  if (keys.length > limits.maxObjectKeys) {
     throw new ToolInputValidationError([`${path} contains too many properties`]);
   }
   const result: Record<string, unknown> = {};
@@ -980,13 +996,7 @@ function cloneInertValue(
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
       throw new ToolInputValidationError([`${path} properties must each be a data property`]);
     }
-    result[key] = cloneInertValue(
-      descriptor.value,
-      `${path}.property`,
-      depth + 1,
-      budget,
-      maxDepth,
-    );
+    result[key] = cloneInertValue(descriptor.value, `${path}.property`, depth + 1, budget, limits);
   }
   return Object.freeze(result);
 }
@@ -1004,14 +1014,18 @@ export function validateToolInput(
   if (Array.isArray(value)) {
     throw new ToolInputValidationError(['arguments must be an object']);
   }
+  const authoring = isOpenSlackWorkflowAuthoringToolName(definition.name);
   const input = cloneInertValue(
     value,
     'arguments',
     0,
     { nodes: 0 },
-    isOpenSlackWorkflowAuthoringToolName(definition.name)
-      ? MAX_WORKFLOW_AUTHORING_INPUT_DEPTH
-      : MAX_INPUT_DEPTH,
+    {
+      maxDepth: authoring ? MAX_WORKFLOW_AUTHORING_INPUT_DEPTH : MAX_INPUT_DEPTH,
+      maxNodes: authoring ? MAX_WORKFLOW_AUTHORING_INPUT_NODES : MAX_INPUT_NODES,
+      maxObjectKeys: authoring ? MAX_WORKFLOW_AUTHORING_INPUT_OBJECT_KEYS : MAX_INPUT_OBJECT_KEYS,
+      maxArrayItems: authoring ? MAX_WORKFLOW_AUTHORING_INPUT_ARRAY_ITEMS : MAX_INPUT_ARRAY_ITEMS,
+    },
   ) as Readonly<Record<string, unknown>>;
 
   const findings: string[] = [];

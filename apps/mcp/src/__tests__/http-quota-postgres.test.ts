@@ -15,6 +15,8 @@ const tenant = `quota-test-${randomUUID().slice(0, 8)}`;
 function principal(subject = 'subject-1', workspaceId = 'workspace-1'): OpenSlackMcpHttpPrincipal {
   return { subject, workspaceId, tenantId: tenant, scopes: [] };
 }
+const sleep = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 describe('PostgreSQL MCP HTTP quota configuration', () => {
   it('rejects missing credentials and invalid limits before opening a pool', async () => {
@@ -41,19 +43,16 @@ describe('PostgreSQL MCP HTTP quota configuration', () => {
 describePostgres('PostgreSQL MCP HTTP quota with real PostgreSQL', () => {
   const admin = new Pool({ connectionString: pgUrl, max: 2 });
 
-  it('serializes independent clients with advisory locks and persists refill state', async () => {
-    let at = 0;
+  it('serializes independent clients with advisory locks, database clock, and durable refill', async () => {
     const first = await openPostgresMcpHttpQuota({
       connectionString: pgUrl,
       capacity: 2,
       refillPerSecond: 1,
-      now: () => at,
     });
     const second = await openPostgresMcpHttpQuota({
       connectionString: pgUrl,
       capacity: 2,
       refillPerSecond: 1,
-      now: () => at,
     });
     try {
       expect(await first.consume(principal())).toBe(true);
@@ -64,7 +63,7 @@ describePostgres('PostgreSQL MCP HTTP quota with real PostgreSQL', () => {
       await expect(first.consume({ ...principal(), subject: '' })).rejects.toThrow(
         'MCP_HTTP_QUOTA_PRINCIPAL_INVALID:subject',
       );
-      at = 1000;
+      await sleep(1100);
       expect(await second.consume(principal())).toBe(true);
       expect(await first.consume(principal())).toBe(false);
     } finally {
@@ -75,32 +74,28 @@ describePostgres('PostgreSQL MCP HTTP quota with real PostgreSQL', () => {
       connectionString: pgUrl,
       capacity: 2,
       refillPerSecond: 1,
-      now: () => at,
     });
     try {
       expect(await reopened.consume(principal())).toBe(false);
-      at = 2000;
+      await sleep(1100);
       expect(await reopened.consume(principal())).toBe(true);
     } finally {
       await reopened.close();
       await reopened.close();
     }
     await expect(reopened.consume(principal())).rejects.toThrow('MCP_HTTP_QUOTA_CLOSED');
-  });
+  }, 15_000);
 
   it('atomically admits only capacity tokens under a 24-request cross-client burst', async () => {
-    let at = 10_000;
     const first = await openPostgresMcpHttpQuota({
       connectionString: pgUrl,
       capacity: 5,
       refillPerSecond: 1,
-      now: () => at,
     });
     const second = await openPostgresMcpHttpQuota({
       connectionString: pgUrl,
       capacity: 5,
       refillPerSecond: 1,
-      now: () => at,
     });
     try {
       const target = principal('burst-subject', 'burst-workspace');
@@ -110,22 +105,53 @@ describePostgres('PostgreSQL MCP HTTP quota with real PostgreSQL', () => {
         ),
       );
       expect(outcomes.filter(Boolean)).toHaveLength(5);
-      at += 1000;
+      await sleep(1100);
       expect(await first.consume(target)).toBe(true);
       expect(await second.consume(target)).toBe(false);
-      const stored = await admin.query<{ readonly tokens: number; readonly updated_at: string }>(
-        'SELECT tokens, updated_at::text AS updated_at FROM mcp_http_postgres_quota_buckets WHERE tenant_id=$1 AND workspace_id=$2 AND subject=$3',
+      const stored = await admin.query<{
+        readonly tokens: number;
+        readonly updated_at: string;
+        readonly now_ms: string;
+      }>(
+        `SELECT tokens, updated_at::text AS updated_at,
+                floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS now_ms
+         FROM mcp_http_postgres_quota_buckets
+         WHERE tenant_id=$1 AND workspace_id=$2 AND subject=$3`,
         [tenant, 'burst-workspace', 'burst-subject'],
       );
       expect(stored.rows).toHaveLength(1);
       expect(stored.rows[0]!.tokens).toBeGreaterThanOrEqual(0);
       expect(stored.rows[0]!.tokens).toBeLessThan(1);
-      expect(Number(stored.rows[0]!.updated_at)).toBe(at);
+      expect(
+        Math.abs(Number(stored.rows[0]!.now_ms) - Number(stored.rows[0]!.updated_at)),
+      ).toBeLessThan(5_000);
     } finally {
       await first.close();
       await second.close();
     }
-  });
+  }, 15_000);
+
+  it('never resets an exhausted principal when evicting at capacity', async () => {
+    const quota = await openPostgresMcpHttpQuota({
+      connectionString: pgUrl,
+      capacity: 1,
+      refillPerSecond: 0.001,
+      maxPrincipals: 2,
+    });
+    try {
+      const exhausted = principal('evict-a', 'evict-workspace');
+      const other = principal('evict-b', 'evict-workspace');
+      const third = principal('evict-c', 'evict-workspace');
+      expect(await quota.consume(exhausted)).toBe(true);
+      expect(await quota.consume(exhausted)).toBe(false);
+      expect(await quota.consume(other)).toBe(true);
+      expect(await quota.consume(other)).toBe(false);
+      expect(await quota.consume(third)).toBe(false);
+      expect(await quota.consume(exhausted)).toBe(false);
+    } finally {
+      await quota.close();
+    }
+  }, 15_000);
 
   it('initializes the explicit schema idempotently and removes its test rows', async () => {
     await admin.query(MCP_HTTP_POSTGRES_QUOTA_SCHEMA_SQL);

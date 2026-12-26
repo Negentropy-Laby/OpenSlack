@@ -26,9 +26,12 @@ export interface OpenSlackMcpHttpAuditEvent {
     | 'tool_authorized'
     | 'tool_denied'
     | 'rate_limited'
+    | 'conflict'
+    | 'expired'
     | 'completed'
     | 'unavailable';
   readonly toolName?: string;
+  readonly challengeId?: string;
 }
 
 export interface OpenSlackMcpHttpHostOptions {
@@ -44,16 +47,16 @@ export interface OpenSlackMcpHttpHostOptions {
   readonly createServer?: (
     context: OpenSlackMcpContext,
     principal: OpenSlackMcpHttpPrincipal,
+    request?: IncomingMessage,
   ) => OpenSlackMcpServer;
   /** Receives metadata-only audit events; never receives arguments or credentials. */
   readonly audit?: (event: OpenSlackMcpHttpAuditEvent) => void | Promise<void>;
   /** Optional admission control; false returns 429 without creating a context. */
   readonly rateLimit?: (principal: OpenSlackMcpHttpPrincipal) => boolean | Promise<boolean>;
+  readonly workflowApprovalTimeoutMs?: number;
+  readonly workflowAuthoringTimeoutMs?: number;
   /** Independent non-agent HTTPS surface, authenticated by its own handler. */
-  readonly humanAttestation?: (
-    request: IncomingMessage,
-    response: ServerResponse,
-  ) => Promise<void>;
+  readonly humanAttestation?: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
   readonly maxRequestBytes?: number;
 }
 
@@ -115,12 +118,26 @@ export function createMcpHttpRateLimiter(
     let bucket = buckets.get(key);
     if (bucket === undefined) {
       if (buckets.size >= maxPrincipals) {
-        const oldest = buckets.keys().next().value;
-        if (oldest !== undefined) buckets.delete(oldest);
+        let evict: string | undefined;
+        for (const [candidateKey, candidate] of buckets) {
+          const available = Math.min(
+            options.capacity,
+            candidate.tokens +
+              (Math.max(0, at - candidate.updatedAt) / 1000) * options.refillPerSecond,
+          );
+          if (available >= options.capacity) {
+            evict = candidateKey;
+            break;
+          }
+        }
+        if (evict === undefined) return false;
+        buckets.delete(evict);
       }
       bucket = { tokens: options.capacity, updatedAt: at };
       buckets.set(key, bucket);
     } else {
+      buckets.delete(key);
+      buckets.set(key, bucket);
       const elapsed = Math.max(0, at - bucket.updatedAt) / 1000;
       bucket.tokens = Math.min(options.capacity, bucket.tokens + elapsed * options.refillPerSecond);
       bucket.updatedAt = at;
@@ -191,117 +208,145 @@ export function createOpenSlackMcpHttpHandler(
   if (!Number.isInteger(maxBytes) || maxBytes < 1024 || maxBytes > 16 * 1024 * 1024) {
     throw new Error('MCP_HTTP_CONFIG_INVALID');
   }
-  const createMcpServer =
-    options.createServer ??
-    ((context: OpenSlackMcpContext, principal: OpenSlackMcpHttpPrincipal) =>
-      createOpenSlackMcpServer(context, {
-        authorizeTool: async (toolName, args) => {
-          const allowed = await options.authorizeTool(principal, toolName, args);
-          await audit(principal, allowed ? 'tool_authorized' : 'tool_denied', toolName);
-          return allowed;
-        },
-      }));
   const audit = async (
     principal: OpenSlackMcpHttpPrincipal | undefined,
     outcome: OpenSlackMcpHttpAuditEvent['outcome'],
+    request: IncomingMessage,
     toolName?: string,
-    request?: IncomingMessage,
+    challengeId?: string,
   ): Promise<void> => {
     if (!options.audit) return;
-    try {
-      await options.audit({
-        at: new Date().toISOString(),
-        ...(principal === undefined
-          ? {}
-          : {
-              principal: {
-                subject: principal.subject,
-                workspaceId: principal.workspaceId,
-                tenantId: principal.tenantId,
-              },
-            }),
-        method: request?.method ?? '',
-        // Audit only the pathname: query strings can contain bearer material.
-        path: auditRequestPath(request),
-        outcome,
-        ...(toolName === undefined ? {} : { toolName }),
-      });
-    } catch {
-      // Audit availability is reported by the injected sink; it must not expose
-      // request data or convert an unauthenticated request into success.
+    await options.audit({
+      at: new Date().toISOString(),
+      ...(principal === undefined
+        ? {}
+        : {
+            principal: {
+              subject: principal.subject,
+              workspaceId: principal.workspaceId,
+              tenantId: principal.tenantId,
+            },
+          }),
+      method: request.method ?? '',
+      // Audit only the pathname: query strings can contain bearer material.
+      path: auditRequestPath(request),
+      outcome,
+      ...(toolName === undefined ? {} : { toolName }),
+      ...(challengeId === undefined ? {} : { challengeId }),
+    });
+  };
+  const createMcpServer = (
+    context: OpenSlackMcpContext,
+    principal: OpenSlackMcpHttpPrincipal,
+    request: IncomingMessage,
+  ): OpenSlackMcpServer =>
+    options.createServer?.(context, principal, request) ??
+    createOpenSlackMcpServer(context, {
+      ...(options.workflowApprovalTimeoutMs === undefined
+        ? {}
+        : { workflowApprovalTimeoutMs: options.workflowApprovalTimeoutMs }),
+      ...(options.workflowAuthoringTimeoutMs === undefined
+        ? {}
+        : { workflowAuthoringTimeoutMs: options.workflowAuthoringTimeoutMs }),
+      authorizeTool: async (toolName, args) => {
+        const allowed = await options.authorizeTool(principal, toolName, args);
+        await audit(principal, allowed ? 'tool_authorized' : 'tool_denied', request, toolName);
+        return allowed;
+      },
+    });
+  const failUnavailableRequest = (response: ServerResponse): void => {
+    if (!response.headersSent) {
+      sendJson(response, 503, { error: 'MCP_HTTP_UNAVAILABLE' });
+    } else if (!response.destroyed) {
+      response.destroy();
     }
   };
   return async (request, response) => {
     try {
-      const route = new URL(request.url ?? '/', 'http://localhost').pathname;
-      if (route === '/human-attestations' || route.startsWith('/human-attestations/')) {
-        if (!options.humanAttestation) {
-          sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
+      try {
+        const route = new URL(request.url ?? '/', 'http://localhost').pathname;
+        if (route === '/human-attestations' || route.startsWith('/human-attestations/')) {
+          if (!options.humanAttestation) {
+            await audit(undefined, 'not_found', request);
+            sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
+            return;
+          }
+          await options.humanAttestation(request, response);
           return;
         }
-        await options.humanAttestation(request, response);
+      } catch {
+        sendJson(response, 400, { error: 'MCP_HTTP_BODY_INVALID' });
         return;
       }
+      let principal: OpenSlackMcpHttpPrincipal | undefined;
+      try {
+        principal = await options.authorize(request);
+      } catch {
+        await audit(undefined, 'unauthenticated', request);
+        sendJson(response, 401, { error: 'MCP_HTTP_UNAUTHENTICATED' });
+        return;
+      }
+      if (!validPrincipal(principal)) {
+        await audit(undefined, 'unauthenticated', request);
+        sendJson(response, 401, { error: 'MCP_HTTP_UNAUTHENTICATED' });
+        return;
+      }
+      if (options.rateLimit) {
+        let admitted: boolean;
+        try {
+          admitted = await options.rateLimit(principal);
+        } catch {
+          await audit(principal, 'unavailable', request);
+          sendJson(response, 503, { error: 'MCP_HTTP_UNAVAILABLE' });
+          return;
+        }
+        if (!admitted) {
+          await audit(principal, 'rate_limited', request);
+          sendJson(response, 429, { error: 'MCP_HTTP_RATE_LIMITED' });
+          return;
+        }
+      }
+      const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+      if (pathname !== '/mcp') {
+        await audit(principal, 'not_found', request);
+        sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
+        return;
+      }
+      if (request.method !== 'POST') {
+        await audit(principal, 'method_not_allowed', request);
+        sendJson(response, 405, { error: 'MCP_HTTP_METHOD_NOT_ALLOWED' });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJson(request, maxBytes);
+      } catch (error) {
+        const tooLarge = error instanceof Error && error.message === 'MCP_HTTP_REQUEST_TOO_LARGE';
+        await audit(principal, tooLarge ? 'request_too_large' : 'body_invalid', request);
+        sendJson(response, tooLarge ? 413 : 400, {
+          error: tooLarge ? 'MCP_HTTP_REQUEST_TOO_LARGE' : 'MCP_HTTP_BODY_INVALID',
+        });
+        return;
+      }
+      let mcpServer: OpenSlackMcpServer | undefined;
+      try {
+        const context = await options.createContext(principal);
+        mcpServer = createMcpServer(context, principal, request);
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        await mcpServer.sdkServer.connect(transport);
+        await transport.handleRequest(request, response, body);
+        await audit(principal, 'completed', request);
+      } catch {
+        await audit(principal, 'unavailable', request);
+        failUnavailableRequest(response);
+      } finally {
+        await mcpServer?.close().catch(() => undefined);
+      }
     } catch {
-      sendJson(response, 400, { error: 'MCP_HTTP_BODY_INVALID' });
-      return;
-    }
-    let principal: OpenSlackMcpHttpPrincipal | undefined;
-    try {
-      principal = await options.authorize(request);
-    } catch {
-      await audit(undefined, 'unauthenticated', undefined, request);
-      sendJson(response, 401, { error: 'MCP_HTTP_UNAUTHENTICATED' });
-      return;
-    }
-    if (!validPrincipal(principal)) {
-      await audit(undefined, 'unauthenticated', undefined, request);
-      sendJson(response, 401, { error: 'MCP_HTTP_UNAUTHENTICATED' });
-      return;
-    }
-    if (options.rateLimit && !(await options.rateLimit(principal))) {
-      await audit(principal, 'rate_limited', undefined, request);
-      sendJson(response, 429, { error: 'MCP_HTTP_RATE_LIMITED' });
-      return;
-    }
-    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
-    if (pathname !== '/mcp') {
-      await audit(principal, 'not_found', undefined, request);
-      sendJson(response, 404, { error: 'MCP_HTTP_NOT_FOUND' });
-      return;
-    }
-    if (request.method !== 'POST') {
-      await audit(principal, 'method_not_allowed', undefined, request);
-      sendJson(response, 405, { error: 'MCP_HTTP_METHOD_NOT_ALLOWED' });
-      return;
-    }
-    let body: unknown;
-    try {
-      body = await readJson(request, maxBytes);
-    } catch (error) {
-      const tooLarge = error instanceof Error && error.message === 'MCP_HTTP_REQUEST_TOO_LARGE';
-      await audit(principal, tooLarge ? 'request_too_large' : 'body_invalid', undefined, request);
-      sendJson(response, tooLarge ? 413 : 400, {
-        error: tooLarge ? 'MCP_HTTP_REQUEST_TOO_LARGE' : 'MCP_HTTP_BODY_INVALID',
-      });
-      return;
-    }
-    let mcpServer: OpenSlackMcpServer | undefined;
-    try {
-      const context = await options.createContext(principal);
-      mcpServer = createMcpServer(context, principal);
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      await mcpServer.sdkServer.connect(transport);
-      await transport.handleRequest(request, response, body);
-      await audit(principal, 'completed', undefined, request);
-    } catch {
-      await audit(principal, 'unavailable', undefined, request);
-      sendJson(response, 503, { error: 'MCP_HTTP_UNAVAILABLE' });
-    } finally {
-      await mcpServer?.close().catch(() => undefined);
+      failUnavailableRequest(response);
     }
   };
 }
@@ -312,7 +357,13 @@ export function createOpenSlackMcpHttpServer(options: OpenSlackMcpHttpHostOption
 } {
   const handler = createOpenSlackMcpHttpHandler(options);
   const server = createServer((request, response) => {
-    void handler(request, response);
+    void handler(request, response).catch(() => {
+      if (!response.headersSent) {
+        sendJson(response, 503, { error: 'MCP_HTTP_UNAVAILABLE' });
+      } else if (!response.destroyed) {
+        response.destroy();
+      }
+    });
   });
   return {
     server,

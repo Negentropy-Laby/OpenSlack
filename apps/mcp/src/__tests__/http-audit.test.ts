@@ -109,6 +109,33 @@ describe('persistent MCP HTTP audit sink', () => {
     expect(readFileSync(path, 'utf8').trimEnd().split('\n')).toHaveLength(1);
   });
 
+  it('projects human-attestation metadata outcomes and challenge ids without secrets', () => {
+    for (const outcome of ['conflict', 'expired'] as const) {
+      expect(
+        projectMcpHttpAuditEvent(
+          event({
+            path: '/human-attestations/human-attestation-1',
+            outcome,
+            challengeId: 'human-attestation-1',
+            confirmation: 'APPROVE',
+            reason: 'must-not-project',
+          } as unknown as OpenSlackMcpHttpAuditEvent),
+        ),
+      ).toEqual({
+        at: '2026-08-15T00:00:00.000Z',
+        principal: { subject: 'subject-1', workspaceId: 'workspace-1', tenantId: 'tenant-1' },
+        method: 'POST',
+        path: '/human-attestations/human-attestation-1',
+        outcome,
+        toolName: 'openslack_decide_workflow_approval',
+        challengeId: 'human-attestation-1',
+      });
+    }
+    expect(() => projectMcpHttpAuditEvent(event({ challengeId: '../secret' }))).toThrow(
+      'MCP_HTTP_AUDIT_EVENT_INVALID:challengeId',
+    );
+  });
+
   it('rejects hard-linked audit files and enforces owner-only permissions on reopening', async () => {
     const path = temporaryPath();
     const first = await openPersistentMcpHttpAuditSink({ path });

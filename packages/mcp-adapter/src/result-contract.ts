@@ -125,7 +125,7 @@ const SOURCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/?#@+-]*$/;
 const CANONICAL_TIMESTAMP_PATTERN =
   /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$/;
 const TYPED_EVIDENCE_PATTERN =
-  /^(?:event|query|artifact|test|repo|workflow-run|run|plan|issue|pr|decision|handoff|notification|assumption|fixture):[A-Za-z0-9][A-Za-z0-9._~:/@+?%=&-]{0,499}$/;
+  /^(?:event|query|artifact|test|repo|workflow-run|workflow-draft|workflow-definition|run|plan|issue|pr|decision|handoff|notification|assumption|fixture):[A-Za-z0-9][A-Za-z0-9._~:/@+?%=&-]{0,499}$/;
 const COMMIT_EVIDENCE_PATTERN = /^commit:[0-9a-f]{40}$/i;
 const VERSIONED_REPO_EVIDENCE_PATTERN =
   /^repo:((?:(?!\.{1,2}\/)[A-Za-z0-9._-]+\/)*(?!\.{1,2}#)[A-Za-z0-9._-]+)#[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;

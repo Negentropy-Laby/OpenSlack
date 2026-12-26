@@ -39,6 +39,13 @@ Governed mutations compile to immutable plans with separate confirmation capabil
 Workflow effect decisions require independent approval evidence. Client-side auto-run or
 tool-annotation hints do not satisfy any of these gates.
 
+HTTP audit covers authentication failures, throttling, tool authorization decisions, and every
+remote human-attestation outcome. Records contain only verified principal metadata, method,
+pathname, outcome, tool name or challenge id; confirmation words, reasoning, request bodies, and
+credentials are excluded. A failed audit write is an unavailable request, not a silent success.
+Unknown OIDC key ids are subject to refresh cooldown and a bounded negative cache, preventing a
+bearer-token holder from forcing unbounded discovery/JWKS fetches.
+
 `openslack.mcp_result.v2` and MCP annotations are data for the client, not grants. Errors and
 denials must fail closed without switching to a more permissive profile. Audit records use the
 verified principal, not a caller-supplied display name.

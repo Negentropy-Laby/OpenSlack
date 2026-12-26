@@ -58,6 +58,8 @@ export interface OpenSlackMcpToolCallResult {
 
 export interface OpenSlackMcpCoreOptions {
   readonly timeoutMs?: number;
+  readonly workflowApprovalTimeoutMs?: number;
+  readonly workflowAuthoringTimeoutMs?: number;
   readonly maxOutputBytes?: number;
   /** Host-supplied authorization gate evaluated before any tool executes. */
   readonly authorizeTool?: (toolName: string, args: unknown) => boolean | Promise<boolean>;
@@ -66,6 +68,10 @@ export interface OpenSlackMcpCoreOptions {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MIN_TIMEOUT_MS = 100;
 const MAX_TIMEOUT_MS = 30_000;
+const DEFAULT_WORKFLOW_APPROVAL_TIMEOUT_MS = 300_000;
+const DEFAULT_WORKFLOW_AUTHORING_TIMEOUT_MS = 330_000;
+const MIN_WORKFLOW_DECISION_TIMEOUT_MS = 1_000;
+const MAX_WORKFLOW_DECISION_TIMEOUT_MS = 3_600_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 512 * 1024;
 const MIN_MAX_OUTPUT_BYTES = 16 * 1024;
 const MAX_MAX_OUTPUT_BYTES = 512 * 1024;
@@ -429,6 +435,8 @@ function assertFrozenCatalog(
 export class OpenSlackMcpCore {
   readonly #context: OpenSlackMcpContext;
   readonly #timeoutMs: number;
+  readonly #workflowApprovalTimeoutMs: number;
+  readonly #workflowAuthoringTimeoutMs: number;
   readonly #maxOutputBytes: number;
   readonly #catalog: ReturnType<typeof getOpenSlackToolCatalog>;
   readonly #authorizeTool:
@@ -456,6 +464,20 @@ export class OpenSlackMcpCore {
       MIN_TIMEOUT_MS,
       MAX_TIMEOUT_MS,
       'timeoutMs',
+    );
+    this.#workflowApprovalTimeoutMs = boundedInteger(
+      options.workflowApprovalTimeoutMs,
+      DEFAULT_WORKFLOW_APPROVAL_TIMEOUT_MS,
+      MIN_WORKFLOW_DECISION_TIMEOUT_MS,
+      MAX_WORKFLOW_DECISION_TIMEOUT_MS,
+      'workflowApprovalTimeoutMs',
+    );
+    this.#workflowAuthoringTimeoutMs = boundedInteger(
+      options.workflowAuthoringTimeoutMs,
+      DEFAULT_WORKFLOW_AUTHORING_TIMEOUT_MS,
+      MIN_WORKFLOW_DECISION_TIMEOUT_MS,
+      MAX_WORKFLOW_DECISION_TIMEOUT_MS,
+      'workflowAuthoringTimeoutMs',
     );
     this.#maxOutputBytes = boundedInteger(
       options.maxOutputBytes,
@@ -514,7 +536,12 @@ export class OpenSlackMcpCore {
     let mutationMetadata: GovernedMutationToolResult | WorkflowApprovalToolResult | undefined;
     try {
       const controller = new AbortController();
-      const deadlineAt = new Date(callTime.getTime() + this.#timeoutMs).toISOString();
+      const effectiveTimeoutMs = workflowApproval
+        ? this.#workflowApprovalTimeoutMs
+        : workflowAuthoring
+          ? this.#workflowAuthoringTimeoutMs
+          : this.#timeoutMs;
+      const deadlineAt = new Date(callTime.getTime() + effectiveTimeoutMs).toISOString();
       if (demoReset) {
         result = await withTimeout(
           Promise.resolve(
@@ -553,9 +580,12 @@ export class OpenSlackMcpCore {
         );
         result = mutationMetadata.result;
       } else if (workflowApproval) {
-        const executionDeadlineAt = new Date(
-          callTime.getTime() + Math.max(50, Math.floor(this.#timeoutMs * 0.8)),
-        ).toISOString();
+        const decisionBudgetMs = Math.max(
+          MIN_WORKFLOW_DECISION_TIMEOUT_MS / 2,
+          this.#workflowApprovalTimeoutMs -
+            Math.min(2_000, Math.floor(this.#workflowApprovalTimeoutMs * 0.1)),
+        );
+        const executionDeadlineAt = new Date(callTime.getTime() + decisionBudgetMs).toISOString();
         mutationMetadata = await withTimeout(
           callWorkflowApprovalTool(
             workflowApproval,
@@ -565,7 +595,7 @@ export class OpenSlackMcpCore {
               deadlineAt: executionDeadlineAt,
             }),
           ),
-          this.#timeoutMs,
+          this.#workflowApprovalTimeoutMs,
           controller,
           'WORKFLOW_APPROVAL_TIMEOUT',
         );
@@ -576,8 +606,9 @@ export class OpenSlackMcpCore {
             this.#context,
             workflowAuthoring as OpenSlackWorkflowAuthoringToolName,
             input,
+            Object.freeze({ signal: controller.signal, deadlineAt }),
           ),
-          this.#timeoutMs,
+          this.#workflowAuthoringTimeoutMs,
           controller,
           'WORKFLOW_AUTHORING_TIMEOUT',
         );
@@ -687,6 +718,11 @@ export class OpenSlackMcpCore {
           const safe = safeToolError(error);
           result = toolErrorResult(safe);
         }
+      } else if (workflowAuthoring && error instanceof ToolDeadlineExceededError) {
+        result = failedResult(
+          'WORKFLOW_AUTHORING_TIMEOUT',
+          'The workflow authoring deadline expired; the request was cancelled and scratch state will be cleaned.',
+        );
       } else {
         const safe = safeToolError(error);
         result = toolErrorResult(safe);

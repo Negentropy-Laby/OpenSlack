@@ -66,20 +66,19 @@ function validateJwks(value: Record<string, unknown>): OidcJwks {
   if (!Array.isArray(keys) || keys.length === 0 || keys.length > 1024) throw new Error(OIDC_ERROR);
   const validated: JsonWebKey[] = [];
   for (const candidate of keys) {
-    if (!isRecord(candidate) || 'd' in candidate) throw new Error(OIDC_ERROR);
+    if (!isRecord(candidate)) continue;
+    if ('d' in candidate) throw new Error(OIDC_ERROR);
     const kid = candidate.kid;
-    if (typeof kid !== 'string' || kid.length === 0 || kid.length > 256)
-      throw new Error(OIDC_ERROR);
-    if (candidate.kty !== 'RSA' && candidate.kty !== 'EC') throw new Error(OIDC_ERROR);
-    if (candidate.use !== undefined && candidate.use !== 'sig') throw new Error(OIDC_ERROR);
-    if (
-      candidate.alg !== undefined &&
-      (typeof candidate.alg !== 'string' || !SAFE_ALGORITHMS.has(candidate.alg))
-    ) {
-      throw new Error(OIDC_ERROR);
+    if (typeof kid !== 'string' || kid.length === 0 || kid.length > 256) continue;
+    if (candidate.kty !== 'RSA' && candidate.kty !== 'EC') continue;
+    if (candidate.kty === 'EC' && candidate.crv !== 'P-256') continue;
+    if (candidate.use !== undefined && candidate.use !== 'sig') continue;
+    if (candidate.alg !== undefined) {
+      if (typeof candidate.alg !== 'string' || !SAFE_ALGORITHMS.has(candidate.alg)) continue;
     }
     validated.push(Object.freeze({ ...candidate }) as JsonWebKey);
   }
+  if (validated.length === 0) throw new Error(OIDC_ERROR);
   return Object.freeze({ keys: Object.freeze(validated) });
 }
 

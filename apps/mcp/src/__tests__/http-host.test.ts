@@ -206,9 +206,170 @@ describe('OpenSlack MCP stateless HTTP host', () => {
     now = 1000;
     expect(consume(principal)).toBe(true);
     expect(consume({ ...principal, subject: 'subject-2' })).toBe(true);
+    expect(consume({ ...principal, subject: 'subject-3' })).toBe(false);
+    now = 2000;
     expect(consume({ ...principal, subject: 'subject-3' })).toBe(true);
     expect(() => createMcpHttpRateLimiter({ capacity: 0, refillPerSecond: 1 })).toThrow(
       'MCP_HTTP_RATE_LIMIT_CONFIG_INVALID',
     );
+  });
+
+  it('never refreshes an exhausted principal by evicting it for a new principal', () => {
+    let now = 0;
+    const consume = createMcpHttpRateLimiter({
+      capacity: 1,
+      refillPerSecond: 1,
+      maxPrincipals: 2,
+      now: () => now,
+    });
+    const principal = (subject: string) => ({
+      subject,
+      workspaceId: 'workspace-1',
+      tenantId: 'tenant-1',
+      scopes: ['workflow:read'],
+    });
+    expect(consume(principal('a'))).toBe(true);
+    expect(consume(principal('a'))).toBe(false);
+    expect(consume(principal('b'))).toBe(true);
+    expect(consume(principal('b'))).toBe(false);
+    expect(consume(principal('c'))).toBe(false);
+    expect(consume(principal('a'))).toBe(false);
+    now = 1000;
+    expect(consume(principal('c'))).toBe(true);
+  });
+
+  it('returns 503 and audits unavailable when quota admission rejects, then keeps serving', async () => {
+    const events: Array<{ outcome: string; method: string; path: string }> = [];
+    let rejectQuota = true;
+    const host = createOpenSlackMcpHttpServer({
+      authorize: async () => ({
+        subject: 'subject-1',
+        workspaceId: 'workspace-1',
+        tenantId: 'tenant-1',
+        scopes: ['workflow:read'],
+      }),
+      authorizeTool: () => true,
+      audit: (event) => {
+        events.push({ outcome: event.outcome, method: event.method, path: event.path });
+      },
+      rateLimit: async () => {
+        if (rejectQuota) throw new Error('quota backend unavailable');
+        return true;
+      },
+      createContext: async () =>
+        createOpenSlackMcpContext({
+          workspaceRoot: process.cwd(),
+          operator: {} as OperatorApplicationContextPort,
+        }),
+    });
+    await new Promise<void>((resolve) => host.server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = host.server.address();
+      if (address === null || typeof address === 'string') throw new Error('missing address');
+      const url = `http://127.0.0.1:${address.port}/mcp`;
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      };
+      const failed = await fetch(url, { method: 'POST', headers, body: '{}' });
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toEqual({ error: 'MCP_HTTP_UNAVAILABLE' });
+      expect(events.at(-1)).toEqual({ outcome: 'unavailable', method: 'POST', path: '/mcp' });
+      rejectQuota = false;
+      const listed = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      });
+      expect(listed.status).toBe(200);
+      expect(events.at(-1)?.outcome).toBe('completed');
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('records tool authorization with the real request method/path and denies execution on audit failure', async () => {
+    const events: Array<{
+      outcome: string;
+      method: string;
+      path: string;
+      toolName?: string;
+    }> = [];
+    let allowed = false;
+    let failToolAudit = false;
+    const host = createOpenSlackMcpHttpServer({
+      authorize: async () => ({
+        subject: 'subject-1',
+        workspaceId: 'workspace-1',
+        tenantId: 'tenant-1',
+        scopes: ['workflow:read'],
+      }),
+      authorizeTool: () => allowed,
+      audit: (event) => {
+        if (failToolAudit && event.outcome.startsWith('tool_')) {
+          throw new Error('audit sink unavailable');
+        }
+        events.push({
+          outcome: event.outcome,
+          method: event.method,
+          path: event.path,
+          ...(event.toolName === undefined ? {} : { toolName: event.toolName }),
+        });
+      },
+      createContext: async () =>
+        createOpenSlackMcpContext({
+          workspaceRoot: process.cwd(),
+          operator: {} as OperatorApplicationContextPort,
+        }),
+    });
+    await new Promise<void>((resolve) => host.server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = host.server.address();
+      if (address === null || typeof address === 'string') throw new Error('missing address');
+      const url = `http://127.0.0.1:${address.port}/mcp`;
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      };
+      const call = () =>
+        fetch(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: {
+              name: 'openslack_list_work_items',
+              arguments: { sinceHours: 1, limit: 1 },
+            },
+          }),
+        });
+      await call();
+      expect(events).toContainEqual({
+        outcome: 'tool_denied',
+        method: 'POST',
+        path: '/mcp',
+        toolName: 'openslack_list_work_items',
+      });
+      allowed = true;
+      await call();
+      expect(events).toContainEqual({
+        outcome: 'tool_authorized',
+        method: 'POST',
+        path: '/mcp',
+        toolName: 'openslack_list_work_items',
+      });
+      failToolAudit = true;
+      const before = events.filter((event) => event.outcome === 'tool_authorized').length;
+      const failed = await call();
+      const body = await failed.text();
+      expect(
+        failed.status === 503 || body.includes('error') || body.includes('"isError":true'),
+      ).toBe(true);
+      expect(events.filter((event) => event.outcome === 'tool_authorized')).toHaveLength(before);
+    } finally {
+      await host.close();
+    }
   });
 });

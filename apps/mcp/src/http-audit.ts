@@ -12,10 +12,13 @@ const OUTCOMES = new Set<OpenSlackMcpHttpAuditEvent['outcome']>([
   'tool_authorized',
   'tool_denied',
   'rate_limited',
+  'conflict',
+  'expired',
   'completed',
   'unavailable',
 ]);
 const BOUNDED_METHOD = /^[A-Z]{1,16}$/u;
+const BOUNDED_CHALLENGE_ID = /^[A-Za-z0-9-]{1,128}$/u;
 
 export interface PersistentMcpHttpAuditSinkOptions {
   /** Existing owner-only file location; the sink appends and never rewrites history. */
@@ -58,6 +61,12 @@ export function projectMcpHttpAuditEvent(
   if (!path.startsWith('/') || path.includes('?') || path.includes('#')) {
     throw new Error('MCP_HTTP_AUDIT_EVENT_INVALID:path');
   }
+  if (
+    event.challengeId !== undefined &&
+    (typeof event.challengeId !== 'string' || !BOUNDED_CHALLENGE_ID.test(event.challengeId))
+  ) {
+    throw new Error('MCP_HTTP_AUDIT_EVENT_INVALID:challengeId');
+  }
   return Object.freeze({
     at,
     method,
@@ -73,6 +82,7 @@ export function projectMcpHttpAuditEvent(
           }),
         }),
     ...(event.toolName === undefined ? {} : { toolName: bounded(event.toolName, 'toolName', 256) }),
+    ...(event.challengeId === undefined ? {} : { challengeId: event.challengeId }),
   });
 }
 

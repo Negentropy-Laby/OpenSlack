@@ -354,7 +354,7 @@ function harness(
   };
 }
 
-async function approvalHarness(workspaceRoot: string) {
+async function approvalHarness(workspaceRoot: string, attestationDelayMs = 0) {
   const base = harness(workspaceRoot);
   const approvalRoot = join(workspaceRoot, 'workflow-effect-approvals');
   mkdirSync(approvalRoot);
@@ -365,12 +365,15 @@ async function approvalHarness(workspaceRoot: string) {
     maxBindingTtlMs: 60_000,
   });
   const attest = vi.fn(
-    (
+    async (
       request: Parameters<
         ReturnType<typeof createOpenSlackWorkflowApprovalAttestationPort>['attest']
       >[0],
-    ) =>
-      authority.issueHumanDecisionBinding({
+    ) => {
+      if (attestationDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, attestationDelayMs));
+      }
+      return authority.issueHumanDecisionBinding({
         principalId: 'human.interviewer',
         capability: request.requiredCapability,
         runId: request.runId,
@@ -382,7 +385,8 @@ async function approvalHarness(workspaceRoot: string) {
         expiresAt: new Date(
           Math.min(Date.now() + 30_000, Date.parse(request.approvalExpiresAt)),
         ).toISOString(),
-      }),
+      });
+    },
   );
   const attestation = createOpenSlackWorkflowApprovalAttestationPort(attest);
   const store = new LocalWorkflowEffectApprovalStore(approvalRoot, authority);
@@ -1103,6 +1107,43 @@ describe('governed MCP mutation profile', () => {
 });
 
 describe('governed mutation failure classification', () => {
+  it('uses a human-scale approval deadline independent of the generic tool timeout', async () => {
+    const workspaceRoot = root();
+    const slowHuman = await approvalHarness(workspaceRoot, 180);
+    const core = new OpenSlackMcpCore(slowHuman.context, {
+      timeoutMs: 100,
+      workflowApprovalTimeoutMs: 1_000,
+    });
+    const decided = await core.callTool('openslack_decide_workflow_approval', {
+      runId: 'run-contract-001',
+      approvalId: 'approval-security-review',
+      decision: 'approved',
+      reason: 'Human reviewed the exact workflow effect.',
+    });
+    expect(decided.structuredContent.status).toBe('completed');
+
+    const expiredRoot = root();
+    const tooSlow = await approvalHarness(expiredRoot, 1_200);
+    const expiredCore = new OpenSlackMcpCore(tooSlow.context, {
+      timeoutMs: 100,
+      workflowApprovalTimeoutMs: 1_000,
+    });
+    const timedOut = await expiredCore.callTool('openslack_decide_workflow_approval', {
+      runId: 'run-contract-001',
+      approvalId: 'approval-security-review',
+      decision: 'approved',
+      reason: 'Human reviewed too late.',
+    });
+    expect(timedOut.structuredContent.governance).toMatchObject({
+      blocker: 'WORKFLOW_APPROVAL_RECONCILIATION_REQUIRED',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(await tooSlow.store.read('run-contract-001', 'approval-security-review')).toMatchObject({
+      status: 'pending',
+      revision: 0,
+    });
+  }, 15_000);
+
   it.each([
     'GOVERNED_PLAN_STORE_BUSY',
     'GOVERNED_PLAN_STORE_CAS_MISMATCH',

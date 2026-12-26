@@ -8,7 +8,6 @@ export interface PostgresMcpHttpQuotaOptionsBase {
   readonly capacity: number;
   readonly refillPerSecond: number;
   readonly maxPrincipals?: number;
-  readonly now?: () => number;
 }
 
 export type PostgresMcpHttpQuotaOptions =
@@ -40,6 +39,16 @@ CREATE TABLE IF NOT EXISTS ${TABLE} (
 interface BucketRow extends QueryResultRow {
   readonly tokens: number;
   readonly updated_at: string;
+}
+
+interface ClockRow extends QueryResultRow {
+  readonly now_ms: string;
+}
+
+interface CandidateRow extends BucketRow {
+  readonly tenant_id: string;
+  readonly workspace_id: string;
+  readonly subject: string;
 }
 
 function keyPart(value: unknown, name: string, maximum: number): string {
@@ -75,7 +84,6 @@ export async function openPostgresMcpHttpQuota(
   options: PostgresMcpHttpQuotaOptions,
 ): Promise<PostgresMcpHttpQuota> {
   const maxPrincipals = options.maxPrincipals ?? 100_000;
-  const now = options.now ?? Date.now;
   if (
     !Number.isInteger(options.capacity) ||
     options.capacity < 1 ||
@@ -133,9 +141,6 @@ export async function openPostgresMcpHttpQuota(
       const tenantId = keyPart(principal?.tenantId, 'tenantId', 160);
       const workspaceId = keyPart(principal?.workspaceId, 'workspaceId', 160);
       const subject = subjectPart(principal?.subject);
-      const at = now();
-      if (!Number.isFinite(at) || at < 0) throw new Error('MCP_HTTP_QUOTA_CLOCK_INVALID');
-      const atInteger = Math.trunc(at);
       let client: PoolClient | undefined;
       try {
         client = await pool.connect();
@@ -144,32 +149,57 @@ export async function openPostgresMcpHttpQuota(
           await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
             JSON.stringify([tenantId, workspaceId, subject]),
           ]);
+          const clock = await client.query<ClockRow>(
+            'SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS now_ms',
+          );
+          const atInteger = Number(clock.rows[0]!.now_ms);
+          if (!Number.isSafeInteger(atInteger) || atInteger < 0) {
+            throw new Error('MCP_HTTP_QUOTA_CLOCK_INVALID');
+          }
+          const at = atInteger;
           const current = await client.query<BucketRow>(
             `SELECT tokens, updated_at::text AS updated_at FROM ${TABLE}
              WHERE tenant_id = $1 AND workspace_id = $2 AND subject = $3`,
             [tenantId, workspaceId, subject],
           );
           let tokens: number;
+          let admitted: boolean;
           if (current.rows.length === 0) {
+            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+              'openslack:mcp-http-quota:capacity',
+            ]);
             const count = await client.query<{ count: string }>(
               `SELECT count(*)::text AS count FROM ${TABLE}`,
             );
             if (Number(count.rows[0]!.count) >= maxPrincipals) {
+              const candidate = await client.query<CandidateRow>(
+                `SELECT tenant_id, workspace_id, subject, tokens, updated_at::text AS updated_at
+                 FROM ${TABLE}
+                 WHERE LEAST($1::double precision, tokens + GREATEST(0, $2::double precision - updated_at::double precision) / 1000.0 * $3::double precision) >= $1::double precision
+                 ORDER BY updated_at ASC, subject ASC
+                 LIMIT 1`,
+                [options.capacity, at, options.refillPerSecond],
+              );
+              const evict = candidate.rows[0];
+              if (evict === undefined) {
+                await client.query('COMMIT');
+                return false;
+              }
               await client.query(
-                `DELETE FROM ${TABLE} WHERE (tenant_id, workspace_id, subject) IN (
-                   SELECT tenant_id, workspace_id, subject FROM ${TABLE}
-                   ORDER BY updated_at ASC, subject ASC LIMIT 1
-                 )`,
+                `DELETE FROM ${TABLE} WHERE tenant_id = $1 AND workspace_id = $2 AND subject = $3`,
+                [evict.tenant_id, evict.workspace_id, evict.subject],
               );
             }
             tokens = options.capacity;
+            admitted = tokens >= 1;
+            if (admitted) tokens -= 1;
           } else {
             const row = current.rows[0]!;
             const elapsed = Math.max(0, at - Number(row.updated_at)) / 1000;
             tokens = Math.min(options.capacity, row.tokens + elapsed * options.refillPerSecond);
+            admitted = tokens >= 1;
+            if (admitted) tokens -= 1;
           }
-          const admitted = tokens >= 1;
-          if (admitted) tokens -= 1;
           await client.query(
             `INSERT INTO ${TABLE} (tenant_id, workspace_id, subject, tokens, updated_at)
              VALUES ($1, $2, $3, $4, $5)

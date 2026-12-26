@@ -47,6 +47,24 @@ authoring profile.
 - The client permission prompt or automatic approval setting is not OpenSlack authorization.
 - A read-only transport actor is a label for projections, not a registry principal.
 
+## Timeouts, audit, and state
+
+- Human-attested workflow decisions use `workflowApprovalTimeoutMs` (default 300 seconds,
+  configured with `--workflow-approval-timeout-ms` or
+  `OPENSLACK_MCP_HUMAN_APPROVAL_TIMEOUT_MS`), independently of the generic MCP tool timeout.
+- Workflow-authoring calls use `workflowAuthoringTimeoutMs` (default 330 seconds, configured with
+  `--workflow-authoring-timeout-ms` or `OPENSLACK_MCP_AUTHORING_TIMEOUT_MS`) and propagate
+  cancellation and deadlines into dry-run capability execution.
+- Persistent HTTP audit records the real request method/path for tool authorization and records
+  metadata-only outcomes for every human-attestation response, including conflicts and expiry.
+  Audit never contains confirmation words, reasons, request bodies, or credentials. Audit sink
+  failure fails closed rather than silently dropping the record.
+- When governed mutation uses a separate writable state root, read projections for events,
+  operator plans, graph, workflow runs, and related mutable state use that same root; static
+  workspace configuration remains read from the workspace.
+- The `mcp-http` Helm chart rejects `replicaCount > 1` while governed mutation is enabled because
+  governed plans, scenarios, events, approvals, and human challenges are pod-local.
+
 ## Results and annotations
 
 Every tool returns the versioned `openslack.mcp_result.v2` envelope with stable structured

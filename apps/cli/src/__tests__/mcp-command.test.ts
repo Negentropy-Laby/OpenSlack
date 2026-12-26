@@ -58,6 +58,8 @@ describe('mcp command', () => {
       '--principal-ref',
       '--human-principal',
       '--workspace-id',
+      '--workflow-approval-timeout-ms',
+      '--workflow-authoring-timeout-ms',
       '--harness-task-host',
       '--harness-worker-binding',
       '--graph-read-mirror-origin',

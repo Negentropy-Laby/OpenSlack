@@ -867,6 +867,8 @@ are fixed at process startup; use a new process and client session to discover a
 | `openslack mcp serve --stdio --profile agent-bound --principal-ref <agent-id>`                                 | Bind an active registered agent principal with matching runtime identity and permissions; 16 tools. |
 | `openslack mcp serve --stdio --profile human-attested --principal-ref <agent-id> --human-principal <human-id>` | Add independent local TTY human attestation to the governed profile; 17 tools.                      |
 | `openslack mcp serve --stdio --profile workflow-authoring --principal-ref <agent-id>`                          | Author, validate, preview, dry-run, and publish untrusted workflow drafts; 21 tools on this branch. |
+| `openslack mcp serve --stdio --profile human-attested ... --workflow-approval-timeout-ms <ms>`                 | Set the human decision window (default 300000; 1000–3600000).                                       |
+| `openslack mcp serve --stdio --profile workflow-authoring ... --workflow-authoring-timeout-ms <ms>`            | Set the authoring call/dry-run deadline (default 330000; 1000–3600000).                             |
 | `openslack mcp attestation status`                                                                             | Inspect local human-subject mapping status.                                                         |
 | `openslack mcp attestation bind-local-subject --human-principal <human-id> --confirm`                          | Bind the current local OS subject to a human principal assertion.                                   |
 
