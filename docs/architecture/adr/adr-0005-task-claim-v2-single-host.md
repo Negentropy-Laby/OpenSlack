@@ -208,4 +208,4 @@ implementation or deployment steps.
   regression, hosted CI, human GitHub review, merge and release.
 
 No C1 service code, SQL migration, new action registration, identity or live
-effect was performed for this proposal.
+effect was performed as part of this accepted architecture decision.

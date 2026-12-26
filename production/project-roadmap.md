@@ -23,7 +23,7 @@ generated: true
 <!-- prettier-ignore -->
 | Work item | Title | Status | Planned owner | Scope | Blockers |
 | --- | --- | --- | --- | --- | --- |
-| issue-411 | Go Workflow R-EXT preparation and authenticated qualification | blocked | codex_qualification_rext | workflow-runtime | fresh_qualification_claim_and_current_runtime_binding_required<br>provider_input_plus_output_total_token_hard_bound_unverified<br>authenticated_external_run_resume_evidence_missing<br>restart_and_actual_600_second_drain_evidence_missing |
+| issue-411 | Go Workflow R-EXT preparation and authenticated qualification | reconciliation_required | codex_qualification_rext | workflow-runtime | fresh_qualification_claim_and_current_runtime_binding_required<br>provider_input_plus_output_total_token_hard_bound_unverified<br>authenticated_external_run_resume_evidence_missing<br>restart_and_actual_600_second_drain_evidence_missing |
 | issue-427 | Cleanup: public-repository Permit-only qualification (2026-11) | reconciliation_required | unassigned | pr-review-merge | github_issue_closed_without_qualification_acceptance_evidence<br>administrator_public_scope_and_installation<br>fresh_activation_and_one_use_permits |
 | issue-428 | Task Claim v2: close C0 single-host contract and independent review | reconciliation_required | unassigned | github-task-loop | github_issue_closure_disposition_pending<br>c0_contract_review_and_acceptance_pending |
 | issue-429 | Task Claim v2 C1: state kernel and TS/Go canonical conformance | blocked | unassigned | github-task-loop | c0_contract_review_and_acceptance_pending<br>implementation_authorization_pending |

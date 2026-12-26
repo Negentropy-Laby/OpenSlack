@@ -1245,7 +1245,7 @@
       {
         "id": "issue-411",
         "title": "Go Workflow R-EXT preparation and authenticated qualification",
-        "status": "blocked",
+        "status": "reconciliation_required",
         "planned_owner": "codex_qualification_rext",
         "module_or_workstream": "workflow-runtime",
         "execution": {
@@ -1295,9 +1295,11 @@
           "source:befa93921ec0fb83cfe1709f9ee3dd4de67d06df:totalConstraint-unconditionally-denies-SEND_TOTAL_TOKEN_UNVERIFIED",
           "this-preflight:runtime-doctors-only;no-campaign-reserve-or-provider-attempt-created",
           "production/qa/qa-ledger-dual-qualification-2026-11-03.md#2026-11-09-batch-1-implementation-and-scoped-preflight",
-          "claim-repair:2026-12-01:expired-claim-ref-removed;issue-returned-to-ready;label=openslack:ready;latest-expiry:2026-11-03T13:23:46.973Z"
+          "claim-repair:2026-12-01:expired-claim-ref-removed;issue-returned-to-ready;label=openslack:ready;latest-expiry:2026-11-03T13:23:46.973Z",
+          "pr446-repair:workflow-contract-fail-closed:open-issue-411-with-merged-pr-435-requires-reconciliation_required;qualification-blockers-retained",
+          "github:issue-411:open:observed:2026-12-26T02:39:29Z"
         ],
-        "last_verified_at": "2026-12-01T07:33:00Z"
+        "last_verified_at": "2026-12-26T02:39:29Z"
       },
       {
         "id": "issue-427",
@@ -1469,9 +1471,10 @@
         "blockers": ["c1_delivery_pending", "implementation_authorization_pending"],
         "evidence": [
           "github:issue-430:open:blocked",
-          "production/qa/qa-ledger-dual-qualification-2026-11-03.md"
+          "production/qa/qa-ledger-dual-qualification-2026-11-03.md",
+          "github:issue-430:open:observed:2026-12-26T02:39:29Z"
         ],
-        "last_verified_at": "2026-11-03T09:54:58Z"
+        "last_verified_at": "2026-12-26T02:39:29Z"
       },
       {
         "id": "issue-431",
