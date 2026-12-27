@@ -345,7 +345,7 @@ describe('self plugin command', () => {
       const malformed = spawnSync(
         process.execPath,
         ['--import', tsxImport, entry, 'self', 'plugin', 'run', 'fixture', 'ready-count'],
-        { cwd: workspaceRoot },
+        { cwd: workspaceRoot, env: { ...process.env, NODE_NO_WARNINGS: '1' } },
       );
       const stderr = malformed.stderr.toString('utf8');
       expect(malformed.status).toBe(1);
