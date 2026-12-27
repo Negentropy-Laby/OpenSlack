@@ -1084,7 +1084,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"budgetAuthorityOpenapi": {
 			Path:   "services/workflow-control/docs/api/budget-authority-openapi.yaml",
-			SHA256: "c0aa0a9f6bf43c8d84c49b8c63cd951e0f3d5190104d6ff3dd028eca6dceef97",
+			SHA256: "cc9159dc76882c89276203157afe2db9ff1eabdb08f4a428063434b7b4952325",
 		},
 		"workflowRecoveryContractManifest": {
 			Path:   "packages/workflows/contracts/workflow-recovery/v2/manifest.json",
