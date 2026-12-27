@@ -141,7 +141,9 @@ describe('Kubernetes qualification scripts', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        // Keep the fallback branch hermetic even when the CI host has Helm in
+        // /usr/local/bin or a hosted tool cache.
+        PATH: `${bin}:/usr/bin:/bin`,
         CALL_LOG: log,
         HELM_BIN: '',
         OPENSLACK_K8S_QUALIFY_CONTEXT: 'kind-qualification-test',
