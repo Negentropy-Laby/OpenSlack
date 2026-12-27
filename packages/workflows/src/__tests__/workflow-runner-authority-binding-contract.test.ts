@@ -248,7 +248,7 @@ describe('Workflow Runner GS9-F2a authority-binding contract', () => {
         'go_production_run_store_authority',
         'go_production_user_visible_read_authority',
         'authenticated_external_host_qualification',
-        'qoder',
+        'mcp-client',
         'remote_connector',
         'release',
         'live',

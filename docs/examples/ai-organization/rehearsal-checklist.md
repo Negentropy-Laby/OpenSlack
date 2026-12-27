@@ -55,7 +55,7 @@ Record the exact commit and date for every checked item. Do not reuse evidence f
 - [ ] The offline recorded fallback renders without a model provider or network.
 - [ ] Live and recorded artifacts use the same seven-file contract.
 - [ ] All configured estimates are labeled; unproved revenue is `unknown`.
-- [ ] Qoder permission, OpenSlack action confirmation, and GitHub human approval are explained as
+- [ ] MCP client permission, OpenSlack action confirmation, and GitHub human approval are explained as
       separate gates.
 - [ ] Notification deep-dive says `accepted != delivered` and does not claim default cutover or
       `LIVE_VERIFIED`.

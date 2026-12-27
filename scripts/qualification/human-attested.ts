@@ -22,7 +22,7 @@ import {
 import {
   OPENSLACK_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
-} from '../../packages/qoder-adapter/src/index.js';
+} from '../../packages/mcp-adapter/src/index.js';
 import {
   assertCanonicalTimestamp,
   assertExactRecord,
@@ -38,14 +38,14 @@ export const HUMAN_ATTESTED_QUALIFICATION_SCHEMA =
   'openslack.human_attested_profile_qualification.v1' as const;
 export const HUMAN_ATTESTED_QUALIFICATION_CLAIM = 'HUMAN_ATTESTED_PROFILE_LOCAL_PASS' as const;
 export const HUMAN_ATTESTED_QUALIFICATION_PRINCIPAL = 'human:founder' as const;
-export const HUMAN_ATTESTED_QUALIFICATION_AGENT = 'qoder_qualification_agent' as const;
-export const HUMAN_ATTESTED_QUALIFICATION_WORKSPACE = 'qoder-human-attested-qualification' as const;
+export const HUMAN_ATTESTED_QUALIFICATION_AGENT = 'mcp_qualification_agent' as const;
+export const HUMAN_ATTESTED_QUALIFICATION_WORKSPACE = 'mcp-human-attested-qualification' as const;
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, '..', '..');
 const WORKSPACE_PREFIX = 'openslack-human-attested-qualification-';
-const RUN_ID = 'run-qoder-human-attested-qualification';
-const APPROVAL_ID = 'approval-qoder-human-attested-synthetic-effect';
-const CORRELATION_ID = 'correlation-qoder-human-attested-qualification';
+const RUN_ID = 'run-mcp-human-attested-qualification';
+const APPROVAL_ID = 'approval-mcp-client-human-attested-synthetic-effect';
+const CORRELATION_ID = 'correlation-mcp-human-attested-qualification';
 const WORKFLOW_ID = 'qualification.synthetic.low-risk';
 const DECISION_REASON =
   'Approve the isolated synthetic local effect after reviewing its exact bounded evidence.';
@@ -109,12 +109,12 @@ function workspaceYaml(): string {
   return [
     'schema: openslack.workspace.v1',
     `workspace_id: ${HUMAN_ATTESTED_QUALIFICATION_WORKSPACE}`,
-    'name: Qoder Human Attested Qualification',
+    'name: MCP client Human Attested Qualification',
     'mode: normal',
     'canonical_remote:',
     '  provider: github',
     '  owner: openslack-local',
-    '  repo: qoder-human-attested-qualification',
+    '  repo: mcp-human-attested-qualification',
     '  default_branch: main',
     'workspace:',
     '  root: "."',
@@ -131,7 +131,7 @@ export function humanQualificationRegistryYaml(): string {
   return [
     'schema: openslack.agent_registry.v2',
     `agent_id: ${HUMAN_ATTESTED_QUALIFICATION_AGENT}`,
-    'display_name: Qoder Qualification Agent',
+    'display_name: MCP client Qualification Agent',
     'identity:',
     `  uid: ${HUMAN_ATTESTED_QUALIFICATION_AGENT}-uid`,
     `  principal_id: principal:${HUMAN_ATTESTED_QUALIFICATION_AGENT}`,
@@ -154,7 +154,7 @@ export function humanQualificationRegistryYaml(): string {
     'repositories:',
     '  workspace_repo:',
     '    owner: openslack-local',
-    '    repo: qoder-human-attested-qualification',
+    '    repo: mcp-human-attested-qualification',
     '    default_branch: main',
     'permissions:',
     '  paths:',
@@ -188,7 +188,7 @@ function runtimeIdentityYaml(): string {
     'schema: openslack.agent_runtime_identity.v1',
     `agent_id: ${HUMAN_ATTESTED_QUALIFICATION_AGENT}`,
     `agent_uid: ${HUMAN_ATTESTED_QUALIFICATION_AGENT}-uid`,
-    'run_id: RUN-qoder-human-attested-qualification',
+    'run_id: RUN-mcp-human-attested-qualification',
     'public_key_jwk: null',
     'key_id: null',
     'key_generated_at: null',

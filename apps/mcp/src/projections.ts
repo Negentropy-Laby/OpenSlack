@@ -1,4 +1,4 @@
-import type { OpenSlackReadToolName } from '@openslack/qoder-adapter';
+import type { OpenSlackReadToolName } from '@openslack/mcp-adapter';
 import { RUN_UNAVAILABLE_REASONS } from '@openslack/core/internal/runtime-contracts';
 import { workflowReadMetadata } from './workflow-read-metadata.js';
 
@@ -452,8 +452,8 @@ export function projectToolData(name: OpenSlackReadToolName, value: unknown): Ro
           evidenceRef: text(approval.evidenceRef),
         })),
         semantics: {
-          qoderPermissionIsOpenSlackConfirmation: boolean(
-            row(item.semantics).qoderPermissionIsOpenSlackConfirmation,
+          clientPermissionIsOpenSlackConfirmation: boolean(
+            row(item.semantics).clientPermissionIsOpenSlackConfirmation,
           ),
           openSlackConfirmationIsGithubReview: boolean(
             row(item.semantics).openSlackConfirmationIsGithubReview,

@@ -171,6 +171,23 @@ export function parseManifest(raw: unknown): WorkflowMeta {
     meta.budgetPolicy = obj.budgetPolicy as WorkflowMeta['budgetPolicy'];
   }
 
+  if (obj.workflowSpec !== undefined) {
+    if (typeof obj.workflowSpec !== 'object' || obj.workflowSpec === null) {
+      throw invalidField('workflowSpec', 'Manifest "workflowSpec" must be an object');
+    }
+    const workflowSpec = obj.workflowSpec as Record<string, unknown>;
+    if (
+      workflowSpec.schema !== 'openslack.workflow_spec.compiled.v1' ||
+      typeof workflowSpec.specDigest !== 'string' ||
+      typeof workflowSpec.compilerVersion !== 'string' ||
+      typeof workflowSpec.capabilityCatalogDigest !== 'string' ||
+      typeof workflowSpec.definitionLockDigest !== 'string'
+    ) {
+      throw invalidField('workflowSpec', 'Manifest "workflowSpec" is invalid');
+    }
+    meta.workflowSpec = workflowSpec as unknown as WorkflowMeta['workflowSpec'];
+  }
+
   return meta;
 }
 

@@ -111,10 +111,11 @@ func TestSourceManifestBindsGS6LocalAuthorityWithoutReleaseClaims(t *testing.T) 
 	}
 	wantNonClaims := []string{
 		"CONFIRMATION_AUTHORITY", "EXTERNAL_EFFECT_EXECUTION_AUTHORITY", "LIVE_VERIFIED", "PRODUCTION",
-		"QODER_VERIFIED", "REGISTRY_INCLUSION", "RELEASE", "SIGNED_PROVENANCE", "WORKFLOW_MUTATION_AUTHORITY",
+		"MCP_STDIO_CONFORMANCE_PASS", "REGISTRY_INCLUSION", "RELEASE", "SIGNED_PROVENANCE", "WORKFLOW_MUTATION_AUTHORITY",
 	}
 	actualNonClaims := append([]string(nil), manifest.Scope.NonClaims...)
 	sort.Strings(actualNonClaims)
+	sort.Strings(wantNonClaims)
 	if strings.Join(actualNonClaims, "\n") != strings.Join(wantNonClaims, "\n") {
 		t.Fatalf("source manifest non-claims = %v", manifest.Scope.NonClaims)
 	}

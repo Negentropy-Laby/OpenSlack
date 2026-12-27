@@ -153,7 +153,7 @@ qualification. It does not establish:
   application, budget enforcement, or resume execution;
 - new-record routing, canary, rollback activation, old-record migration, or TypeScript writer
   deletion; or
-- authenticated Qoder Desktop, remote Connector, live effects, release, production readiness,
+- authenticated MCP desktop client, remote Connector, live effects, release, production readiness,
   review closure, or independent human approval.
 
 GS9-B must add an isolated shadow and differential evidence before any read or write cutover. A

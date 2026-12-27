@@ -60,7 +60,7 @@ describe('external plugin build inputs', () => {
     const catalogSource = join(dirname(wireSource), 'harness-tool-catalog.ts');
     for (const name of ['harness-tool-catalog.ts', 'tool-catalog.ts'])
       cpSync(
-        join(packageRoot, '../../packages/qoder-adapter/src', name),
+        join(packageRoot, '../../packages/mcp-adapter/src', name),
         join(dirname(wireSource), name),
       );
     const coreLeaves = ['runtime-contracts', 'owned-file', 'stable-descriptor', 'strict-json'];

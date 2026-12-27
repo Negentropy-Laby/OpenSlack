@@ -74,9 +74,9 @@ describe('previewTaskCreation', () => {
     const preview = previewTaskCreation({
       template: 'docs',
       title: 'Unsupported route',
-      agentType: 'qoder',
+      agentType: 'mcp-client',
     });
-    expect(preview.errors).toContain('Agent type is unsupported: qoder');
+    expect(preview.errors).toContain('Agent type is unsupported: mcp-client');
   });
 
   it('classifies a broad package scope as Red because it reaches protected packages', () => {

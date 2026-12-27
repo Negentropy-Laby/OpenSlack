@@ -366,7 +366,7 @@ export interface RunStoreOptions {
   /**
    * Read-only access is the only ordinary construction mode. The recovery
    * projection mode is internal to the sealed Go-authority worker and may
-   * never be selected from CLI, MCP, Qoder, or environment composition.
+   * never be selected from CLI, MCP, MCP client, or environment composition.
    */
   access: 'read-only' | WorkflowRunStoreRecoveryAccess;
   /** Filesystem abstraction. Defaults to Node.js fs if not provided. */

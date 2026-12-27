@@ -120,6 +120,7 @@ import {
   getWorkflowCatalogEntry,
   renderWorkflowCatalogList,
   renderWorkflowCatalogEntry,
+  WorkflowAuthoringService,
   saveWorkflow,
   saveWorkflowRunScript,
   exportWorkflowSkill,
@@ -1504,6 +1505,160 @@ export function collaborationCommands(): Command {
         process.exit(1);
       }
     });
+
+  const draft = new Command('draft').description(
+    'Author canonical WorkflowSpec drafts and publish validated compiled workflows',
+  );
+
+  draft
+    .command('create')
+    .description('Create an empty or template-seeded WorkflowSpec draft')
+    .option('--prompt <text>', 'Task prompt used as draft objective')
+    .option('--template <id>', 'Template or pattern id used as a seed')
+    .option('--spec-file <path>', 'Read an initial WorkflowSpec JSON object from a file')
+    .action(async (options: { prompt?: string; template?: string; specFile?: string }) => {
+      ensureWorkflowEnabled('authoring');
+      try {
+        const spec =
+          options.specFile !== undefined
+            ? JSON.parse(readFileSync(options.specFile, 'utf-8'))
+            : undefined;
+        const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+        const created = await service.createDraft({
+          ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
+          ...(options.template !== undefined ? { templateId: options.template } : {}),
+          ...(spec !== undefined ? { spec } : {}),
+          provenance: { source: 'cli' },
+        });
+        console.log(`Draft created: ${created.draftId} (revision ${created.revision})`);
+        console.log(`Get: openslack collaboration workflow draft get ${created.draftId}`);
+      } catch (err) {
+        console.error(`Workflow draft create failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    });
+
+  draft
+    .command('get <draftId>')
+    .description('Read a WorkflowSpec draft')
+    .action(async (draftId: string) => {
+      try {
+        const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+        console.log(JSON.stringify(await service.getDraft(draftId), null, 2));
+      } catch (err) {
+        console.error(`Workflow draft get failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    });
+
+  draft
+    .command('update <draftId>')
+    .description('Replace a draft WorkflowSpec with optimistic revision checking')
+    .requiredOption('--revision <n>', 'Expected current draft revision')
+    .requiredOption('--spec-file <path>', 'Read WorkflowSpec JSON from a file')
+    .option('--prompt <text>', 'Update the draft prompt metadata')
+    .action(
+      async (draftId: string, options: { revision: string; specFile: string; prompt?: string }) => {
+        ensureWorkflowEnabled('authoring');
+        try {
+          const revision = Number(options.revision);
+          if (!Number.isSafeInteger(revision) || revision < 1) {
+            throw new Error('revision must be a positive integer');
+          }
+          const spec = JSON.parse(readFileSync(options.specFile, 'utf-8'));
+          const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+          const result = await service.updateDraft({
+            draftId,
+            expectedRevision: revision,
+            spec,
+            ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
+          });
+          console.log(JSON.stringify(result, null, 2));
+        } catch (err) {
+          console.error(`Workflow draft update failed: ${(err as Error).message}`);
+          process.exit(1);
+        }
+      },
+    );
+
+  draft
+    .command('validate <draftId>')
+    .description('Validate a draft WorkflowSpec and print derived policy')
+    .action(async (draftId: string) => {
+      try {
+        const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+        const report = await service.validateDraft(draftId);
+        console.log(JSON.stringify(report, null, 2));
+        if (!report.ok) process.exitCode = 1;
+      } catch (err) {
+        console.error(`Workflow draft validation failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    });
+
+  draft
+    .command('preview <draftId>')
+    .description('Preview a draft WorkflowSpec without executing actions')
+    .action(async (draftId: string) => {
+      try {
+        const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+        const report = await service.previewDraft(draftId);
+        console.log(JSON.stringify(report, null, 2));
+        if (!report.ok) process.exitCode = 1;
+      } catch (err) {
+        console.error(`Workflow draft preview failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    });
+
+  draft
+    .command('dry-run <draftId>')
+    .description('Compile and dry-run a valid draft without real side effects')
+    .option(
+      '--input <key=value>',
+      'Draft input value',
+      (value, previous: string[]) => [...previous, value],
+      [],
+    )
+    .action(async (draftId: string, options: { input: string[] }) => {
+      ensureWorkflowEnabled('authoring');
+      try {
+        const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+        const report = await service.dryRunDraft(draftId, parseInputs(options.input));
+        console.log(JSON.stringify(report, null, 2));
+        if (!report.ok) process.exitCode = 1;
+      } catch (err) {
+        console.error(`Workflow draft dry-run failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    });
+
+  draft
+    .command('publish <draftId>')
+    .description('Compile and publish a validated draft as an untrusted project workflow')
+    .requiredOption('--revision <n>', 'Expected current draft revision')
+    .action(async (draftId: string, options: { revision: string }) => {
+      ensureWorkflowEnabled('authoring');
+      try {
+        const revision = Number(options.revision);
+        if (!Number.isSafeInteger(revision) || revision < 1) {
+          throw new Error('revision must be a positive integer');
+        }
+        const service = new WorkflowAuthoringService({ rootDir: findRepoRoot() });
+        console.log(
+          JSON.stringify(
+            await service.publishDraft({ draftId, expectedRevision: revision }),
+            null,
+            2,
+          ),
+        );
+      } catch (err) {
+        console.error(`Workflow draft publish failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    });
+
+  workflow.addCommand(draft);
 
   const runs = new Command('runs').description('Inspect workflow run and recovery evidence');
 

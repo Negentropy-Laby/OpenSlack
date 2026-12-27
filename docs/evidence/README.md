@@ -19,7 +19,7 @@ and delivery state. Notification Delivery service-local receipts remain inside
 `services/notification-delivery` and are linked rather than rewritten.
 
 - [Notification Delivery evidence](notification-delivery-evidence.md)
-- [Qoder Work evidence](qoder-work-evidence.md)
+- [MCP client evidence](mcp-client-evidence.md)
 - [Live capstone](live-capstone.md)
 - [Reviews](reviews/osek-review.md)
 

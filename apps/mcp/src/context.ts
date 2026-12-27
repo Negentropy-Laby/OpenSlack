@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { workflowReadMetadata } from './workflow-read-metadata.js';
 import { readHarnessExecutionProjection } from './harness-execution.js';
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   BLOCKER_TYPES,
@@ -35,10 +35,12 @@ import {
   type GraphReadAuthorityPort,
   type GraphReadMirrorPort,
 } from '@openslack/organization-graph';
-import type {
-  ActionRegistryPort,
-  ConversationStoreBindingPort,
-  LLMPlannerProviderRegistryPort,
+import {
+  governedPlanStoreRoot,
+  type GovernedPlanRecord,
+  type ActionRegistryPort,
+  type ConversationStoreBindingPort,
+  type LLMPlannerProviderRegistryPort,
 } from '@openslack/operator';
 import {
   classifyPRReport,
@@ -53,7 +55,7 @@ import {
   discoverScenarioPacks,
   type ScenarioPackDiscoveryResult,
 } from '@openslack/scenario-runtime';
-import { getWorkflowRunProgress } from '@openslack/workflows';
+import { getWorkflowRunProgress, type WorkflowAuthoringRepository } from '@openslack/workflows';
 import { parse as parseYaml } from 'yaml';
 import {
   LocalReadBoundError,
@@ -82,6 +84,8 @@ export interface OperatorApplicationContextPort {
 
 export interface BusinessOutcomesReaderInput {
   readonly rootDir: string;
+  readonly workspaceRoot: string;
+  readonly stateRoot: string;
   readonly from?: string;
   readonly to?: string;
   readonly scenarioId?: string;
@@ -124,16 +128,25 @@ export interface OpenSlackReadModelPorts {
 
 export interface OpenSlackMcpContext {
   readonly workspaceRoot: string;
+  readonly stateRoot: string;
   readonly operator: OperatorApplicationContextPort;
   readonly readers: OpenSlackReadModelPorts;
   readonly runtime: OpenSlackMcpRuntimePort;
   readonly governedMutations?: OpenSlackGovernedMutationPort;
   readonly workflowApprovalAuthority?: OpenSlackWorkflowApprovalPort;
   readonly demoReset?: LocalDemoResetPort;
+  /** Explicit agent principal bound to the separate workflow-authoring profile. */
+  readonly workflowAuthoringPrincipal?: string;
+  /** Optional server-owned durable repository; never selected from tool input. */
+  readonly workflowAuthoringRepository?: WorkflowAuthoringRepository;
+  /** Optional writable scratch root for remote dry-runs. */
+  readonly workflowAuthoringScratchDir?: string;
 }
 
 export interface CreateOpenSlackMcpContextOptions {
   readonly workspaceRoot: string;
+  /** Writable governed state root; requires governedMutations and defaults to workspaceRoot. */
+  readonly governedStateRoot?: string;
   readonly operator: OperatorApplicationContextPort;
   readonly readers?: Partial<OpenSlackReadModelPorts>;
   readonly businessOutcomes?: BusinessOutcomesReaderPort;
@@ -155,11 +168,23 @@ export interface CreateOpenSlackMcpContextOptions {
   /** Required before the local-only demo reset tool can be registered. */
   readonly demoMode?: boolean;
   readonly demoReset?: LocalDemoResetPort;
+  /** Enables the separate workflow-authoring profile; cannot be combined with mutation ports. */
+  readonly workflowAuthoringPrincipal?: string;
+  /** Requires workflowAuthoringPrincipal; binds a server-owned durable draft store. */
+  readonly workflowAuthoringRepository?: WorkflowAuthoringRepository;
+  /** Requires workflowAuthoringPrincipal; keeps dry-run modules off a read-only workspace. */
+  readonly workflowAuthoringScratchDir?: string;
+  /** Authoritative governed-plan reader (including Go-routed plans) for pending approvals. */
+  readonly readGovernedPlans?: () => Promise<readonly GovernedPlanRecord[]>;
 }
 
 export interface OpenSlackMcpRuntimePort {
   readonly now: () => Date;
   readonly nextCorrelationId: () => string;
+}
+
+export function isWorkflowAuthoringPrincipal(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/u.test(value);
 }
 
 export interface LocalDemoResetInvocation {
@@ -283,6 +308,30 @@ function directoryIdentity(path: string): string {
   return `${stat.dev}:${stat.ino}`;
 }
 
+import { canonicalGovernedPath, sameGovernedPath } from './path-equivalence.js';
+function canonicalGovernedStateRoot(value: string): string {
+  if (
+    typeof value !== 'string' ||
+    !isAbsolute(value) ||
+    resolve(value) !== value ||
+    value.includes('\0')
+  ) {
+    throw new TypeError('governedStateRoot must be a normalized absolute directory.');
+  }
+  let stat;
+  let real: string;
+  try {
+    stat = lstatSync(value);
+    real = realpathSync.native(value);
+  } catch {
+    throw new TypeError('governedStateRoot must be an existing real directory.');
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !sameGovernedPath(real, value)) {
+    throw new TypeError('governedStateRoot must be a canonical non-symbolic directory.');
+  }
+  return real;
+}
+
 function assertNoSymbolicPathComponents(base: string, target: string): void {
   const child = relative(base, target);
   if (!child || child.startsWith('..') || isAbsolute(child)) {
@@ -385,11 +434,7 @@ function assertLocalDemoResetPort(
 ): LocalDemoResetPort | undefined {
   if (!port) return undefined;
   const binding = NOMINAL_LOCAL_DEMO_RESET_PORTS.get(port);
-  if (
-    demoMode !== true ||
-    !binding ||
-    binding.workspaceRoot !== realpathSync.native(workspaceRoot)
-  ) {
+  if (demoMode !== true || !binding || !sameGovernedPath(binding.workspaceRoot, workspaceRoot)) {
     throw new TypeError(
       'demoReset must be created by createLocalDemoResetPort with explicit demoMode=true.',
     );
@@ -856,52 +901,213 @@ function fallbackRoom(
   };
 }
 
-function safeReadPendingPlans(rootDir: string, limit: number): unknown[] {
-  const directory = join(rootDir, '.openslack.local', 'operator', 'plans');
+function safeReadPendingPlans(rootDir: string, limit: number, skipGoverned = false): unknown[] {
   const now = Date.now();
   const plans: Array<Record<string, unknown>> = [];
-  const files = readBoundedDirectoryFilesSync(directory, {
-    extensions: ['.json'],
-    maxItems: MCP_MAX_LOCAL_DIRECTORY_ITEMS,
-    maxFileBytes: MAX_LOCAL_JSON_BYTES,
-  });
-  for (const file of files) {
-    if (plans.length >= limit) break;
-    let value: Record<string, unknown>;
-    try {
-      value = objectValue(JSON.parse(file.text));
-    } catch {
-      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
-    }
-    if (
-      typeof value.planId !== 'string' ||
-      typeof value.createdAt !== 'string' ||
-      typeof value.expiresAt !== 'string'
-    ) {
-      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
-    }
-    const recordedState = typeof value.state === 'string' ? value.state : 'unknown';
-    const state =
-      recordedState === 'pending' && new Date(value.expiresAt).getTime() < now
-        ? 'expired'
-        : recordedState;
-    if (state !== 'pending') continue;
-    const plan = objectValue(value.plan);
-    plans.push({
-      planId: value.planId.slice(0, 160),
-      actorId: typeof value.actorId === 'string' ? value.actorId.slice(0, 160) : undefined,
-      goal: typeof plan.goal === 'string' ? plan.goal.slice(0, 500) : 'not recorded',
-      risk: typeof plan.risk === 'string' ? plan.risk : 'unknown',
-      createdAt: value.createdAt,
-      expiresAt: value.expiresAt,
-      evidenceRef: `plan:${value.planId.slice(0, 160)}`,
+  for (const [directory, governed] of [
+    [join(rootDir, '.openslack.local', 'operator', 'plans'), false],
+    [join(rootDir, '.openslack.local', 'operator', 'governed-plans', 'records'), true],
+  ] as const) {
+    if (governed && skipGoverned) continue;
+    const files = readBoundedDirectoryFilesSync(directory, {
+      extensions: ['.json'],
+      maxItems: 4_096,
+      maxFileBytes: MAX_LOCAL_JSON_BYTES,
+      tolerateDirectoryChurn: true,
     });
+    for (const file of files) {
+      let value: Record<string, unknown>;
+      try {
+        value = objectValue(JSON.parse(file.text));
+      } catch {
+        throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+      }
+      if (
+        typeof value.planId !== 'string' ||
+        typeof value.createdAt !== 'string' ||
+        typeof value.expiresAt !== 'string'
+      ) {
+        throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+      }
+      const recordedState = typeof value.state === 'string' ? value.state : 'unknown';
+      const state =
+        recordedState === 'pending' && new Date(value.expiresAt).getTime() < now
+          ? 'expired'
+          : recordedState;
+      if (state !== 'pending') continue;
+      if (governed) {
+        const canonicalPlan = objectValue(value.canonicalPlan);
+        const bindings =
+          value.bindings !== null &&
+          typeof value.bindings === 'object' &&
+          !Array.isArray(value.bindings)
+            ? (value.bindings as Record<string, unknown>)
+            : {};
+        const effects = Array.isArray(canonicalPlan.effects) ? canonicalPlan.effects : [];
+        const risks = effects
+          .map((effect) =>
+            effect !== null && typeof effect === 'object' && !Array.isArray(effect)
+              ? (effect as Record<string, unknown>).risk
+              : undefined,
+          )
+          .filter((risk): risk is string => typeof risk === 'string');
+        const risk = risks.includes('high')
+          ? 'high'
+          : risks.includes('medium')
+            ? 'medium'
+            : risks.includes('low')
+              ? 'low'
+              : 'unknown';
+        plans.push({
+          planId: value.planId.slice(0, 160),
+          actorId:
+            typeof bindings.actorId === 'string' ? bindings.actorId.slice(0, 160) : undefined,
+          goal:
+            typeof canonicalPlan.goal === 'string'
+              ? canonicalPlan.goal.slice(0, 500)
+              : 'not recorded',
+          risk,
+          createdAt: value.createdAt,
+          expiresAt: value.expiresAt,
+          evidenceRef: `plan:${value.planId.slice(0, 160)}`,
+        });
+        continue;
+      }
+      const plan = objectValue(value.plan);
+      plans.push({
+        planId: value.planId.slice(0, 160),
+        actorId: typeof value.actorId === 'string' ? value.actorId.slice(0, 160) : undefined,
+        goal: typeof plan.goal === 'string' ? plan.goal.slice(0, 500) : 'not recorded',
+        risk: typeof plan.risk === 'string' ? plan.risk : 'unknown',
+        createdAt: value.createdAt,
+        expiresAt: value.expiresAt,
+        evidenceRef: `plan:${value.planId.slice(0, 160)}`,
+      });
+    }
   }
   return plans.sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)));
 }
 
-function pendingGovernance(events: CollaborationEvent[], rootDir: string, limit: number): unknown {
-  const openSlackConfirmations = safeReadPendingPlans(rootDir, limit);
+/** Read-only pending-plan scan. Never creates roots and ignores unrelated metadata and temp names. */
+function readGovernedPendingPlansReadonly(rootDir: string): readonly GovernedPlanRecord[] {
+  const root = governedPlanStoreRoot(canonicalGovernedPath(rootDir));
+  const recordsDir = join(root, 'records');
+  let directory;
+  try {
+    directory = lstatSync(recordsDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  if (!directory.isDirectory() || directory.isSymbolicLink()) {
+    throw new LocalReadBoundError('LOCAL_INPUT_NOT_REGULAR_DIRECTORY');
+  }
+  let names: string[];
+  try {
+    names = readdirSync(recordsDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  const recordNames = names.filter((name) => /^[0-9a-f]{64}\.json$/u.test(name));
+  if (recordNames.length > 4_096) throw new LocalReadBoundError('LOCAL_INPUT_TOO_MANY_ITEMS');
+  const records: GovernedPlanRecord[] = [];
+  for (const name of recordNames.sort()) {
+    const path = join(recordsDir, name);
+    let before;
+    try {
+      before = lstatSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    if (!before.isFile() || before.isSymbolicLink() || before.size > 1024 * 1024) {
+      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+    }
+    let value: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('invalid');
+      value = parsed as Record<string, unknown>;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+    }
+    if (
+      typeof value.planId !== 'string' ||
+      typeof value.state !== 'string' ||
+      typeof value.createdAt !== 'string' ||
+      typeof value.expiresAt !== 'string' ||
+      !Number.isFinite(Date.parse(value.createdAt)) ||
+      !Number.isFinite(Date.parse(value.expiresAt)) ||
+      value.canonicalPlan === null ||
+      typeof value.canonicalPlan !== 'object' ||
+      Array.isArray(value.canonicalPlan) ||
+      value.bindings === null ||
+      typeof value.bindings !== 'object' ||
+      Array.isArray(value.bindings) ||
+      createHash('sha256').update(value.planId, 'utf8').digest('hex') + '.json' !== name
+    ) {
+      throw new LocalReadBoundError('LOCAL_INPUT_INVALID_OPERATOR_PLAN');
+    }
+    records.push(value as unknown as GovernedPlanRecord);
+  }
+  return records;
+}
+
+async function pendingGovernance(
+  events: CollaborationEvent[],
+  rootDir: string,
+  limit: number,
+  readGovernedPlans?: () => Promise<readonly GovernedPlanRecord[]>,
+): Promise<unknown> {
+  let governedPlans: readonly GovernedPlanRecord[] | undefined;
+  if (readGovernedPlans !== undefined) {
+    governedPlans = await readGovernedPlans();
+  } else {
+    governedPlans = readGovernedPendingPlansReadonly(rootDir);
+  }
+  const openSlackConfirmations = safeReadPendingPlans(rootDir, limit, governedPlans !== undefined);
+  if (governedPlans !== undefined) {
+    const now = Date.now();
+    for (const record of governedPlans) {
+      if (openSlackConfirmations.length >= limit) break;
+      const state =
+        record.state === 'pending' && new Date(record.expiresAt).getTime() < now
+          ? 'expired'
+          : record.state;
+      if (state !== 'pending') continue;
+      const risks: readonly string[] = record.canonicalPlan.effects.map((effect) => effect.risk);
+      const risk = risks.includes('high')
+        ? 'high'
+        : risks.includes('medium')
+          ? 'medium'
+          : risks.includes('low')
+            ? 'low'
+            : 'unknown';
+      (openSlackConfirmations as Array<Record<string, unknown>>).push({
+        planId: record.planId.slice(0, 160),
+        actorId:
+          typeof record.bindings.actorId === 'string'
+            ? record.bindings.actorId.slice(0, 160)
+            : undefined,
+        goal:
+          typeof record.canonicalPlan.goal === 'string'
+            ? record.canonicalPlan.goal.slice(0, 500)
+            : 'not recorded',
+        risk,
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+        evidenceRef: `plan:${record.planId.slice(0, 160)}`,
+      });
+    }
+  }
+  (openSlackConfirmations as Array<Record<string, unknown>>).sort(
+    (left, right) =>
+      String(right.createdAt).localeCompare(String(left.createdAt)) ||
+      String(left.planId).localeCompare(String(right.planId)),
+  );
   const workflowTrust = events
     .filter(
       (event) =>
@@ -934,18 +1140,18 @@ function pendingGovernance(events: CollaborationEvent[], rootDir: string, limit:
     }));
   return {
     generatedAt: new Date().toISOString(),
-    openSlackConfirmations,
+    openSlackConfirmations: openSlackConfirmations.slice(0, limit),
     workflowTrust,
     githubHumanReviews,
     semantics: {
-      qoderPermissionIsOpenSlackConfirmation: false,
+      clientPermissionIsOpenSlackConfirmation: false,
       openSlackConfirmationIsGithubReview: false,
     },
   };
 }
 
-function notificationProjection(rootDir: string): unknown {
-  const configPath = join(rootDir, '.openslack', 'monitors', 'github-watch.yaml');
+function notificationProjection(workspaceRoot: string, stateRoot: string): unknown {
+  const configPath = join(workspaceRoot, '.openslack', 'monitors', 'github-watch.yaml');
   let parsed: ReturnType<typeof parseGitHubWatchConfigV2>;
   if (!existsSync(configPath)) {
     parsed = { valid: false, errors: ['Notification config is not recorded.'] };
@@ -976,7 +1182,7 @@ function notificationProjection(rootDir: string): unknown {
       backend: route.delivery?.backend ?? 'local',
     })),
   );
-  const statePath = join(rootDir, '.openslack.local', 'daemon', 'delivery-state.v2.json');
+  const statePath = join(stateRoot, '.openslack.local', 'daemon', 'delivery-state.v2.json');
   let localQueue: WatchDeliveryQueueV2Stats | { status: 'unknown'; reason: string } = {
     status: 'unknown',
     reason: 'No typed local v2 queue state is available.',
@@ -1232,6 +1438,7 @@ export function createDefaultOpenSlackReadModelPorts(
   workspaceRoot: string,
   businessOutcomes?: BusinessOutcomesReaderPort,
   options: {
+    readonly stateRoot?: string;
     readonly clock?: () => Date;
     readonly graphMaxAgeMs?: number;
     readonly graphReadMirror?: GraphReadMirrorPort;
@@ -1247,12 +1454,13 @@ export function createDefaultOpenSlackReadModelPorts(
       'Graph read authority is mutually exclusive with mirror and canary routing.',
     );
   }
-  const rootDir = resolve(workspaceRoot);
+  const workspaceDir = resolve(workspaceRoot);
+  const rootDir = resolve(options.stateRoot ?? workspaceRoot);
   const clock = canonicalClock(options.clock);
   const maxGraphAgeMs = graphMaxAge(options.graphMaxAgeMs);
   const graphStore = new LocalGraphStore(join(rootDir, '.openslack.local', 'graph'));
   const graphCursorSecret = randomBytes(32);
-  const scenarioRoot = join(rootDir, 'scenarios');
+  const scenarioRoot = join(workspaceDir, 'scenarios');
   const scenarioCatalog = createOpenSlackHostScenarioCatalog();
   let scenarioDiscoveryPromise: Promise<ScenarioPackDiscoveryResult> | undefined;
 
@@ -1322,11 +1530,11 @@ export function createDefaultOpenSlackReadModelPorts(
   const ports: OpenSlackReadModelPorts = {
     executiveOverview: ({ sinceHours, limit }) => {
       const events = eventsForWindow(rootDir, sinceHours);
-      const stores = readCollaborationStores(rootDir);
+      const stores = readCollaborationStores(workspaceDir);
       const dashboard = fallbackDashboard(events, sinceHours, stores);
       return {
         generatedAt: new Date().toISOString(),
-        modules: modulesDto(rootDir),
+        modules: modulesDto(workspaceDir),
         dashboard: dashboardDto(dashboard, limit),
       };
     },
@@ -1356,7 +1564,7 @@ export function createDefaultOpenSlackReadModelPorts(
     },
     workRoom: ({ roomId, limit }) => {
       const events = eventsForWindow(rootDir, 0);
-      const room = fallbackRoom(roomId, events, readCollaborationStores(rootDir));
+      const room = fallbackRoom(roomId, events, readCollaborationStores(workspaceDir));
       if (!room) return null;
       return roomDto(room, limit);
     },
@@ -1392,7 +1600,7 @@ export function createDefaultOpenSlackReadModelPorts(
     prReadiness: async ({ prNumber, repo, signal }) => {
       const options = {
         ...(repo ? { repoFullName: repo } : {}),
-        cwd: rootDir,
+        cwd: workspaceDir,
         localStateRoot: join(rootDir, '.openslack.local'),
         requireLive: true,
         strictEvidence: true,
@@ -1409,7 +1617,7 @@ export function createDefaultOpenSlackReadModelPorts(
       } as const;
       const fetched = await fetchPRDetails(prNumber, options);
       const classified = classifyPRReport(fetched);
-      const policy = loadPRReviewPolicy(rootDir, { strict: true });
+      const policy = loadPRReviewPolicy(workspaceDir, { strict: true });
       const codeowners = (await loadPRCodeownerEvidence(classified, options)).owners;
       const report = await diagnoseLivePR(classified, policy, codeowners, options);
       return {
@@ -1448,7 +1656,7 @@ export function createDefaultOpenSlackReadModelPorts(
       };
     },
     pendingApprovals: ({ limit }) => pendingGovernance(eventsForWindow(rootDir, 0), rootDir, limit),
-    notificationStatus: () => notificationProjection(rootDir),
+    notificationStatus: () => notificationProjection(workspaceDir, rootDir),
     businessOutcomes: businessOutcomes ?? defaultBusinessOutcomesReader(rootDir),
     scenarios: async () => {
       const discovery = await loadScenarios();
@@ -1575,14 +1783,23 @@ export function createOpenSlackMcpContext(
   options: CreateOpenSlackMcpContextOptions,
 ): OpenSlackMcpContext {
   const workspaceRoot = resolve(options.workspaceRoot);
+  if (options.governedStateRoot !== undefined && options.governedMutations === undefined) {
+    throw new TypeError('governedStateRoot requires governedMutations.');
+  }
+  const governedStateRoot =
+    options.governedStateRoot === undefined
+      ? undefined
+      : canonicalGovernedStateRoot(options.governedStateRoot);
   const clock = canonicalClock(options.clock);
   const defaults = createDefaultOpenSlackReadModelPorts(workspaceRoot, options.businessOutcomes, {
+    ...(governedStateRoot === undefined ? {} : { stateRoot: governedStateRoot }),
     clock,
     graphMaxAgeMs: options.graphMaxAgeMs,
     graphReadMirror: options.graphReadMirror,
     graphReadCanary: options.graphReadCanary,
     graphReadAuthority: options.graphReadAuthority,
   });
+  const stateRootDir = governedStateRoot ?? workspaceRoot;
   const runtime = Object.freeze({
     now: clock,
     nextCorrelationId: canonicalCorrelationFactory(options.correlationIdFactory),
@@ -1601,13 +1818,62 @@ export function createOpenSlackMcpContext(
       'Workflow approval authority cannot be exposed without governed mutations.',
     );
   }
+  const workflowAuthoringPrincipal =
+    options.workflowAuthoringPrincipal === undefined
+      ? undefined
+      : options.workflowAuthoringPrincipal.trim();
+  if (
+    workflowAuthoringPrincipal !== undefined &&
+    (!isWorkflowAuthoringPrincipal(workflowAuthoringPrincipal) ||
+      governedMutations ||
+      workflowApprovalAuthority ||
+      demoReset)
+  ) {
+    throw new TypeError(
+      'workflowAuthoringPrincipal requires a separate agent-bound authoring profile.',
+    );
+  }
+  if (
+    options.workflowAuthoringRepository !== undefined &&
+    workflowAuthoringPrincipal === undefined
+  ) {
+    throw new TypeError('workflowAuthoringRepository requires workflowAuthoringPrincipal.');
+  }
+  if (
+    options.workflowAuthoringScratchDir !== undefined &&
+    workflowAuthoringPrincipal === undefined
+  ) {
+    throw new TypeError('workflowAuthoringScratchDir requires workflowAuthoringPrincipal.');
+  }
   return Object.freeze({
     workspaceRoot,
+    stateRoot: stateRootDir,
     operator: options.operator,
-    readers: Object.freeze({ ...defaults, ...options.readers }),
+    readers: Object.freeze({
+      ...defaults,
+      ...(options.readGovernedPlans === undefined
+        ? {}
+        : {
+            pendingApprovals: ({ limit }: { limit: number }) =>
+              pendingGovernance(
+                eventsForWindow(stateRootDir, 0),
+                stateRootDir,
+                limit,
+                options.readGovernedPlans,
+              ),
+          }),
+      ...options.readers,
+    }),
     runtime,
     ...(governedMutations ? { governedMutations } : {}),
     ...(workflowApprovalAuthority ? { workflowApprovalAuthority } : {}),
     ...(demoReset ? { demoReset } : {}),
+    ...(workflowAuthoringPrincipal ? { workflowAuthoringPrincipal } : {}),
+    ...(options.workflowAuthoringRepository
+      ? { workflowAuthoringRepository: options.workflowAuthoringRepository }
+      : {}),
+    ...(options.workflowAuthoringScratchDir
+      ? { workflowAuthoringScratchDir: options.workflowAuthoringScratchDir }
+      : {}),
   });
 }

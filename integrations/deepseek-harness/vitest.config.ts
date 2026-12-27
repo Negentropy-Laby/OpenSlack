@@ -24,8 +24,8 @@ export default defineConfig({
       '@openslack/agent-runtime/internal/bridge-wire': fileURLToPath(
         new URL('../../packages/agent-runtime/dist/bridge-wire.js', import.meta.url),
       ),
-      '@openslack/qoder-adapter/internal/harness-tool-catalog': fileURLToPath(
-        new URL('../../packages/qoder-adapter/dist/harness-tool-catalog.js', import.meta.url),
+      '@openslack/mcp-adapter/internal/harness-tool-catalog': fileURLToPath(
+        new URL('../../packages/mcp-adapter/dist/harness-tool-catalog.js', import.meta.url),
       ),
       '@openslack/core/internal/runtime-contracts': fileURLToPath(
         new URL('../../packages/core/dist/runtime-contracts.js', import.meta.url),

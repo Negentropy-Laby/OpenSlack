@@ -54,7 +54,7 @@ func TestAuthorityAcceptGateAndDrainEpochAreIndependent(t *testing.T) {
 		Route:      authoritystore.Route{Backend: authoritystore.Backend, Authority: authoritystore.Authority, RoutingEpoch: 6},
 		RecordHash: prepared.RecordHash, RecordBytes: prepared.RecordBytes, ServiceBuildSHA: strings.Repeat("f", 64)}}
 	service, err := New(Options{Store: &fakeStore{}, BuildSHA: testBuildSHA, AuthorityStore: store,
-		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID, AuthorityCallerID: "typescript:qoder-mcp",
+		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID, AuthorityCallerID: "typescript:mcp-client",
 		AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: false, AuthorityDrainEpochs: []int64{6}})
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestAuthorityServiceRejectsDrainAllowlistAboveBound(t *testing.T) {
 		drains[index] = int64(index + 1000)
 	}
 	_, err := New(Options{Store: &fakeStore{}, BuildSHA: testBuildSHA, AuthorityStore: &fakeAuthorityStore{},
-		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID, AuthorityCallerID: "typescript:qoder-mcp",
+		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID, AuthorityCallerID: "typescript:mcp-client",
 		AuthorityRoutingEpoch: 7, AuthorityDrainEpochs: drains})
 	if err == nil {
 		t.Fatal("authority service accepted a drain allowlist above the bound")
@@ -121,7 +121,7 @@ func TestAuthorityPendingAuditPointReadIsClosedAndRecordedIsNotPending(t *testin
 		{name: "build", path: path, edit: func(request *http.Request) {
 			request.Header.Set(HeaderGovernanceExpectedBuild, strings.Repeat("f", 64))
 		}},
-		{name: "duplicate", path: path, edit: func(request *http.Request) { request.Header.Add(HeaderGovernanceCallerID, "typescript:qoder-mcp") }},
+		{name: "duplicate", path: path, edit: func(request *http.Request) { request.Header.Add(HeaderGovernanceCallerID, "typescript:mcp-client") }},
 		{name: "query", path: path + "?scan=true", edit: func(*http.Request) {}},
 		{name: "noncanonical revision", path: strings.Replace(path, "/1:pending", "/01:pending", 1), edit: func(*http.Request) {}},
 	}
@@ -145,7 +145,7 @@ func TestAuthorityPendingAuditPointReadIsClosedAndRecordedIsNotPending(t *testin
 	}
 
 	drainService, err := New(Options{Store: &fakeStore{}, BuildSHA: testBuildSHA, AuthorityStore: store,
-		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID, AuthorityCallerID: "typescript:qoder-mcp",
+		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID, AuthorityCallerID: "typescript:mcp-client",
 		AuthorityRoutingEpoch: 7, AuthorityDrainEpochs: []int64{6}})
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func authorityService(t *testing.T, authority *fakeAuthorityStore) *Service {
 	t.Helper()
 	service, err := New(Options{Store: &fakeStore{}, BuildSHA: testBuildSHA, AuthorityStore: authority,
 		AuthorityEnabled: true, AuthorityWorkspaceID: testsupport.WorkspaceID,
-		AuthorityCallerID: "typescript:qoder-mcp", AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: true})
+		AuthorityCallerID: "typescript:mcp-client", AuthorityRoutingEpoch: 7, AuthorityAcceptNewRecords: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func setAuthorityTestHeaders(request *http.Request, key, epoch string) {
 }
 
 func setAuthorityBindingTestHeaders(request *http.Request, epoch string) {
-	request.Header.Set(HeaderGovernanceCallerID, "typescript:qoder-mcp")
+	request.Header.Set(HeaderGovernanceCallerID, "typescript:mcp-client")
 	request.Header.Set(HeaderGovernanceWorkspaceID, testsupport.WorkspaceID)
 	request.Header.Set(HeaderGovernanceRoutingEpoch, epoch)
 	request.Header.Set(HeaderGovernanceExpectedBuild, testBuildSHA)

@@ -131,7 +131,7 @@ func TestSourceManifestBindsRepositoryInputsWithoutReleaseClaims(t *testing.T) {
 	requiredNonClaims := []string{
 		"LIVE_VERIFIED",
 		"PRODUCTION",
-		"QODER_VERIFIED",
+		"MCP_STDIO_CONFORMANCE_PASS",
 		"REGISTRY_INCLUSION",
 		"RELEASE",
 		"SIGNED_PROVENANCE",
@@ -139,6 +139,7 @@ func TestSourceManifestBindsRepositoryInputsWithoutReleaseClaims(t *testing.T) {
 	}
 	actualNonClaims := append([]string(nil), manifest.Scope.NonClaims...)
 	sort.Strings(actualNonClaims)
+	sort.Strings(requiredNonClaims)
 	if strings.Join(actualNonClaims, "\n") != strings.Join(requiredNonClaims, "\n") {
 		t.Fatalf("source manifest non-claims = %v", manifest.Scope.NonClaims)
 	}

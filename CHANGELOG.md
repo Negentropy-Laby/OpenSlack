@@ -17,8 +17,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 - Established the root T0–T3 Memory Bank, module/workstream CDDs, audience-based
   documentation structure, deterministic project-state projections, and a
-  permanent 103-entry path migration manifest. Historical paths were removed
-  without compatibility stubs.
+  permanent 103-entry path migration manifest. Retired target files were removed
+  without compatibility stubs; literal historical old paths remain in the manifest
+  as explicit retained identifiers for audit, not as active paths or redacted data.
 
 ## [0.2.0] - 2026-07-19
 

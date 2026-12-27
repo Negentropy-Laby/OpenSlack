@@ -133,7 +133,7 @@ See [Advanced Setup](#advanced-setup) for development mode, production builds, a
 | Diagnose a PR                           | `bun run openslack pr doctor <PR_NUMBER>`                                                                                                                             |
 | See team activity                       | `bun run openslack collaboration dashboard`                                                                                                                           |
 | Read evidence-backed business outcomes  | `bun run openslack collaboration business-outcomes --format markdown`                                                                                                 |
-| Connect Qoder Work over local MCP       | [`Qoder MCP and Skill guide`](docs/architecture/integrations/qoder-mcp.md), [`Skill README`](integrations/qoder-work/skills/openslack-organization-control/README.md) |
+| Connect MCP client over local MCP       | [`MCP client integration guide`](docs/architecture/integrations/mcp-clients.md), [`client config templates`](templates/mcp-clients/examples/mcp-config.unix.json)     |
 | Start a conversation thread             | `bun run openslack conversation start --title "Review PR #42"`                                                                                                        |
 | Launch the conversation-first workbench | `bun run openslack tui`                                                                                                                                               |
 | Maintain organization profile           | `bun run openslack collaboration workflow profile-sync status`                                                                                                        |
@@ -167,7 +167,7 @@ OpenSlack/
 │   ├── delivery/            # Bot-authenticated branch/PR publication and SHA synchronization
 │   ├── pr/                  # PR Review & Merge Steward (fetch, classify, readiness, report)
 │   ├── operator/            # Structured planner and intent router
-│   ├── qoder-adapter/       # Frozen Qoder business-tool and result contracts
+│   ├── mcp-adapter/       # Frozen MCP client business-tool and result contracts
 │   ├── chat-gateway/        # Webhook / Slack projection frontend
 │   ├── agent-runtime/       # Governed tool plane, OpenAI-compatible/Aby providers, runs and evidence
 │   ├── collaboration/       # Activity, digest, dashboard, handoff, decision, room views
@@ -181,7 +181,6 @@ OpenSlack/
 ├── apps/
 │   ├── cli/                 # User command surface and module command groups
 │   └── mcp/                 # Local MCP stdio frontend; read-only stock, governed opt-in profiles
-├── integrations/qoder-work/ # Qoder Work Skill and installation guidance
 ├── scenarios/               # Exact-byte locked declarative Scenario Packs
 ├── templates/new-agent/     # manual onboarding document templates
 ├── scripts/                 # genesis-validate.sh, genesis-rollback.sh, setup-gh.sh

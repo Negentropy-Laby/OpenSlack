@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getReviewedHarnessToolCatalog } from '@openslack/qoder-adapter/internal/harness-tool-catalog';
+import { getReviewedHarnessToolCatalog } from '@openslack/mcp-adapter/internal/harness-tool-catalog';
 import { selectReviewedTools } from '../src/reviewed-tools.ts';
 
 describe('reviewed native MCP tool subset', () => {

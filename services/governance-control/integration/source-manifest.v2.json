@@ -33,7 +33,7 @@
   "contractInputs": {
     "governedPlanManifest": {
       "path": "packages/operator/contracts/governed-plan/v1/manifest.json",
-      "sha256": "4257748ba9eb26fadef6b0ac3706804d1e6e6dfcb70e46fe2ef6b06c56abcf8a"
+      "sha256": "38373f20d001d98b14074256e799ac2396cd014d8b22b0a2ebf1af50feacca64"
     },
     "governanceShadowManifest": {
       "path": "packages/operator/contracts/governed-plan-shadow/v1/manifest.json",
@@ -45,7 +45,7 @@
     },
     "openapi": {
       "path": "services/governance-control/docs/api/openapi.yaml",
-      "sha256": "8cdea0ebfb2533d46275e9afcfd486a5bc7f787bb3c8706e9798d59f9d7a5537"
+      "sha256": "aaadbe2c81f7d78bc177842dcff7d8a02ce054f2a25854c3f1c1e62e12c6bd37"
     }
   },
   "legalInputs": {
@@ -85,7 +85,7 @@
       "EXTERNAL_EFFECT_EXECUTION_AUTHORITY",
       "WORKFLOW_MUTATION_AUTHORITY",
       "LIVE_VERIFIED",
-      "QODER_VERIFIED",
+      "MCP_STDIO_CONFORMANCE_PASS",
       "PRODUCTION"
     ]
   }

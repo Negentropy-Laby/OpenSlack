@@ -38,7 +38,7 @@ export function createOpenSlackMcpServer(
 ): OpenSlackMcpServer {
   const core = new OpenSlackMcpCore(context, options);
   const sdkServer = new Server(
-    { name: 'openslack-qoder', version: '0.2.0' },
+    { name: 'openslack-mcp', version: '0.2.0' },
     {
       capabilities: {
         tools: { listChanged: false },

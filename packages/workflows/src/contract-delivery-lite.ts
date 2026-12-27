@@ -43,7 +43,7 @@ export interface ContractDeliveryLiteWorkflowReceipt {
     readonly notificationDelivery: 'blocked_not_configured';
     readonly liveGitHub: 'not_run';
     readonly liveCapstone: 'LIVE_CAPSTONE_PENDING';
-    readonly qoderDesktop: 'not_run';
+    readonly externalMcpClient: 'not_run';
   };
 }
 
@@ -243,7 +243,7 @@ export function createContractDeliveryLiteWorkflowReceipt(
       notificationDelivery: 'blocked_not_configured',
       liveGitHub: 'not_run',
       liveCapstone: 'LIVE_CAPSTONE_PENDING',
-      qoderDesktop: 'not_run',
+      externalMcpClient: 'not_run',
     }),
   });
 }

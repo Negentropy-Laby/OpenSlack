@@ -117,6 +117,7 @@ export function readBoundedDirectoryFilesSync(
     extensions?: readonly string[];
     maxItems?: number;
     maxFileBytes?: number;
+    tolerateDirectoryChurn?: boolean;
   } = {},
 ): readonly BoundedDirectoryFile[] {
   let before: BigIntStats;
@@ -145,19 +146,25 @@ export function readBoundedDirectoryFilesSync(
     for (;;) {
       const item = handle.readSync();
       if (!item) break;
+      if (!matchesExtension(item.name)) continue;
       seen += 1;
       if (seen > maxItems) throw new LocalReadBoundError('LOCAL_INPUT_TOO_MANY_ITEMS');
-      if (!matchesExtension(item.name)) continue;
       if (!item.isFile() || item.isSymbolicLink()) {
         throw new LocalReadBoundError('LOCAL_INPUT_NOT_REGULAR_FILE');
       }
-      files.push({
-        name: item.name,
-        text: readBoundedTextFileSync(
-          join(directory, item.name),
-          options.maxFileBytes ?? MCP_MAX_LOCAL_FILE_BYTES,
-        ),
-      });
+      try {
+        files.push({
+          name: item.name,
+          text: readBoundedTextFileSync(
+            join(directory, item.name),
+            options.maxFileBytes ?? MCP_MAX_LOCAL_FILE_BYTES,
+          ),
+        });
+      } catch (error) {
+        if (!options.tolerateDirectoryChurn || (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw error;
+        }
+      }
     }
   } finally {
     handle.closeSync();
@@ -166,14 +173,16 @@ export function readBoundedDirectoryFilesSync(
   try {
     after = lstatSync(directory, { bigint: true });
   } catch {
+    if (options.tolerateDirectoryChurn) return files;
     throw new LocalReadBoundError('LOCAL_INPUT_CHANGED_DURING_READ');
   }
   if (
-    before.dev !== after.dev ||
-    before.ino !== after.ino ||
-    before.mode !== after.mode ||
-    before.mtimeNs !== after.mtimeNs ||
-    before.ctimeNs !== after.ctimeNs
+    !options.tolerateDirectoryChurn &&
+    (before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      before.mode !== after.mode ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs)
   ) {
     throw new LocalReadBoundError('LOCAL_INPUT_CHANGED_DURING_READ');
   }

@@ -16,7 +16,7 @@ const server = new Server(
   { capabilities: { tools: {} } },
 );
 const { getReviewedHarnessToolCatalog } =
-  await import('../../../../packages/qoder-adapter/dist/harness-tool-catalog.js');
+  await import('../../../../packages/mcp-adapter/dist/harness-tool-catalog.js');
 const tools = getReviewedHarnessToolCatalog(
   process.argv.includes('agent-bound') ? 'task' : 'read-only',
 );

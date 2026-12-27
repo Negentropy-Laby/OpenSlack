@@ -22,7 +22,7 @@ const SENSITIVE_VALUE_PATTERNS = [
   /\b(?:api[_-]?key|client[_-]?secret|cookie|password|passwd|session(?:[_-]?id)?|authorization)\s*[:=]\s*[^\s,;]+/gi,
 ] as const;
 const TYPED_EVIDENCE_REF =
-  /^(?:event|query|artifact|test|repo|workflow-run|run|plan|issue|pr|decision|handoff|notification|assumption|fixture):[A-Za-z0-9][A-Za-z0-9._~:/@+?%=&-]{0,499}$/;
+  /^(?:event|query|artifact|test|repo|workflow-run|workflow-draft|workflow-definition|run|plan|issue|pr|decision|handoff|notification|assumption|fixture):[A-Za-z0-9][A-Za-z0-9._~:/@+?%=&-]{0,499}$/;
 const VERSIONED_REPO_EVIDENCE_REF =
   /^repo:([A-Za-z0-9._/-]+)#([A-Za-z0-9][A-Za-z0-9._-]{0,63})@([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 const REPOSITORY_PATH_SEGMENT = /^[A-Za-z0-9._-]+$/;

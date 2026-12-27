@@ -7,7 +7,7 @@ import { LocalGraphStore } from '../../packages/organization-graph/src/index.js'
 import {
   OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
-} from '../../packages/qoder-adapter/src/index.js';
+} from '../../packages/mcp-adapter/src/index.js';
 import {
   CONTRACT_DELIVERY_LITE_FIXTURE_ID,
   CONTRACT_DELIVERY_LITE_WORKFLOW_ID,
@@ -281,7 +281,7 @@ async function main(): Promise<void> {
                 notificationDelivery?: string;
                 liveGitHub?: string;
                 liveCapstone?: string;
-                qoderDesktop?: string;
+                externalMcpClient?: string;
               };
             };
           }>;
@@ -294,7 +294,7 @@ async function main(): Promise<void> {
       receipt.origins.notificationDelivery !== 'blocked_not_configured' ||
       receipt.origins.liveGitHub !== 'not_run' ||
       receipt.origins.liveCapstone !== 'LIVE_CAPSTONE_PENDING' ||
-      receipt.origins.qoderDesktop !== 'not_run'
+      receipt.origins.externalMcpClient !== 'not_run'
     ) {
       throw new LocalRehearsalError(
         'WORKFLOW_CONFIRMATION_FAILED',
@@ -383,7 +383,7 @@ async function main(): Promise<void> {
             notificationDelivery: 'blocked_not_configured',
             liveGitHub: 'not_run',
             liveCapstone: 'LIVE_CAPSTONE_PENDING',
-            qoderDesktop: 'not_run',
+            externalMcpClient: 'not_run',
           },
         },
         null,

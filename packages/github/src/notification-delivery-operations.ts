@@ -94,6 +94,8 @@ export type NotificationDeliveryReconciliation =
 
 export interface NotificationDeliveryOperationsOptions {
   workspaceRoot?: string;
+  /** Writable root for delivery queues, blobs, receipts, and canary state. */
+  stateRoot?: string;
   credentialStore?: Pick<CredentialStore, 'withSecret'>;
   now?: () => Date;
   auditorCredentialRef?: string;
@@ -110,6 +112,7 @@ export interface NotificationDeliveryOperationsOptions {
  */
 export class NotificationDeliveryOperations {
   readonly workspaceRoot: string;
+  readonly stateRoot: string;
   readonly queueV1: WatchDeliveryQueue;
   readonly queueV2: WatchDeliveryQueueV2;
   readonly blobStore: NotificationBlobStore;
@@ -124,14 +127,17 @@ export class NotificationDeliveryOperations {
 
   constructor(options: NotificationDeliveryOperationsOptions = {}) {
     this.workspaceRoot = resolve(options.workspaceRoot ?? process.cwd());
-    const daemonRoot = join(this.workspaceRoot, '.openslack.local', 'daemon');
+    this.stateRoot = resolve(
+      options.stateRoot ?? process.env.OPENSLACK_STATE_ROOT?.trim() ?? this.workspaceRoot,
+    );
+    const daemonRoot = join(this.stateRoot, '.openslack.local', 'daemon');
     this.queueV1 = new WatchDeliveryQueue(daemonRoot);
     this.queueV2 = new WatchDeliveryQueueV2(daemonRoot);
     this.blobStore = new NotificationBlobStore({
-      rootPath: notificationBlobStorePath(this.workspaceRoot),
+      rootPath: notificationBlobStorePath(this.stateRoot),
     });
     this.receiptStore = new NotificationReceiptStore({
-      rootPath: notificationReceiptStorePath(this.workspaceRoot),
+      rootPath: notificationReceiptStorePath(this.stateRoot),
     });
     this.credentialStore = options.credentialStore ?? createDefaultCredentialStore(process.env);
     this.now = options.now ?? (() => new Date());
@@ -475,7 +481,7 @@ export class NotificationDeliveryOperations {
 
   readCanaryArtifact(name: 'status' | 'report'): unknown | null {
     const path = join(
-      this.workspaceRoot,
+      this.stateRoot,
       '.openslack.local',
       'daemon',
       'notification-canary',
@@ -492,7 +498,7 @@ export class NotificationDeliveryOperations {
 
   readImportQualificationReport(): NotificationImportQualificationReport | null {
     const root = join(
-      this.workspaceRoot,
+      this.stateRoot,
       '.openslack.local',
       'daemon',
       'notification-import-qualification',

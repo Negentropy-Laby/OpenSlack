@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createOpenSlackMcpContext, type OperatorApplicationContextPort } from '../context.js';
 import { OpenSlackMcpCore } from '../core.js';
-import { validateOpenSlackMcpResultV2 } from '@openslack/qoder-adapter';
+import { validateOpenSlackMcpResultV2 } from '@openslack/mcp-adapter';
 
 const roots: string[] = [];
 afterEach(() => {

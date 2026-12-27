@@ -12,7 +12,7 @@ records:
       state: open
   - id: pr-313
     type: reviewable_deliverable
-    title: Add Qoder foundation
+    title: Add MCP client foundation
     status: review-required
     properties:
       number: 313

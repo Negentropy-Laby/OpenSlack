@@ -1,0 +1,60 @@
+{
+  "schema": "openslack.workflow_spec.golden.v1",
+  "valid": [
+    {
+      "name": "read-one-file",
+      "spec": {
+        "schema": "openslack.workflow_spec.v1",
+        "id": "read-one-file",
+        "version": "0.1.0",
+        "description": "Read one repository file and return its content.",
+        "phases": [{ "id": "read-phase", "title": "Read", "detail": "Read one file." }],
+        "inputs": {},
+        "nodes": [
+          {
+            "id": "read-file",
+            "kind": "tool",
+            "phase": "read-phase",
+            "config": {
+              "capability": "repo.read",
+              "input": { "path": { "kind": "literal", "value": "README.md" } }
+            }
+          },
+          {
+            "id": "output",
+            "kind": "aggregate",
+            "phase": "read-phase",
+            "needs": ["read-file"],
+            "config": {
+              "fields": {
+                "content": { "kind": "node", "nodeId": "read-file", "path": ["data", "content"] }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-capability",
+      "code": "WORKFLOW_SPEC_CAPABILITY_UNKNOWN",
+      "spec": {
+        "schema": "openslack.workflow_spec.v1",
+        "id": "bad-tool",
+        "version": "0.1.0",
+        "description": "Unknown capability.",
+        "phases": [{ "id": "main", "title": "Main", "detail": "Main." }],
+        "inputs": {},
+        "nodes": [
+          {
+            "id": "run",
+            "kind": "tool",
+            "phase": "main",
+            "config": { "capability": "shell.arbitrary", "input": {} }
+          }
+        ]
+      }
+    }
+  ]
+}

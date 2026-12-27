@@ -488,7 +488,7 @@ describe('MCP CLI production profiles over the official SDK', () => {
         origin: 'http://10.20.30.40:18082',
         networkMode: 'internal',
         expectedBuildSha: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-        callerId: 'qoder.mcp',
+        callerId: 'mcp.client',
         expiresAt: '2026-08-09T00:00:00.000Z',
       });
       const agent = await createOpenSlackAgentBoundMutationComposition({
@@ -575,7 +575,7 @@ describe('MCP CLI production profiles over the official SDK', () => {
         '--governance-authority-build-sha',
         '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
         '--governance-authority-caller',
-        'qoder.mcp',
+        'mcp.client',
         '--governance-authority-expires-at',
         '2026-08-09T00:00:00.000Z',
         ...READ_CANARY_ARGS,

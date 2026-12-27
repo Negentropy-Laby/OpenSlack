@@ -35,7 +35,7 @@ function event(type: GovernedPlanAuditEvent['type'] = 'plan.previewed'): Governe
     planId: 'GPLAN-123e4567-e89b-42d3-a456-426614174000',
     kind:
       type === 'workflow.approval_decided' ? 'workflow.approval.decide' : 'scenario.instantiate',
-    actorId: 'qoder.human.interviewer',
+    actorId: 'mcp-client.human.interviewer',
     workspaceId: 'workspace.contract-demo',
     correlationId: 'CORR-123e4567-e89b-42d3-a456-426614174000',
     state: 'pending',
@@ -85,7 +85,7 @@ describe('governed-plan Collaboration audit sink', () => {
     ]);
     expect(events.every((item) => item.correlationId?.startsWith('CORR-'))).toBe(true);
     expect(events.at(-1)?.actor).toEqual({
-      id: 'qoder.human.interviewer',
+      id: 'mcp-client.human.interviewer',
       kind: 'human',
     });
     const bytes = readFileSync(

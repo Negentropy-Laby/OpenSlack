@@ -1,4 +1,4 @@
-import { createBlockedMcpResult, type OpenSlackMcpResult } from '@openslack/qoder-adapter';
+import { createBlockedMcpResult, type OpenSlackMcpResult } from '@openslack/mcp-adapter';
 import {
   GraphReadCanaryError,
   GraphReadAuthorityError,

@@ -8,4 +8,4 @@
 
 结论：`proceed_with_controls`。
 
-任何对 Qoder 或 OpenSlack action 的确认都不能被解释为 GitHub 人类审批。
+任何对 MCP client 或 OpenSlack action 的确认都不能被解释为 GitHub 人类审批。

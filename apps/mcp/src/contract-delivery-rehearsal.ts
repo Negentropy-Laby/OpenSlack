@@ -69,6 +69,7 @@ export interface AssembleContractDeliveryLiteRehearsalInput {
 
 export interface PublishContractDeliveryLiteRehearsalInput {
   readonly workspaceRoot: string;
+  readonly stateRoot?: string;
   readonly source: ContractToDeliverySourceSnapshot;
   readonly expectedCursor: string | null;
 }
@@ -172,7 +173,7 @@ export async function executeContractDeliveryLiteWorkflow(
       notificationDelivery: receipt.origins.notificationDelivery,
       liveGitHub: receipt.origins.liveGitHub,
       liveCapstone: receipt.origins.liveCapstone,
-      qoderDesktop: receipt.origins.qoderDesktop,
+      externalMcpClient: receipt.origins.externalMcpClient,
     },
   });
   input.eventAppender.append(event);
@@ -357,7 +358,9 @@ export async function publishContractDeliveryLiteRehearsalSnapshot(
   return buildAndPublishGraphSnapshot({
     scenarioId: CONTRACT_TO_DELIVERY_SCENARIO_ID,
     sourceBytes: Buffer.from(canonicalJson(source), 'utf8'),
-    store: new LocalGraphStore(join(input.workspaceRoot, '.openslack.local', 'graph')),
+    store: new LocalGraphStore(
+      join(input.stateRoot ?? input.workspaceRoot, '.openslack.local', 'graph'),
+    ),
     expectedCursor: input.expectedCursor,
     expectedScenarioInstanceId: source.scenarioInstanceId,
   });

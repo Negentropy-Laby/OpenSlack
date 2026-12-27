@@ -28,6 +28,10 @@
           "document_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
           "migration_type": {
             "enum": ["retained", "moved", "archived", "replaced", "generated"]
+          },
+          "retained_historical_old_path": {
+            "type": "boolean",
+            "description": "Marks old_path as a literal historical identifier retained for audit; it is not an active repository path or redacted data."
           }
         }
       }

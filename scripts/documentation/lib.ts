@@ -42,7 +42,7 @@ const WORKSTREAMS = new Set([
   'workflow-runtime',
   'organization-graph',
   'scenario-runtime',
-  'qoder-work',
+  'mcp-clients',
   'negentropy-integration',
   'profile-sync',
   'tui-productization',

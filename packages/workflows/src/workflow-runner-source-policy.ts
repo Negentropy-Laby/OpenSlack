@@ -460,6 +460,30 @@ function assertNoExportFrom(tokens: readonly SourceToken[], exportIndex: number)
  * This supplements the sealed runner boundary; it is not a JavaScript sandbox.
  * The legacy CLI loader intentionally does not call this policy.
  */
+export interface WorkflowRunnerSourceMeasurement {
+  readonly bytes: number;
+  readonly exceedsBytes: boolean;
+  readonly tokenLimit: number;
+  readonly exceedsTokens: boolean;
+}
+
+/** Measure untrusted generated source with the exact policy lexer used by compilation. */
+export function measureWorkflowRunnerSource(source: string): WorkflowRunnerSourceMeasurement {
+  const bytes = new TextEncoder().encode(source).byteLength;
+  if (bytes > MAX_POLICY_SOURCE_BYTES) {
+    return { bytes, exceedsBytes: true, tokenLimit: MAX_POLICY_TOKENS, exceedsTokens: false };
+  }
+  try {
+    new BoundedJavaScriptLexer(source).scan();
+    return { bytes, exceedsBytes: false, tokenLimit: MAX_POLICY_TOKENS, exceedsTokens: false };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('token limit')) {
+      return { bytes, exceedsBytes: false, tokenLimit: MAX_POLICY_TOKENS, exceedsTokens: true };
+    }
+    throw error;
+  }
+}
+
 export function assertWorkflowRunnerSourceIsSelfContained(bytes: Uint8Array): void {
   if (bytes.byteLength > MAX_POLICY_SOURCE_BYTES) {
     throw new WorkflowRunnerSourcePolicyError(

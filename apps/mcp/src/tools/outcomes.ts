@@ -1,4 +1,4 @@
-import { createBlockedMcpResult, type OpenSlackMcpResult } from '@openslack/qoder-adapter';
+import { createBlockedMcpResult, type OpenSlackMcpResult } from '@openslack/mcp-adapter';
 import type { OpenSlackMcpContext } from '../context.js';
 import { completedProjection, stringArg } from './shared.js';
 
@@ -13,7 +13,9 @@ export async function getBusinessOutcomes(
     );
   }
   const data = await context.readers.businessOutcomes({
-    rootDir: context.workspaceRoot,
+    rootDir: context.stateRoot,
+    workspaceRoot: context.workspaceRoot,
+    stateRoot: context.stateRoot,
     from: stringArg(input, 'from'),
     to: stringArg(input, 'to'),
     scenarioId: stringArg(input, 'scenarioId'),

@@ -10,8 +10,8 @@
     },
     {
       "path": "fixtures/example.yaml",
-      "bytes": 437,
-      "sha256": "e01e66582bc55d48c41d7aef159029f8f701c5b99813ca44e0a7fc9e92448aad"
+      "bytes": 442,
+      "sha256": "1cdfa7f906775f6ad76fb7f772af25126480be4301ecdbad3c27ebf33fd24055"
     },
     {
       "path": "notifications.yaml",

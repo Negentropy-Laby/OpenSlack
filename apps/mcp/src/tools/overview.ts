@@ -1,4 +1,4 @@
-import type { OpenSlackMcpResult } from '@openslack/qoder-adapter';
+import type { OpenSlackMcpResult } from '@openslack/mcp-adapter';
 import type { OpenSlackMcpContext } from '../context.js';
 import { completedProjection, numberArg } from './shared.js';
 

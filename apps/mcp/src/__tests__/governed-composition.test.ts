@@ -11,7 +11,9 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
@@ -66,8 +68,8 @@ import {
 import {
   OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
-} from '@openslack/qoder-adapter';
-import { LocalScenarioInstanceStore } from '@openslack/scenario-runtime';
+} from '@openslack/mcp-adapter';
+import { LocalScenarioInstanceStore, scenarioInstanceStoreRoot } from '@openslack/scenario-runtime';
 import {
   CONTRACT_DELIVERY_LITE_FIXTURE_ID,
   CONTRACT_DELIVERY_LITE_WORKFLOW_ID,
@@ -796,7 +798,7 @@ async function listenAuthority(mode: 'ack' | 'fail'): Promise<{
       const idempotencyKey = `openslack.governance-authority-audit.v1.${eventHash}`;
       const requestFingerprint = `sha256:${createHash('sha256')
         .update(
-          `POST\n${path}\nqoder.mcp\n${WORKSPACE_ID}\n40\n${GOVERNANCE_BUILD}\n${body}`,
+          `POST\n${path}\nmcp.client\n${WORKSPACE_ID}\n40\n${GOVERNANCE_BUILD}\n${body}`,
           'utf8',
         )
         .digest('hex')}`;
@@ -862,6 +864,23 @@ describe('production agent-bound governed mutation composition', () => {
     ).rejects.toMatchObject({ code: 'GOVERNED_COMPOSITION_INPUT_INVALID' });
     expect(getterHits).toBe(0);
 
+    let stateGetterHits = 0;
+    const stateAccessor = Object.defineProperty(
+      { workspaceRoot: createWorkspace(), principalRef: PRINCIPAL_REF },
+      'stateRoot',
+      {
+        enumerable: true,
+        get() {
+          stateGetterHits += 1;
+          return join(tmpdir(), 'must-not-be-read');
+        },
+      },
+    );
+    await expect(
+      createOpenSlackAgentBoundMutationComposition(stateAccessor as never),
+    ).rejects.toMatchObject({ code: 'GOVERNED_COMPOSITION_INPUT_INVALID' });
+    expect(stateGetterHits).toBe(0);
+
     await expect(
       createOpenSlackAgentBoundMutationComposition({
         workspaceRoot: createWorkspace(),
@@ -897,6 +916,148 @@ describe('production agent-bound governed mutation composition', () => {
       governance: { blocker: 'GOVERNED_WORKFLOW_TARGET_NOT_REGISTERED' },
     });
     expect(await new LocalGovernedPlanStore(composition.governedPlanRoot).list()).toEqual([]);
+  });
+
+  it('keeps mutable governed state on a separate writable stateRoot', async () => {
+    const workspaceRoot = realpathSync(createWorkspace());
+    const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'openslack-governed-state-')));
+    roots.push(stateRoot);
+    const composition = await createOpenSlackAgentBoundMutationComposition({
+      workspaceRoot,
+      stateRoot,
+      principalRef: PRINCIPAL_REF,
+      workspaceIdAssertion: WORKSPACE_ID,
+    });
+    expect(composition.governedPlanRoot).toBe(governedPlanStoreRoot(stateRoot));
+    expect(composition.scenarioInstanceRoot).toBe(scenarioInstanceStoreRoot(stateRoot));
+    expect(existsSync(join(stateRoot, '.openslack.local', 'operator'))).toBe(true);
+    expect(existsSync(join(stateRoot, '.openslack.local', 'collaboration', 'events.jsonl'))).toBe(
+      true,
+    );
+    expect(existsSync(join(stateRoot, '.openslack.local', 'scenario-instances'))).toBe(true);
+    expect(existsSync(join(workspaceRoot, '.openslack.local', 'operator'))).toBe(false);
+    expect(existsSync(join(workspaceRoot, '.openslack.local', 'collaboration'))).toBe(false);
+    expect(existsSync(join(workspaceRoot, '.openslack.local', 'scenario-instances'))).toBe(false);
+    const workspaceLocalBefore = readdirSync(join(workspaceRoot, '.openslack.local')).sort();
+    const core = new OpenSlackMcpCore(context(workspaceRoot, composition.governedMutations));
+    expect(core.listTools().map((tool) => tool.name)).toEqual([
+      ...OPENSLACK_READ_TOOL_NAMES,
+      ...OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
+    ]);
+    const preview = await core.callTool('openslack_preview_scenario', {
+      scenarioId: 'software-delivery',
+      input: {},
+    });
+    const metadata = previewMetadata(preview.structuredContent as Record<string, unknown>);
+    const confirmed = await core.callTool('openslack_confirm_plan', {
+      planId: metadata.planId,
+      confirmationToken: metadata.confirmationToken,
+    });
+    expect(confirmed.structuredContent).toMatchObject({ status: 'completed' });
+    expect(
+      await new LocalGovernedPlanStore(composition.governedPlanRoot).load(metadata.planId),
+    ).toMatchObject({
+      state: 'succeeded',
+    });
+    expect(readEvents(stateRoot).map((event) => event.type)).toEqual([
+      'operator.plan.previewed',
+      'operator.plan.confirmed',
+      'operator.execution.started',
+      'operator.execution.completed',
+    ]);
+    expect(readdirSync(join(workspaceRoot, '.openslack.local')).sort()).toEqual(
+      workspaceLocalBefore,
+    );
+  });
+
+  it.each([
+    ['relative state root', () => 'relative/state'],
+    ['non-normalized state root', () => `${join(tmpdir(), 'openslack-state')}/.`],
+    ['state root containing NUL', () => `${join(tmpdir(), 'openslack-state')}\0invalid`],
+    ['non-string state root', () => 17],
+  ])('rejects a governed composition with %s before writing', async (_name, stateRoot) => {
+    const workspaceRoot = realpathSync(createWorkspace());
+    const workspaceLocalBefore = readdirSync(join(workspaceRoot, '.openslack.local')).sort();
+    await expect(
+      createOpenSlackAgentBoundMutationComposition({
+        workspaceRoot,
+        stateRoot: stateRoot() as never,
+        principalRef: PRINCIPAL_REF,
+      }),
+    ).rejects.toMatchObject({ code: 'GOVERNED_COMPOSITION_INPUT_INVALID' });
+    expect(readdirSync(join(workspaceRoot, '.openslack.local')).sort()).toEqual(
+      workspaceLocalBefore,
+    );
+  });
+
+  it('rejects unavailable, file, and symbolic-link state roots before writing', async () => {
+    const workspaceRoot = realpathSync(createWorkspace());
+    const workspaceLocal = join(workspaceRoot, '.openslack.local');
+    const workspaceLocalBefore = readdirSync(workspaceLocal).sort();
+    for (const stateRoot of [
+      join(workspaceRoot, 'missing-state'),
+      join(workspaceRoot, 'openslack.yaml'),
+    ]) {
+      await expect(
+        createOpenSlackAgentBoundMutationComposition({
+          workspaceRoot,
+          stateRoot,
+          principalRef: PRINCIPAL_REF,
+        }),
+      ).rejects.toMatchObject({ code: 'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE' });
+      expect(readdirSync(workspaceLocal).sort()).toEqual(workspaceLocalBefore);
+    }
+
+    if (process.platform !== 'win32') {
+      const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'openslack-governed-state-')));
+      const linkParent = realpathSync(mkdtempSync(join(tmpdir(), 'openslack-state-link-')));
+      roots.push(stateRoot, linkParent);
+      const directLink = join(linkParent, 'direct-link');
+      symlinkSync(stateRoot, directLink, 'dir');
+      await expect(
+        createOpenSlackAgentBoundMutationComposition({
+          workspaceRoot,
+          stateRoot: directLink,
+          principalRef: PRINCIPAL_REF,
+        }),
+      ).rejects.toMatchObject({ code: 'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE' });
+
+      const realParent = join(linkParent, 'real-parent');
+      const linkedParent = join(linkParent, 'linked-parent');
+      mkdirSync(realParent);
+      mkdirSync(join(realParent, 'state'));
+      symlinkSync(realParent, linkedParent, 'dir');
+      await expect(
+        createOpenSlackAgentBoundMutationComposition({
+          workspaceRoot,
+          stateRoot: join(linkedParent, 'state'),
+          principalRef: PRINCIPAL_REF,
+        }),
+      ).rejects.toMatchObject({ code: 'GOVERNED_COMPOSITION_STORAGE_UNAVAILABLE' });
+      expect(readdirSync(stateRoot)).toEqual([]);
+      expect(readdirSync(workspaceLocal).sort()).toEqual(workspaceLocalBefore);
+    }
+  });
+
+  it('keeps the default and explicitly workspace-bound state roots compatible', async () => {
+    const defaultWorkspace = realpathSync(createWorkspace());
+    const defaultComposition = await createOpenSlackAgentBoundMutationComposition({
+      workspaceRoot: defaultWorkspace,
+      principalRef: PRINCIPAL_REF,
+    });
+    expect(defaultComposition.governedPlanRoot).toBe(governedPlanStoreRoot(defaultWorkspace));
+    expect(defaultComposition.scenarioInstanceRoot).toBe(
+      scenarioInstanceStoreRoot(defaultWorkspace),
+    );
+
+    const sharedRoot = realpathSync(createWorkspace());
+    const sharedComposition = await createOpenSlackAgentBoundMutationComposition({
+      workspaceRoot: sharedRoot,
+      stateRoot: sharedRoot,
+      principalRef: PRINCIPAL_REF,
+    });
+    expect(sharedComposition.governedPlanRoot).toBe(governedPlanStoreRoot(sharedRoot));
+    expect(sharedComposition.scenarioInstanceRoot).toBe(scenarioInstanceStoreRoot(sharedRoot));
   });
 
   it('runs preview, confirm, and durable Scenario readback over the official MCP SDK', async () => {
@@ -1101,7 +1262,7 @@ describe('production agent-bound governed mutation composition', () => {
                   notificationDelivery: 'blocked_not_configured',
                   liveGitHub: 'not_run',
                   liveCapstone: 'LIVE_CAPSTONE_PENDING',
-                  qoderDesktop: 'not_run',
+                  externalMcpClient: 'not_run',
                 },
               },
             },
@@ -1407,7 +1568,7 @@ describe('production agent-bound governed mutation composition', () => {
           tenantId: WORKSPACE_ID,
           origin: 'http://127.0.0.1:18082',
           expectedBuildSha: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-          callerId: 'qoder.mcp',
+          callerId: 'mcp.client',
           expiresAt: '2099-08-03T00:00:00.000Z',
         },
       }),
@@ -1476,7 +1637,7 @@ describe('production agent-bound governed mutation composition', () => {
             tenantId: WORKSPACE_ID,
             origin: authority.origin,
             expectedBuildSha: GOVERNANCE_BUILD,
-            callerId: 'qoder.mcp',
+            callerId: 'mcp.client',
             expiresAt: '2099-08-03T00:00:00.000Z',
           },
         }),
@@ -1511,7 +1672,7 @@ describe('production agent-bound governed mutation composition', () => {
             tenantId: WORKSPACE_ID,
             origin: authority.origin,
             expectedBuildSha: GOVERNANCE_BUILD,
-            callerId: 'qoder.mcp',
+            callerId: 'mcp.client',
             expiresAt: '2099-08-03T00:00:00.000Z',
           },
         }),

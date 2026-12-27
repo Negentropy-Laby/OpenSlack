@@ -24,7 +24,7 @@ import {
 import {
   OPENSLACK_GOVERNED_MUTATION_TOOL_NAMES,
   OPENSLACK_READ_TOOL_NAMES,
-} from '../../packages/qoder-adapter/src/index.js';
+} from '../../packages/mcp-adapter/src/index.js';
 import {
   canonicalGovernedJson,
   createGovernanceAuthorityHttpClient,
@@ -497,8 +497,8 @@ async function main(): Promise<void> {
         serviceBuildSha: environment.buildSha,
       }),
       evidenceCeiling: Object.freeze({
-        authenticatedQoderDesktop: false,
-        qoderVerified: false,
+        authenticatedMcpClientDesktop: false,
+        mcpClientVerified: false,
         remoteConnector: false,
         productionDeployment: false,
       }),

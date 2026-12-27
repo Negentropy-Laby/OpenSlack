@@ -119,7 +119,7 @@ describe('events', () => {
             kind: type.startsWith('workflow.') ? 'workflow' : 'plan',
             id: 'GPLAN-test',
           },
-          source: { kind: 'operator', ref: 'qoder-governed-plan' },
+          source: { kind: 'operator', ref: 'mcp-governed-plan' },
           summary: `Recorded ${type}.`,
         }),
       );

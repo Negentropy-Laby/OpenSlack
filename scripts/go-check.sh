@@ -1387,7 +1387,7 @@ run_module_gate() {
       run_args+=(
         --env GOVERNANCE_AUTHORITY_MODE=local-qualification-v1
         --env GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo
-        --env GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp
+        --env GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client
         --env GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7
         --env GOVERNANCE_AUTHORITY_ACCEPT_NEW_RECORDS=true
         --env GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=6
@@ -1734,7 +1734,7 @@ run_governance_control_authority_test_container() {
     --env 'GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
     --env GOVERNANCE_AUTHORITY_MODE=local-qualification-v1
     --env GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo
-    --env GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp
+    --env GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client
     --env GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7
     --env GOVERNANCE_AUTHORITY_ACCEPT_NEW_RECORDS=true
     --env GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=6
@@ -2665,7 +2665,7 @@ run_http_smoke() {
       run_args+=(
         --env GOVERNANCE_AUTHORITY_MODE=local-qualification-v1
         --env GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo
-        --env GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp
+        --env GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client
         --env GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7
         --env GOVERNANCE_AUTHORITY_ACCEPT_NEW_RECORDS=true
         --env GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=6

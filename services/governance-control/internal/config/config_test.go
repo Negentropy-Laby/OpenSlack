@@ -28,7 +28,7 @@ func TestLoadEnvironmentEnablesOnlyExactLoopbackAuthorityBinding(t *testing.T) {
 		"GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"GOVERNANCE_AUTHORITY_MODE=local-qualification-v1",
 		"GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo",
-		"GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp",
+		"GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client",
 		"GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7",
 		"GOVERNANCE_AUTHORITY_ACCEPT_NEW_RECORDS=true",
 		"GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=5,6",
@@ -37,7 +37,7 @@ func TestLoadEnvironmentEnablesOnlyExactLoopbackAuthorityBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !configuration.AuthorityEnabled || configuration.AuthorityWorkspaceID != "workspace.demo" ||
-		configuration.AuthorityCallerID != "typescript:qoder-mcp" || configuration.AuthorityRoutingEpoch != 7 ||
+		configuration.AuthorityCallerID != "typescript:mcp-client" || configuration.AuthorityRoutingEpoch != 7 ||
 		!configuration.AuthorityAcceptNewRecords || len(configuration.AuthorityDrainEpochs) != 2 {
 		t.Fatalf("configuration = %+v", configuration)
 	}
@@ -50,7 +50,7 @@ func TestLoadEnvironmentAllowsIsolatedInternalAuthorityQualification(t *testing.
 		"GOVERNANCE_NETWORK_MODE=internal", "GOVERNANCE_HTTP_BIND=:8080",
 		"GOVERNANCE_AUTHORITY_MODE=local-qualification-v1",
 		"GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo",
-		"GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp",
+		"GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client",
 		"GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7",
 	})
 	if err != nil || !configuration.AuthorityEnabled || configuration.NetworkMode != NetworkInternal {
@@ -65,8 +65,8 @@ func TestLoadEnvironmentRejectsUnknownOrDuplicateGovernanceConfiguration(t *test
 		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_HTTP_BIND=0.0.0.0:8080", "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "GOVERNANCE_AUTHORITY_MODE=local-qualification-v1"},
 		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo"},
-		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "GOVERNANCE_AUTHORITY_MODE=local-qualification-v1", "GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo", "GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp", "GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7", "GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=7"},
-		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "GOVERNANCE_AUTHORITY_MODE=local-qualification-v1", "GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo", "GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp", "GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7", "GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=6,6"},
+		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "GOVERNANCE_AUTHORITY_MODE=local-qualification-v1", "GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo", "GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client", "GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7", "GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=7"},
+		{"DATABASE_URL=" + testDatabaseURL, "GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "GOVERNANCE_AUTHORITY_MODE=local-qualification-v1", "GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo", "GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client", "GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7", "GOVERNANCE_AUTHORITY_DRAIN_EPOCHS=6,6"},
 	} {
 		if _, err := LoadEnvironment(environment); err == nil {
 			t.Fatalf("accepted environment %v", environment)
@@ -80,7 +80,7 @@ func TestLoadEnvironmentBoundsAuthorityDrainEpochAllowlist(t *testing.T) {
 		"GOVERNANCE_SERVICE_BUILD_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"GOVERNANCE_AUTHORITY_MODE=local-qualification-v1",
 		"GOVERNANCE_AUTHORITY_WORKSPACE_ID=workspace.demo",
-		"GOVERNANCE_AUTHORITY_CALLER_ID=typescript:qoder-mcp",
+		"GOVERNANCE_AUTHORITY_CALLER_ID=typescript:mcp-client",
 		"GOVERNANCE_AUTHORITY_ROUTING_EPOCH=7",
 	}
 	drains := make([]string, MaxAuthorityDrainEpochs+1)

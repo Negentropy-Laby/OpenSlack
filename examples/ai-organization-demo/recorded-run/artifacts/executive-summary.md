@@ -17,4 +17,4 @@
 
 ## 治理
 
-Qoder/OpenSlack 的确认不等于 GitHub Approval。正式采纳仍由独立人类 GitHub 身份完成 Review。
+MCP client/OpenSlack 的确认不等于 GitHub Approval。正式采纳仍由独立人类 GitHub 身份完成 Review。

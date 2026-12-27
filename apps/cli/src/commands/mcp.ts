@@ -17,6 +17,7 @@ import {
   createOpenSlackMcpContext,
   type createOpenSlackMcpServer,
   createOpenSlackMcpStdioHost,
+  MIN_WORKFLOW_DECISION_TIMEOUT_MS,
   McpStdioProfileError,
   McpStdioLifecycleError,
   type OpenSlackMcpContext,
@@ -37,6 +38,7 @@ import {
 
 export const OPENSLACK_MCP_CLI_PROFILES = Object.freeze([
   'read-only',
+  'workflow-authoring',
   'agent-bound',
   'human-attested',
 ] as const);
@@ -69,6 +71,8 @@ interface McpServeOptions {
   readonly principalRef?: string;
   readonly humanPrincipal?: string;
   readonly workspaceId?: string;
+  readonly workflowApprovalTimeoutMs?: string;
+  readonly workflowAuthoringTimeoutMs?: string;
   readonly harnessWorkerBinding?: string;
   readonly harnessTaskHost?: boolean;
   readonly graphReadMirrorOrigin?: string;
@@ -332,6 +336,22 @@ class McpProfileArgumentError extends Error {
   }
 }
 
+function parseWorkflowTimeoutOption(value: string | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[0-9]{1,9}$/u.test(value)) {
+    throw new McpProfileArgumentError(
+      `${name} must be an integer between ${MIN_WORKFLOW_DECISION_TIMEOUT_MS} and 3600000.`,
+    );
+  }
+  const parsed = Number(value);
+  if (parsed < MIN_WORKFLOW_DECISION_TIMEOUT_MS || parsed > 3_600_000) {
+    throw new McpProfileArgumentError(
+      `${name} must be an integer between ${MIN_WORKFLOW_DECISION_TIMEOUT_MS} and 3600000.`,
+    );
+  }
+  return parsed;
+}
+
 function bindGraphReadMirror(dependencies: McpCommandDependencies, options: McpServeOptions) {
   return options.graphReadMirrorOrigin === undefined
     ? undefined
@@ -396,6 +416,31 @@ async function createProfileContext(
       ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
     });
   }
+  if (options.profile === 'workflow-authoring') {
+    if (options.principalRef === undefined) {
+      throw new McpProfileArgumentError('workflow-authoring requires --principal-ref.');
+    }
+    if (
+      options.humanPrincipal !== undefined ||
+      options.workspaceId !== undefined ||
+      hasGovernanceAuthority(options) ||
+      options.harnessTaskHost !== undefined ||
+      options.harnessWorkerBinding !== undefined
+    ) {
+      throw new McpProfileArgumentError(
+        'workflow-authoring accepts only --principal-ref, graph-read routing, and stdio options.',
+      );
+    }
+    const graphReadMirror = bindGraphReadMirror(dependencies, options);
+    return createContext({
+      workspaceRoot: dependencies.workspaceRoot,
+      operator: dependencies.operator,
+      workflowAuthoringPrincipal: options.principalRef,
+      ...(graphReadMirror === undefined ? {} : { graphReadMirror }),
+      ...(graphReadCanary === undefined ? {} : { graphReadCanary }),
+      ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
+    });
+  }
   if (options.profile !== 'agent-bound' && options.profile !== 'human-attested') {
     throw new McpProfileArgumentError('The requested MCP profile is not registered.');
   }
@@ -427,6 +472,9 @@ async function createProfileContext(
       ...(graphReadCanary === undefined ? {} : { graphReadCanary }),
       ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
       governedMutations: composition.governedMutations,
+      ...(composition.readGovernedPlans === undefined
+        ? {}
+        : { readGovernedPlans: composition.readGovernedPlans }),
     });
   }
   if (options.humanPrincipal === undefined) {
@@ -450,6 +498,9 @@ async function createProfileContext(
     ...(graphReadAuthority === undefined ? {} : { graphReadAuthority }),
     governedMutations: composition.governedMutations,
     workflowApprovalAuthority: composition.workflowApprovalAuthority,
+    ...(composition.readGovernedPlans === undefined
+      ? {}
+      : { readGovernedPlans: composition.readGovernedPlans }),
   });
 }
 
@@ -461,7 +512,7 @@ function renderAttestationError(error: unknown): string {
 
 export function mcpCommands(dependencies: McpCommandDependencies): Command {
   const command = new Command('mcp').description(
-    'Qoder/OpenSlack Model Context Protocol integration',
+    'MCP client/OpenSlack Model Context Protocol integration',
   );
 
   const attestation = command
@@ -520,6 +571,14 @@ export function mcpCommands(dependencies: McpCommandDependencies): Command {
       'Assert the separately mapped human principal for human-attested',
     )
     .option('--workspace-id <workspace-id>', 'Assert the canonical workspace ID')
+    .option(
+      '--workflow-approval-timeout-ms <ms>',
+      'Deadline for a human-attested workflow decision, in milliseconds',
+    )
+    .option(
+      '--workflow-authoring-timeout-ms <ms>',
+      'Deadline for workflow-authoring tools, in milliseconds',
+    )
     .option('--harness-task-host', 'Explicitly own the approved configured Harness task dispatcher')
     .option(
       '--harness-worker-binding <file>',
@@ -652,6 +711,24 @@ export function mcpCommands(dependencies: McpCommandDependencies): Command {
         process.exitCode = 1;
       };
       try {
+        const workflowApprovalTimeoutMs = parseWorkflowTimeoutOption(
+          options.workflowApprovalTimeoutMs,
+          '--workflow-approval-timeout-ms',
+        );
+        const workflowAuthoringTimeoutMs = parseWorkflowTimeoutOption(
+          options.workflowAuthoringTimeoutMs,
+          '--workflow-authoring-timeout-ms',
+        );
+        if (workflowApprovalTimeoutMs !== undefined && options.profile !== 'human-attested') {
+          throw new McpProfileArgumentError(
+            '--workflow-approval-timeout-ms requires the human-attested profile.',
+          );
+        }
+        if (workflowAuthoringTimeoutMs !== undefined && options.profile !== 'workflow-authoring') {
+          throw new McpProfileArgumentError(
+            '--workflow-authoring-timeout-ms requires the workflow-authoring profile.',
+          );
+        }
         host = await createOpenSlackMcpStdioHost({
           workspaceRoot: dependencies.workspaceRoot,
           profile: options.profile,
@@ -661,6 +738,8 @@ export function mcpCommands(dependencies: McpCommandDependencies): Command {
           workerBinding: options.harnessWorkerBinding,
           createConfiguredHost: dependencies.createConfiguredHarnessTaskHost,
           createServer: dependencies.createServer,
+          ...(workflowApprovalTimeoutMs === undefined ? {} : { workflowApprovalTimeoutMs }),
+          ...(workflowAuthoringTimeoutMs === undefined ? {} : { workflowAuthoringTimeoutMs }),
           createContext: (owner) => createProfileContext({ ...dependencies, ...owner }, options),
         });
 

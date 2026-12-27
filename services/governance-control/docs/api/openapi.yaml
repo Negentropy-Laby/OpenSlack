@@ -7,7 +7,7 @@ info:
     routed to the governance-control authority. GS6 routes are disabled by
     default and may be enabled only for loopback local qualification with exact
     caller, workspace, routing epoch, and expected build bindings. This is not a
-    remote-authentication, live, production, release, or Qoder verification claim.
+    remote-authentication, live, production, release, or MCP client verification claim.
 servers:
   - url: http://127.0.0.1:8080
 x-openslack-authority: per-persisted-route

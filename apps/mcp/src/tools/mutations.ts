@@ -2,7 +2,7 @@ import {
   createOpenSlackMcpResult,
   type OpenSlackMcpResult,
   type OpenSlackMcpRisk,
-} from '@openslack/qoder-adapter';
+} from '@openslack/mcp-adapter';
 import type { GovernedPlanPreview, GovernedPlanRecord } from '@openslack/operator';
 import { GovernedMutationSettlementUnconfirmedError } from '../mutations.js';
 import type {

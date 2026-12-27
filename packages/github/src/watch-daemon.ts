@@ -99,6 +99,7 @@ export interface WatchDaemonDependencies {
   credentialStore?: Pick<CredentialStore, 'withSecret'>;
   allowNewNotificationServiceRecords?: boolean;
   workspaceRoot?: string;
+  stateRoot?: string;
 }
 
 function jsonResponse(res: ServerResponse, status: number, data: Record<string, unknown>): void {
@@ -181,15 +182,17 @@ export class WatchDaemon {
     });
     if (isWatchConfigV2(config)) {
       const workspaceRoot = dependencies.workspaceRoot ?? process.cwd();
+      const stateRoot =
+        dependencies.stateRoot ?? process.env.OPENSLACK_STATE_ROOT?.trim() ?? workspaceRoot;
       const queueV2 =
         dependencies.deliveryQueueV2 ??
-        new WatchDeliveryQueueV2(join(workspaceRoot, '.openslack.local', 'daemon'));
+        new WatchDeliveryQueueV2(join(stateRoot, '.openslack.local', 'daemon'));
       const blobStore =
         dependencies.notificationBlobStore ??
-        new NotificationBlobStore({ rootPath: notificationBlobStorePath(workspaceRoot) });
+        new NotificationBlobStore({ rootPath: notificationBlobStorePath(stateRoot) });
       const receiptStore =
         dependencies.notificationReceiptStore ??
-        new NotificationReceiptStore({ rootPath: notificationReceiptStorePath(workspaceRoot) });
+        new NotificationReceiptStore({ rootPath: notificationReceiptStorePath(stateRoot) });
       const notificationClient =
         dependencies.notificationServiceClient ??
         (config.notification_service

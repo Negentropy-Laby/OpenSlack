@@ -13,6 +13,6 @@ sources:
 
 # Integration Architecture
 
-Integration documents define trust and process boundaries for Aby, Qoder,
+Integration documents define trust and process boundaries for Aby, MCP client,
 Negentropy, Notification Delivery, and plugin hosts. Security non-claims remain
 in `docs/security/`.

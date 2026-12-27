@@ -42,7 +42,7 @@ generated: true
 | Workflow Runtime | Implementation | local_ready | authenticated_host_qualification_pending |
 | Organization Graph | Implementation | local_ready | live_evidence_collection_pending |
 | Scenario Runtime | Implementation | local_ready | authenticated_host_qualification_pending |
-| Qoder Work | Verification | local_ready | None |
+| MCP client | Verification | local_ready | None |
 | Negentropy Integration | Verification | implemented | external_signing_pending<br>administrator_registration_pending<br>live_contribution_pending |
 | Profile Sync | Implementation | local_ready | clean_machine_bot_delivery_smoke_pending |
 | TUI Productization | Implementation | local_ready | clean_machine_onboarding_smoke_pending |

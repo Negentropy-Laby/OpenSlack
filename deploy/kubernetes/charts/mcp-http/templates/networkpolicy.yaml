@@ -1,0 +1,54 @@
+{{- if and .Values.networkPolicy.enabled (or .Values.authoring.enabled (eq .Values.runtime.quotaBackend "postgres")) }}
+{{- if not .Values.networkPolicy.egressPeers }}
+{{- fail "networkPolicy.egressPeers must allow PostgreSQL when authoring or PostgreSQL quota is enabled" }}
+{{- end }}
+{{- end }}
+{{- if or .Values.oidc.issuer .Values.oidc.audience }}
+{{- if not (and .Values.oidc.issuer .Values.oidc.audience) }}
+{{- fail "oidc.issuer and oidc.audience must be configured together" }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (not .Values.oidc.egressPeers) }}
+{{- fail "oidc.egressPeers must allow the HTTPS issuer when OIDC is enabled" }}
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "mcp-http.fullname" . }}
+  labels:
+    {{- include "mcp-http.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "mcp-http.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- toYaml .Values.networkPolicy.ingressPeers | nindent 8 }}
+      ports:
+        - { protocol: TCP, port: https }
+  {{- if or .Values.networkPolicy.egressPeers .Values.oidc.issuer }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    {{- if .Values.networkPolicy.egressPeers }}
+    - to:
+        {{- toYaml .Values.networkPolicy.egressPeers | nindent 8 }}
+      ports:
+        - { protocol: TCP, port: 5432 }
+    {{- end }}
+    {{- if .Values.oidc.issuer }}
+    - to:
+        {{- toYaml .Values.oidc.egressPeers | nindent 8 }}
+      ports:
+        - { protocol: TCP, port: {{ .Values.oidc.port }} }
+    {{- end }}
+  {{- else }}
+  egress: []
+  {{- end }}
+{{- end }}

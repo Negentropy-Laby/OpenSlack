@@ -1,2 +1,5 @@
 # Frozen notification acceptance evidence; exact bytes are verified in CI.
 services/notification-delivery/docs/testing/acceptance-report.json
+
+# Helm Go templates are not plain YAML; Helm/chart checks validate them.
+deploy/kubernetes/charts/**/templates/*.yaml

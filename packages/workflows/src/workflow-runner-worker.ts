@@ -132,6 +132,8 @@ export interface WorkflowRunnerV2WorkerConfig {
   readonly enabled: true;
   readonly workspaceId: string;
   readonly workspaceRoot: string;
+  /** Writable root for run projections and local mutable state; defaults to workspaceRoot. */
+  readonly stateRoot?: string;
   readonly descriptorRoot: string;
   readonly runnerBuildHash: string;
   readonly runtimeDelivery: {
@@ -296,6 +298,11 @@ export function loadWorkflowRunnerV2WorkerConfig(
     environment.OPENSLACK_WORKFLOW_RUNNER_WORKSPACE_ROOT,
     'V2 worker workspace root',
   );
+  const configuredStateRoot = environment.OPENSLACK_STATE_ROOT?.trim();
+  const stateRoot =
+    configuredStateRoot === undefined || configuredStateRoot.length === 0
+      ? workspaceRoot
+      : absolutePath(configuredStateRoot, 'V2 worker state root');
   const companionBearerToken =
     environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN ?? '';
   const expectedBearerHash =
@@ -318,7 +325,7 @@ export function loadWorkflowRunnerV2WorkerConfig(
     environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_JOURNAL_ROOT,
     'V2 runtime-delivery journal root',
   );
-  const localStateRoot = join(workspaceRoot, '.openslack.local');
+  const localStateRoot = join(stateRoot, '.openslack.local');
   if (!within(localStateRoot, journalRoot) || journalRoot === localStateRoot) {
     throw new WorkflowRunnerWorkerConfigError(
       'V2 runtime-delivery journal must be beneath the workspace-local state root.',
@@ -341,6 +348,7 @@ export function loadWorkflowRunnerV2WorkerConfig(
     enabled: true,
     workspaceId,
     workspaceRoot,
+    stateRoot,
     descriptorRoot: absolutePath(
       environment.OPENSLACK_WORKFLOW_RUNNER_DESCRIPTOR_ROOT,
       'V2 worker descriptor root',
@@ -1401,6 +1409,7 @@ export async function executeWorkflowRunnerV2AuthorityJob(
   budgetAuthority: WorkflowRunnerV2BudgetAuthorityBoundary,
   runAuthority: WorkflowControlAuthorityPort,
   recovery?: WorkflowRunRecoveryEvidencePort,
+  stateRoot?: string,
 ): Promise<RunResult> {
   if (
     descriptor.authorityRoute.backend !== 'go' ||
@@ -1445,7 +1454,7 @@ export async function executeWorkflowRunnerV2AuthorityJob(
     if (state.binding.campaignId !== descriptor.input.campaignId)
       throw new Error('R-EXT campaign identity differs.');
   }
-  const baseDir = resolveWorkflowRunProjectionRoot(workspaceRoot, 'go');
+  const baseDir = resolveWorkflowRunProjectionRoot(stateRoot ?? workspaceRoot, 'go');
   const store = new WorkflowRunnerV2CheckpointRunStore(
     baseDir,
     context,
@@ -1591,7 +1600,7 @@ export async function createWorkflowRunnerV2RuntimeDelivery(
       async classify(descriptor) {
         assertWorkflowRunPathId(descriptor.workflowRunId, { scope: 'run', backend: 'go' });
         const store = new WorkflowRunnerV2GoProjectionRunStore({
-          baseDir: resolveWorkflowRunProjectionRoot(config.workspaceRoot, 'go'),
+          baseDir: resolveWorkflowRunProjectionRoot(config.stateRoot ?? config.workspaceRoot, 'go'),
           descriptor,
           authority,
         });
@@ -1688,6 +1697,7 @@ export async function runWorkflowRunnerV2Worker(
           workspaceId: config.workspaceId,
           bearerToken: config.runtimeDelivery.companionBearerToken,
         }),
+        config.stateRoot,
       ),
     runtimeDelivery,
   });

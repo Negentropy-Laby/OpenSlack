@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { sameGovernedPath } from './path-equivalence.js';
 import {
   createBoundEventAppender,
   sanitizeEvent,
@@ -51,7 +52,7 @@ function canonicalWorkspaceRoot(value: string): string {
     symbolic.isSymbolicLink() ||
     !symbolic.isDirectory() ||
     !stat.isDirectory() ||
-    real !== value
+    !sameGovernedPath(real, value)
   ) {
     throw new TypeError('Graph read authority workspace root must be a real canonical directory.');
   }
