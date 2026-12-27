@@ -1,5 +1,5 @@
 schema: openslack.modules.v2
-vitest_tests: 9739
+vitest_tests: 9740
 vitest_files: 628
 # Collected Vitest cases; module counts cover their declared packages and may overlap.
 modules:
