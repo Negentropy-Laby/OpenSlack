@@ -331,8 +331,8 @@ type gs6CrossLanguageReceipt struct {
 	EvidenceCeiling struct {
 		AuthenticatedMcpClientDesktop bool `json:"authenticatedMcpClientDesktop"`
 		McpClientVerified             bool `json:"mcpClientVerified"`
-		RemoteConnector           bool `json:"remoteConnector"`
-		ProductionDeployment      bool `json:"productionDeployment"`
+		RemoteConnector               bool `json:"remoteConnector"`
+		ProductionDeployment          bool `json:"productionDeployment"`
 	} `json:"evidenceCeiling"`
 }
 
