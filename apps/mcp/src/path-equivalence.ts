@@ -48,6 +48,9 @@ export function sameGovernedPath(
   const resolvedOptions: GovernedPathOptions =
     typeof options === 'string' ? { platform: options } : options;
   const platform = resolvedOptions.platform ?? process.platform;
+  // POSIX canonical-root checks must still reject symlinked ancestors, so only
+  // Windows uses realpath here (to expand 8.3 aliases and normalize case).
+  if (platform !== 'win32') return pathKey(left, platform) === pathKey(right, platform);
   const leftReal = canonicalGovernedPath(left, resolvedOptions);
   const rightReal = canonicalGovernedPath(right, resolvedOptions);
   return pathKey(leftReal, platform) === pathKey(rightReal, platform);

@@ -1068,6 +1068,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 	}
 	actualNonClaims := append([]string(nil), manifest.Scope.NonClaims...)
 	sort.Strings(actualNonClaims)
+	sort.Strings(wantNonClaims)
 	if strings.Join(actualNonClaims, "\n") != strings.Join(wantNonClaims, "\n") {
 		t.Fatalf("source manifest non-claims = %v", manifest.Scope.NonClaims)
 	}

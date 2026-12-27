@@ -31,10 +31,7 @@ export interface WorkflowCapabilityDefinition {
   binding: WorkflowCapabilityBinding;
 }
 
-export interface WorkflowCapabilityDescriptor extends Omit<
-  WorkflowCapabilityDefinition,
-  'binding'
-> {}
+export type WorkflowCapabilityDescriptor = Omit<WorkflowCapabilityDefinition, 'binding'>;
 
 const REPOSITORY_OUTPUT_SCHEMA: JSONSchemaDefinition = {
   type: 'object',

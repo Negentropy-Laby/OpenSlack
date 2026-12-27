@@ -267,7 +267,6 @@ function createRuntimeInternal(
     : undefined;
   const runtimeArgs = cloneWorkflowArguments(options.args ?? {});
   const rootDir = options.rootDir ?? process.cwd();
-  let runtimeRef: WorkflowRuntime | undefined;
   let repositoryCapabilityExecutor:
     | ReturnType<typeof createRepositoryCapabilityExecutor>
     | undefined;
@@ -1110,7 +1109,7 @@ function createRuntimeInternal(
       },
     },
   };
-  runtimeRef = runtime;
+  const runtimeRef = runtime;
 
   Object.defineProperty(runtime, 'flushPersistence', {
     value: async () => {

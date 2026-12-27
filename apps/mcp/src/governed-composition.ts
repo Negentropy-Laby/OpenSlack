@@ -1066,7 +1066,11 @@ export async function createOpenSlackAgentBoundMutationComposition(
       ...(transport === undefined ? {} : { go: transport }),
     });
     await planStore.recoverAudits?.(audit);
-    await planStore.list();
+    if ('listLocal' in planStore && typeof planStore.listLocal === 'function') {
+      await (planStore.listLocal as () => Promise<readonly unknown[]>)();
+    } else {
+      await planStore.list();
+    }
     scenarioInstanceRoot = scenarioInstanceStoreRoot(stateRootReal);
     if (scenarioSupport.status === 'ready') {
       try {

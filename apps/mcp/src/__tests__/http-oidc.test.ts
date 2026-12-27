@@ -232,7 +232,7 @@ describe('MCP HTTP OIDC JWT authorizer', () => {
   });
 
   it('bounds the negative kid cache and shares one refresh across concurrent key rotations', async () => {
-    let cachedKeys = [rsaJwk];
+    const cachedKeys = [rsaJwk];
     let refreshes = 0;
     const boundedSource = Object.assign(async () => ({ keys: cachedKeys }), {
       refresh: async () => {

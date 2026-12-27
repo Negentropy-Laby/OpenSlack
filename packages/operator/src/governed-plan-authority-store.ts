@@ -1439,7 +1439,7 @@ class RoutedGovernedPlanStore implements GovernedPlanStore {
     return route.backend === 'go' ? this.#goPort().load(planId, route) : this.#local.load(planId);
   }
 
-  async list(): Promise<readonly GovernedPlanRecord[]> {
+  async listLocal(): Promise<readonly GovernedPlanRecord[]> {
     await this.#assertPrepared();
     let local: readonly GovernedPlanRecord[] | undefined;
     let lastError: unknown;
@@ -1461,6 +1461,11 @@ class RoutedGovernedPlanStore implements GovernedPlanStore {
       }
     }
     if (local === undefined) throw lastError;
+    return local;
+  }
+
+  async list(): Promise<readonly GovernedPlanRecord[]> {
+    const local = await this.listLocal();
     const merged = new Map(local.map((record) => [record.planId, record] as const));
     const names = (await readdir(this.#prepared.routesReal))
       .filter((name) => ROUTE_FILE.test(name))
