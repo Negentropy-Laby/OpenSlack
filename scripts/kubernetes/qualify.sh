@@ -109,9 +109,18 @@ helm_render_with_fallback() {
     helm "$@"
     return
   fi
+  local -a docker_args=()
+  local argument
+  for argument in "$@"; do
+    if [[ "$argument" == "$REPO_ROOT/"* ]]; then
+      docker_args+=("/repo/${argument#"$REPO_ROOT/"}")
+    else
+      docker_args+=("$argument")
+    fi
+  done
   docker run --rm --network none \
     -v "$REPO_ROOT:/repo:ro" -w /repo \
-    "$HELM_IMAGE" "$@"
+    "$HELM_IMAGE" "${docker_args[@]}"
 }
 
 if [[ "$MODE" == "foundation" ]]; then

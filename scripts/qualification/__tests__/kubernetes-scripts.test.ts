@@ -117,6 +117,47 @@ describe('Kubernetes qualification scripts', () => {
     }
   });
 
+  it('translates absolute chart paths back into the Docker fallback mount namespace', () => {
+    const root = tempRoot();
+    const bin = join(root, 'bin');
+    const cwd = join(root, 'outside');
+    const log = join(root, 'calls.log');
+    mkdirSync(bin);
+    mkdirSync(cwd);
+    executable(join(bin, 'node'), 'exit 0');
+    executable(
+      join(bin, 'docker'),
+      [
+        'printf "docker|%s\\n" "$*" >>"$CALL_LOG"',
+        'case " $* " in',
+        '  *" template "*) printf "%s\\n" "apiVersion: v1" "kind: ConfigMap" "metadata:" "  name: fixture" ;;',
+        'esac',
+        'exit 0',
+      ].join('\n'),
+    );
+    executable(join(bin, 'kubectl'), 'exit 0');
+    const result = spawnSync('/bin/bash', [qualify, 'foundation'], {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        CALL_LOG: log,
+        HELM_BIN: '',
+        OPENSLACK_K8S_QUALIFY_CONTEXT: 'kind-qualification-test',
+      },
+      timeout: 30_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const calls = readFileSync(log, 'utf8').trim().split('\n');
+    const dockerCalls = calls.filter((line) => line.startsWith('docker|'));
+    expect(dockerCalls).toHaveLength(6);
+    for (const call of dockerCalls) {
+      expect(call).toContain('/repo/deploy/kubernetes/charts/');
+      expect(call).not.toContain(`${repoRoot}/deploy/kubernetes/charts/`);
+    }
+  });
+
   it('consumes a large kubectl response before grepping without SIGPIPE', () => {
     const root = tempRoot();
     const bin = join(root, 'bin');
