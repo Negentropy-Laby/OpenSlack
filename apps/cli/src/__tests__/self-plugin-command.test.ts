@@ -318,9 +318,9 @@ describe('self plugin command', () => {
     const self = spawnSync(process.execPath, ['--import', tsxImport, entry, 'self', '--help']);
 
     expect(root.status).toBe(0);
-    expect(root.stdout.byteLength).toBe(1879);
+    expect(root.stdout.byteLength).toBe(1912);
     expect(createHash('sha256').update(root.stdout).digest('hex')).toBe(
-      'aa09907d48bfa6484f682e2a4c72d7bf21be792dd6403df4131e79b635d2a046',
+      '4a0356d20e693aa6dce222678c2a2024afe9a63c4962c9737e388448e51a119a',
     );
     expect(root.stdout.toString('utf8')).toContain('graph');
     expect(self.status).toBe(0);
