@@ -1,0 +1,181 @@
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const repoRoot = resolve('.');
+const qualify = join(repoRoot, 'scripts/kubernetes/qualify.sh');
+const library = join(repoRoot, 'scripts/kubernetes/lib.sh');
+const roots: string[] = [];
+
+function tempRoot(): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'openslack-k8s-script-test-')));
+  roots.push(root);
+  return root;
+}
+
+function executable(path: string, body: string) {
+  writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  chmodSync(path, 0o755);
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe('Kubernetes qualification scripts', () => {
+  it('advertises every supported qualification profile', () => {
+    const result = spawnSync('/bin/bash', [qualify], { encoding: 'utf8' });
+    expect(result.status).toBe(2);
+    for (const mode of [
+      'foundation',
+      'organization-graph',
+      'workflow-control',
+      'governance-control',
+      'notification-delivery',
+      'workflow-runner',
+    ]) {
+      expect(result.stderr).toContain(mode);
+    }
+  });
+
+  it('keeps ADR-0008 provenance sources resolvable', () => {
+    const adr = readFileSync(
+      join(repoRoot, 'docs/architecture/adr/adr-0008-kubernetes-deployment-boundary.md'),
+      'utf8',
+    );
+    const sourceBlock = /^sources:\n((?:  - .+\n)+)/mu.exec(adr)?.[1] ?? '';
+    const sources = [...sourceBlock.matchAll(/^  - (.+)$/gmu)].map((match) => match[1]!);
+    expect(sources.length).toBeGreaterThan(0);
+    expect(sources).not.toContain('docs/architecture/adr/adr-0007-workflow-driven-host-modules.md');
+    for (const source of sources) {
+      expect(existsSync(join(repoRoot, source)), source).toBe(true);
+    }
+  });
+
+  it('uses explicit HELM_BIN first and absolute chart paths from an outside cwd', () => {
+    const root = tempRoot();
+    const bin = join(root, 'bin');
+    const cwd = join(root, 'outside');
+    const log = join(root, 'calls.log');
+    mkdirSync(bin);
+    mkdirSync(cwd);
+    executable(join(bin, 'node'), 'printf "node|%s\\n" "$*" >>"$CALL_LOG"\nexit 0');
+    executable(join(bin, 'helm'), 'printf "path-helm|%s\\n" "$*" >>"$CALL_LOG"\nexit 0');
+    const explicit = join(root, 'selected-helm');
+    executable(
+      explicit,
+      [
+        'printf "explicit-helm|%s\\n" "$*" >>"$CALL_LOG"',
+        'if [ "$1" = "template" ]; then',
+        '  printf "%s\\n" "apiVersion: v1" "kind: ConfigMap" "metadata:" "  name: fixture"',
+        'fi',
+        'exit 0',
+      ].join('\n'),
+    );
+    executable(
+      join(bin, 'kubectl'),
+      [
+        'printf "kubectl|%s\\n" "$*" >>"$CALL_LOG"',
+        'if [ "$1" = "--context" ] && [ "$3" = "version" ]; then exit 0; fi',
+        'if [ "$1" = "--context" ] && [ "$3" = "create" ]; then exit 0; fi',
+        'if [ "$1" = "--context" ] && [ "$3" = "apply" ]; then exit 0; fi',
+        'exit 0',
+      ].join('\n'),
+    );
+    const result = spawnSync('/bin/bash', [qualify, 'foundation'], {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        CALL_LOG: log,
+        HELM_BIN: explicit,
+        OPENSLACK_K8S_QUALIFY_CONTEXT: 'kind-qualification-test',
+      },
+      timeout: 30_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const calls = readFileSync(log, 'utf8').trim().split('\n');
+    expect(calls.some((line) => line.startsWith('node|'))).toBe(true);
+    const helmCalls = calls.filter((line) => line.startsWith('explicit-helm|'));
+    expect(helmCalls).toHaveLength(6);
+    expect(calls.some((line) => line.startsWith('path-helm|'))).toBe(false);
+    for (const call of helmCalls) {
+      const chart = call.split(' ').find((part) => part.includes('/deploy/kubernetes/charts/'));
+      expect(chart?.startsWith(`${repoRoot}/`)).toBe(true);
+    }
+  });
+
+  it('consumes a large kubectl response before grepping without SIGPIPE', () => {
+    const root = tempRoot();
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    executable(
+      join(bin, 'kubectl'),
+      [
+        'if [ "${FAKE_KUBECTL_FAIL:-}" = 1 ]; then exit 42; fi',
+        'printf "target-line\\n"',
+        'awk \'BEGIN { line="padding-padding-padding-padding-padding-padding-padding"; for (i=0; i<120000; i++) print line }\'',
+        'exit 0',
+      ].join('\n'),
+    );
+    const script = [
+      'set -euo pipefail',
+      `source "${library}"`,
+      'kubectl_output_matches "^target-line$" "$WORK" get --raw /metrics',
+      'echo matched',
+    ].join('\n');
+    const matched = spawnSync('/bin/bash', ['-c', script], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, WORK: root },
+      timeout: 20_000,
+    });
+    expect(matched.status, matched.stderr).toBe(0);
+    expect(matched.stdout.trim()).toBe('matched');
+    const noMatch = spawnSync(
+      '/bin/bash',
+      [
+        '-c',
+        `source "${library}"; if kubectl_output_matches '^absent$' "$WORK" get --raw /metrics; then exit 0; else exit 3; fi`,
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, WORK: root },
+        timeout: 20_000,
+      },
+    );
+    expect(noMatch.status).toBe(3);
+    const failed = spawnSync(
+      '/bin/bash',
+      [
+        '-c',
+        `source "${library}"; kubectl_output_matches '^target-line$' "$WORK" get --raw /metrics`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          WORK: root,
+          FAKE_KUBECTL_FAIL: '1',
+        },
+        timeout: 20_000,
+      },
+    );
+    expect(failed.status).toBe(42);
+    expect(
+      spawnSync('/bin/sh', ['-c', `ls "${root}"/kubectl-capture.* 2>/dev/null`]).stdout.toString(),
+    ).toBe('');
+  });
+});

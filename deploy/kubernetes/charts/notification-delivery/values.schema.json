@@ -8,7 +8,6 @@
     "secrets",
     "runtime",
     "service",
-    "migration",
     "networkPolicy"
   ],
   "properties": {
@@ -33,7 +32,6 @@
     "probes": { "type": "object" },
     "resources": { "type": "object" },
     "tmp": { "type": "object" },
-    "migration": { "type": "object" },
     "networkPolicy": { "type": "object" },
     "serviceMonitor": { "type": "object" }
   }

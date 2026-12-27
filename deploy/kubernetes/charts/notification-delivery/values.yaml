@@ -36,14 +36,6 @@ resources:
   requests: { cpu: 100m, memory: 128Mi }
   limits: { cpu: 500m, memory: 512Mi }
 tmp: { sizeLimit: 32Mi }
-migration:
-  enabled: true
-  activeDeadlineSeconds: 300
-  backoffLimit: 1
-  ttlSecondsAfterFinished: 600
-  resources:
-    requests: { cpu: 50m, memory: 64Mi }
-    limits: { cpu: 250m, memory: 256Mi }
 networkPolicy:
   enabled: true
   ingressPeers:
@@ -52,6 +44,25 @@ networkPolicy:
     - ipBlock: { cidr: 10.0.0.0/8 }
     - ipBlock: { cidr: 172.16.0.0/12 }
     - ipBlock: { cidr: 192.168.0.0/16 }
+  # Used only when runtime.workerVendorScope enables public vendor delivery.
+  # The worker itself allows only public destinations; these peers are the
+  # corresponding public TCP 443 path, separate from database egress.
+  vendorEgressPeers:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+          - 10.0.0.0/8
+          - 100.64.0.0/10
+          - 127.0.0.0/8
+          - 169.254.0.0/16
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+    - ipBlock:
+        cidr: ::/0
+        except:
+          - ::1/128
+          - fc00::/7
+          - fe80::/10
 serviceMonitor:
   enabled: false
   interval: 15s

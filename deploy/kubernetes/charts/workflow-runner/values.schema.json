@@ -41,6 +41,27 @@
         "bundleManifestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       }
     },
+    "control": {
+      "type": "object",
+      "required": ["budgetService", "budgetPort", "authorityService", "authorityPort"],
+      "properties": {
+        "namespace": { "type": "string", "pattern": "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)?$" },
+        "budgetService": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
+        },
+        "budgetPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "authorityService": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
+        },
+        "authorityPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
     "networkPolicy": { "type": "object" }
   }
 }

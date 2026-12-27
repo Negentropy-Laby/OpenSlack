@@ -12,8 +12,9 @@ import {
   validateWorkflowControlAuthorityRoute,
 } from '../workflow-control-authority-contract.js';
 import {
-  exactWorkflowRunnerLoopbackOrigin,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
+  type WorkflowRunnerOriginGuard,
 } from '../workflow-runner-control-http.js';
 import { readWorkflowEffectAuthorityDrain } from '../workflow-effect-authority-store.js';
 import { resolveWorkflowEffectApprovalRoot } from './workflow-effect-approval-layout.js';
@@ -129,6 +130,7 @@ export function createWorkflowDrainObserver(supplied: {
   budget: Connection;
   authorityClient: WorkflowControlAuthorityPort;
   fetch?: typeof fetch;
+  originGuard?: WorkflowRunnerOriginGuard;
 }): { read(signal: AbortSignal): Promise<WorkflowDrainSnapshot>; evidence(): readonly string[] } {
   const own = (value: unknown, fields: readonly string[], optionalFields: readonly string[] = []) =>
     closedDataRecord(
@@ -141,7 +143,7 @@ export function createWorkflowDrainObserver(supplied: {
   const raw = own(
     supplied,
     ['workspaceRoot', 'workspaceId', 'route', 'authority', 'runner', 'budget', 'authorityClient'],
-    ['fetch'],
+    ['fetch', 'originGuard'],
   );
   const connection = (value: unknown): Readonly<Connection> => {
     const c = own(value, ['origin', 'bearerToken', 'callerId', 'buildHash']);
@@ -185,15 +187,26 @@ export function createWorkflowDrainObserver(supplied: {
     runner: input.runner,
     budget: input.budget,
   });
-  for (const connection of Object.values(connections)) {
-    if (
-      exactWorkflowRunnerLoopbackOrigin(connection.origin, invalid, {
-        invalid: 'drain origin',
-        nonLoopback: 'drain origin',
-      }) !== connection.origin ||
-      !/^[a-f0-9]{64}$/u.test(connection.buildHash)
-    )
-      return invalid();
+  const originGuard = raw.originGuard as WorkflowRunnerOriginGuard | undefined;
+  try {
+    for (const [plane, connection] of Object.entries(connections)) {
+      const role =
+        plane === 'authority'
+          ? 'run-authority'
+          : plane === 'runner'
+            ? 'runtime-delivery'
+            : 'budget-authority';
+      if (
+        resolveWorkflowRunnerOrigin(connection.origin, originGuard, role, invalid, {
+          invalid: 'drain origin',
+          nonLoopback: 'drain origin',
+        }) !== connection.origin ||
+        !/^[a-f0-9]{64}$/u.test(connection.buildHash)
+      )
+        return invalid();
+    }
+  } catch {
+    return invalid();
   }
   if (
     input.route.backend !== 'go' ||
@@ -330,6 +343,7 @@ export function createWorkflowDrainObserver(supplied: {
           origin: input.runner.origin,
           workspaceId: input.workspaceId,
           bearerToken: input.runner.bearerToken,
+          originGuard,
         });
         const d2 = await readWorkflowRunnerV2EffectDrain({
           workspaceRoot: input.workspaceRoot,

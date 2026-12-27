@@ -1,6 +1,8 @@
 import {
   cancelWorkflowRunnerResponseBody,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 import {
   parseWorkflowRunnerV2RuntimeAdmissionReceiptBytes,
@@ -41,7 +43,23 @@ export function createWorkflowRunnerV2RuntimeAdmissionClient(config: {
   readonly workspaceId: string;
   readonly bearerToken: string;
   readonly fetch?: typeof fetch;
+  readonly originGuard?: WorkflowRunnerOriginGuard;
 }): WorkflowRunnerV2RuntimeAdmissionPort {
+  const origin = resolveWorkflowRunnerOrigin(
+    config.origin,
+    config.originGuard,
+    'runtime-delivery',
+    (message, options) => {
+      throw new WorkflowRunnerV2RuntimeAdmissionError(message, options);
+    },
+    {
+      invalid: 'Runtime admission origin is invalid.',
+      nonLoopback:
+        config.originGuard === undefined
+          ? 'Runtime admission origin must be an exact loopback HTTP origin.'
+          : 'Runtime admission origin is not authorized for its role.',
+    },
+  );
   const send = config.fetch ?? fetch;
   return Object.freeze({
     async seal(value: WorkflowRunnerV2RuntimeAdmission, signal?: AbortSignal) {
@@ -52,8 +70,9 @@ export function createWorkflowRunnerV2RuntimeAdmissionClient(config: {
         );
       }
       const attempt = async () => {
-        const response = await send(`${config.origin}/v2/runner/runtime-admissions:seal`, {
+        const response = await send(`${origin}/v2/runner/runtime-admissions:seal`, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             Authorization: `Bearer ${config.bearerToken}`,
             'Content-Type': 'application/json',

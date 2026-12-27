@@ -4,6 +4,8 @@ set -euo pipefail
 IFS=$'\n\t'
 
 readonly REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+# shellcheck source=scripts/kubernetes/lib.sh
+source "${REPO_ROOT}/scripts/kubernetes/lib.sh"
 readonly HELM_IMAGE="alpine/helm:3.17.3@sha256:d899e6316789fec04ee95300a18e454b7942539cbb3d89bde3e0655d6ca2e895"
 readonly POSTGRES_IMAGE="postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a"
 readonly MODE="${1:-}"
@@ -11,7 +13,7 @@ readonly MODE="${1:-}"
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/kubernetes/qualify.sh <foundation|organization-graph>
+usage: scripts/kubernetes/qualify.sh <foundation|organization-graph|workflow-control|governance-control|notification-delivery|workflow-runner>
 
 Dynamic qualification requires OPENSLACK_K8S_QUALIFY_CONTEXT to name an
 explicit, disposable kube context. The script never uses the current context.
@@ -52,6 +54,19 @@ readonly NAMESPACE="openslack-qual-${QUALIFICATION_ID}"
 readonly WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openslack-k8s-qualify.XXXXXX")"
 RELEASE_NAME=""
 
+helm_cli_available() {
+  [[ -n "${HELM_BIN:-}" ]] && return 0
+  command -v helm >/dev/null 2>&1
+}
+
+helm_cli() {
+  if [[ -n "${HELM_BIN:-}" ]]; then
+    "$HELM_BIN" "$@"
+  else
+    helm "$@"
+  fi
+}
+
 cleanup() {
   local exit_status=$?
   set +e
@@ -75,8 +90,8 @@ cleanup() {
     rm -rf "$WORK_DIR"
     return
   fi
-  if [[ -n "$RELEASE_NAME" ]] && command -v helm >/dev/null 2>&1; then
-    helm --kube-context "$KUBE_CONTEXT" uninstall "$RELEASE_NAME" --namespace "$NAMESPACE" --wait --timeout 2m >/dev/null 2>&1
+  if [[ -n "$RELEASE_NAME" ]] && helm_cli_available; then
+    helm_cli --kube-context "$KUBE_CONTEXT" uninstall "$RELEASE_NAME" --namespace "$NAMESPACE" --wait --timeout 2m >/dev/null 2>&1
   fi
   kubectl --context "$KUBE_CONTEXT" delete namespace "$NAMESPACE" --wait=false >/dev/null 2>&1
   rm -rf "$WORK_DIR"
@@ -86,25 +101,24 @@ trap cleanup EXIT
 kubectl --context "$KUBE_CONTEXT" create namespace "$NAMESPACE" >/dev/null
 
 helm_render_with_fallback() {
-  local -a args=("$@")
-  if command -v helm >/dev/null 2>&1; then
-    helm "${args[@]}"
+  if [[ -n "${HELM_BIN:-}" ]]; then
+    "$HELM_BIN" "$@"
     return
   fi
-  if [[ -n "${HELM_BIN:-}" ]]; then
-    "$HELM_BIN" "${args[@]}"
+  if command -v helm >/dev/null 2>&1; then
+    helm "$@"
     return
   fi
   docker run --rm --network none \
     -v "$REPO_ROOT:/repo:ro" -w /repo \
-    "$HELM_IMAGE" "${args[@]}"
+    "$HELM_IMAGE" "$@"
 }
 
 if [[ "$MODE" == "foundation" ]]; then
   while IFS= read -r chart_dir; do
     chart_name="$(basename "$chart_dir")"
     helm_render_with_fallback template qualification \
-      "deploy/kubernetes/charts/${chart_name}" \
+      "${REPO_ROOT}/deploy/kubernetes/charts/${chart_name}" \
       --namespace "$NAMESPACE" >"$WORK_DIR/${chart_name}.yaml"
     kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" \
       apply --dry-run=server -f "$WORK_DIR/${chart_name}.yaml" >/dev/null
@@ -113,8 +127,8 @@ if [[ "$MODE" == "foundation" ]]; then
   exit 0
 fi
 
-command -v helm >/dev/null 2>&1 ||
-  fail "a local helm executable is required for live chart installation"
+helm_cli_available ||
+  fail "a local helm executable or executable HELM_BIN is required for live chart installation"
 
 if [[ "$MODE" == "workflow-control" ]]; then
   [[ "${OPENSLACK_WORKFLOW_CONTROL_IMAGE:-}" =~ ^[^@[:space:]]+$ ]] ||
@@ -130,8 +144,7 @@ if [[ "$MODE" == "workflow-control" ]]; then
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" create secret generic workflow-control-database \
     --from-literal=database-url="postgres://workflow_control:${DB_PASSWORD}@qualification-postgres:5432/workflow_control?sslmode=disable" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" create secret generic workflow-control-secrets \
-    --from-literal=authority-bearer-token-sha256="$(printf 'authority-qualification-token' | openssl dgst -sha256 -hex | awk '{print $NF}')" \
-    --from-literal=host-module-bearer-token-sha256="$(printf 'host-module-qualification-token' | openssl dgst -sha256 -hex | awk '{print $NF}')" >/dev/null
+    --from-literal=authority-bearer-token-sha256="$(printf 'authority-qualification-token' | openssl dgst -sha256 -hex | awk '{print $NF}')" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" create secret generic qualification-postgres \
     --from-literal=POSTGRES_USER=workflow_control \
     --from-literal=POSTGRES_PASSWORD="$DB_PASSWORD" \
@@ -186,40 +199,27 @@ authority:
   enabled: true
   serviceBuildSha: "${IMAGE_BUILD_SHA}"
   workspaceId: workspace.demo
-  callerId: typescript:qualification
+  callerId: typescript:workflow-control
   routingEpoch: "1"
-hostModule:
-  enabled: true
-  serviceBuildSha: "${IMAGE_BUILD_SHA}"
-  workspaceId: workspace.test
-  callerId: typescript:qualification
 networkPolicy:
   egressPeers:
     - podSelector:
         matchLabels: { app: qualification-postgres }
 EOF
-  helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
+  helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
     "$REPO_ROOT/deploy/kubernetes/charts/workflow-control" \
     --namespace "$NAMESPACE" --values "$WORK_DIR/workflow-control-values.yaml" \
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
-  for component in shadow authority host-module; do
+  for component in shadow authority; do
     kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status \
       "deployment/${RESOURCE_NAME}-${component}" --timeout=2m >/dev/null
   done
   for endpoint in \
     "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-shadow:8080/proxy/health/ready" \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-authority:8082/proxy/health/ready" \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-host-module:8085/proxy/health/ready" \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-host-module:8085/proxy/metrics"; do
-    kubectl --context "$KUBE_CONTEXT" get --raw "$endpoint" | grep -qE 'host_module_control|^ok$|^\{"|openslack_' ||
+    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-authority:8082/proxy/health/ready"; do
+    kubectl_output_matches '^ok$|^\{|openslack_' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw "$endpoint" ||
       fail "workflow-control endpoint failed: $endpoint"
   done
-  kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout restart deployment/"${RESOURCE_NAME}-host-module" >/dev/null
-  kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status deployment/"${RESOURCE_NAME}-host-module" --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-host-module:8085/proxy/metrics" |
-    grep -q 'openslack_host_module_control_ready 1' ||
-    fail "host-module authority was not ready after restart"
   printf 'workflow-control Kubernetes qualification passed in explicit context %s.\n' "$KUBE_CONTEXT"
   exit 0
 fi
@@ -291,7 +291,7 @@ networkPolicy:
     - podSelector:
         matchLabels: { app: qualification-postgres }
 EOF
-  helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
+  helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
     "$REPO_ROOT/deploy/kubernetes/charts/governance-control" \
     --namespace "$NAMESPACE" --values "$WORK_DIR/governance-control-values.yaml" \
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
@@ -299,9 +299,9 @@ EOF
     "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
   kubectl --context "$KUBE_CONTEXT" get --raw \
     "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" |
-    grep -q 'openslack_governance_shadow_http_requests_total' ||
+  kubectl_output_matches 'openslack_governance_shadow_http_requests_total' "$WORK_DIR" \
+    --context "$KUBE_CONTEXT" get --raw \
+    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" ||
     fail "governance-control metrics were not exposed"
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout restart deployment/"${RESOURCE_NAME}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
@@ -380,23 +380,23 @@ networkPolicy:
     - podSelector:
         matchLabels: { app: qualification-postgres }
 EOF
-  helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
+  helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
     "$REPO_ROOT/deploy/kubernetes/charts/notification-delivery" \
     --namespace "$NAMESPACE" --values "$WORK_DIR/notification-delivery-values.yaml" \
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status \
     "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" |
-    grep -q '^ready' || fail "notification-delivery did not become ready"
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" |
-    grep -q '^rc_wsman_outbox_pending' || fail "notification-delivery metrics were not exposed"
+  kubectl_output_matches '^ready' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
+    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" ||
+    fail "notification-delivery did not become ready"
+  kubectl_output_matches '^rc_wsman_outbox_pending' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
+    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" ||
+    fail "notification-delivery metrics were not exposed"
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout restart deployment/"${RESOURCE_NAME}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" |
-    grep -q '^ready' || fail "notification-delivery was not ready after restart"
+  kubectl_output_matches '^ready' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
+    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" ||
+    fail "notification-delivery was not ready after restart"
   printf 'notification-delivery single-replica Kubernetes qualification passed in explicit context %s.\n' "$KUBE_CONTEXT"
   exit 0
 fi
@@ -497,16 +497,16 @@ authority:
   enabled: true
   mode: new-record-canary-v1
   serviceBuildSha: "${WC_BUILD}"
-  workspaceId: workspace.test
-  callerId: workflow-runner-v2
+  workspaceId: workspace.demo
+  callerId: typescript:workflow-control
   routingEpoch: "1"
   acceptNewRecords: true
 budgetAuthority:
   enabled: true
   mode: local-qualification-v1
   serviceBuildSha: "${WC_BUILD}"
-  workspaceId: workspace.test
-  callerId: workflow-runner-budget
+  workspaceId: workspace.demo
+  callerId: typescript:budget-qualification
   routingEpoch: "1"
   policyHash: "${WC_BUILD}"
 secrets:
@@ -515,7 +515,7 @@ networkPolicy:
   egressPeers:
     - podSelector: { matchLabels: { app: qualification-postgres } }
 EOF
-  helm --kube-context "$KUBE_CONTEXT" upgrade --install workflow-control-qualification \
+  helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install workflow-control-qualification \
     "$REPO_ROOT/deploy/kubernetes/charts/workflow-control" \
     --namespace "$NAMESPACE" --values "$WORK_DIR/workflow-control-values.yaml" \
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
@@ -534,9 +534,6 @@ runtime:
   serviceBuildSha: "${RUNNER_BUILD}"
   bundleManifestSha256: "${OPENSLACK_RUNNER_BUNDLE_MANIFEST_SHA256}"
   runAuthorityBuildSha: "${WC_BUILD}"
-  runtimeDeliveryOrigin: "http://workflow-runner.${NAMESPACE}.svc.cluster.local:8081"
-  budgetOrigin: "http://workflow-control-budget.${NAMESPACE}.svc.cluster.local:8085"
-  runAuthorityOrigin: "http://workflow-control-authority.${NAMESPACE}.svc.cluster.local:8082"
 networkPolicy:
   egressPeers:
     - podSelector: { matchLabels: { app: qualification-postgres } }
@@ -544,7 +541,7 @@ networkPolicy:
     - podSelector: { matchLabels: { app.kubernetes.io/name: workflow-control, app.kubernetes.io/component: budget-authority } }
     - podSelector: { matchLabels: { app.kubernetes.io/name: workflow-runner, app.kubernetes.io/component: runner } }
 EOF
-  helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
+  helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
     "$REPO_ROOT/deploy/kubernetes/charts/workflow-runner" \
     --namespace "$NAMESPACE" --values "$WORK_DIR/workflow-runner-values.yaml" \
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
@@ -560,8 +557,8 @@ EOF
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" scale statefulset/"${RESOURCE_NAME}" --replicas=2 >/dev/null
   singleton_rejected="false"
   for _ in $(seq 1 60); do
-    if kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" logs "${RESOURCE_NAME}-1" --tail=30 2>/dev/null |
-      grep -q 'WORKSPACE_SINGLETON_UNAVAILABLE'; then
+    if kubectl_output_matches 'WORKSPACE_SINGLETON_UNAVAILABLE' "$WORK_DIR" \
+      --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" logs "${RESOURCE_NAME}-1" --tail=30 2>/dev/null; then
       singleton_rejected="true"
       break
     fi
@@ -670,7 +667,7 @@ networkPolicy:
           app: qualification-postgres
 EOF
 
-helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
+helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
   "$REPO_ROOT/deploy/kubernetes/charts/organization-graph" \
   --namespace "$NAMESPACE" \
   --values "$WORK_DIR/organization-graph-values.yaml" \
@@ -682,9 +679,8 @@ kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" \
 kubectl --context "$KUBE_CONTEXT" get --raw \
   "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" \
   >/dev/null
-kubectl --context "$KUBE_CONTEXT" get --raw \
-  "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" |
-  grep -q '^# HELP openslack_graph_' ||
+kubectl_output_matches '^# HELP openslack_graph_' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
+  "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" ||
   fail "organization-graph metrics were not exposed"
 
 kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" \

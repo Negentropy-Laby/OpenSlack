@@ -16,10 +16,11 @@ import {
 } from './workflow-runner-authority-binding-contract.js';
 import {
   cancelWorkflowRunnerResponseBody,
-  exactWorkflowRunnerLoopbackOrigin,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
   WorkflowRunnerOperationCancelledError,
   throwIfWorkflowRunnerAborted,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 
 export const WORKFLOW_RUNNER_AUTHORITY_BINDING_STAGE_ROUTE =
@@ -55,6 +56,7 @@ export interface WorkflowRunnerAuthorityBindingClientConfig {
   readonly workspaceId: string;
   readonly bearerToken: string;
   readonly fetch?: typeof fetch;
+  readonly originGuard?: WorkflowRunnerOriginGuard;
 }
 
 export class WorkflowRunnerAuthorityBindingClientError extends Error {
@@ -86,14 +88,19 @@ function fail(
   throw new WorkflowRunnerAuthorityBindingClientError(code, message, options);
 }
 
-function exactOrigin(value: string): string {
-  return exactWorkflowRunnerLoopbackOrigin(
+function authorizedOrigin(value: string, guard?: WorkflowRunnerOriginGuard): string {
+  return resolveWorkflowRunnerOrigin(
     value,
+    guard,
+    'runtime-delivery',
     (message, options) =>
       fail('WORKFLOW_RUNNER_AUTHORITY_BINDING_CLIENT_CONFIG_INVALID', message, options),
     {
       invalid: 'Authority-binding origin is invalid.',
-      nonLoopback: 'Authority-binding origin must be an exact loopback HTTP origin.',
+      nonLoopback:
+        guard === undefined
+          ? 'Authority-binding origin must be an exact loopback HTTP origin.'
+          : 'Authority-binding origin is not authorized for its role.',
     },
   );
 }
@@ -178,7 +185,7 @@ export function createWorkflowRunRecoveryEvidenceClient(
 export function createWorkflowRunnerAuthorityBindingClient(
   config: WorkflowRunnerAuthorityBindingClientConfig,
 ): WorkflowRunnerAuthorityBindingPort & WorkflowRunRecoveryEvidencePort {
-  const origin = exactOrigin(config.origin);
+  const origin = authorizedOrigin(config.origin, config.originGuard);
   if (!SAFE_ID.test(config.workspaceId) || config.bearerToken.length < 32) {
     return fail(
       'WORKFLOW_RUNNER_AUTHORITY_BINDING_CLIENT_CONFIG_INVALID',
@@ -216,6 +223,7 @@ export function createWorkflowRunnerAuthorityBindingClient(
           'X-OpenSlack-Request-Fingerprint': prepared.requestFingerprint,
         },
         body: prepared.body,
+        redirect: 'error',
         signal,
       });
     } catch (error) {
@@ -456,7 +464,7 @@ export function createWorkflowRunnerAuthorityBindingClient(
       try {
         response = await request(
           `${origin}${WORKFLOW_RUNNER_AUTHORITY_BINDING_RECEIPT_ROUTE_PREFIX}${encodeURIComponent(idempotencyKey)}`,
-          { method: 'GET', headers: commonHeaders, signal },
+          { method: 'GET', headers: commonHeaders, redirect: 'error', signal },
         );
       } catch (error) {
         throwIfWorkflowRunnerAborted(signal);

@@ -59,7 +59,7 @@ prometheusRule:
     - name: governance-control
       rules:
         - alert: OpenSlackGovernanceControlTargetDown
-          expr: up{job="governance-control"} == 0
+          expr: up{job="__OPENSLACK_JOB_NAME__"} == 0
           for: 5m
           labels: { severity: warning }
           annotations: { summary: Governance Control target unavailable. }

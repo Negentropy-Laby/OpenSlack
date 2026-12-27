@@ -9,7 +9,6 @@
     "runtime",
     "server",
     "authority",
-    "hostModule",
     "migration",
     "networkPolicy"
   ],
@@ -50,16 +49,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "mode": { "enum": ["local-qualification-v1", "new-record-canary-v1", ""] },
-        "serviceBuildSha": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
-      }
-    },
-    "hostModule": {
-      "type": "object",
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "mode": { "enum": ["local-qualification-v1"] },
+        "mode": { "enum": ["local-qualification-v1", "new-record-canary-v1", "disabled", ""] },
         "serviceBuildSha": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       }
     },

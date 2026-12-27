@@ -3,17 +3,20 @@ info:
   title: OpenSlack Workflow Control Authority API
   version: 2.1.0-gs9g
   description: >-
-    Private, loopback-only Workflow Control authority surface. The process is
+    Private Workflow Control authority surface for loopback and explicitly
+    pinned Kubernetes cluster-internal transports. Internal mode is not a
+    public ingress or a generic cluster-origin allowlist. The process is
     health-only by default. Local qualification retains the pre-cutover
     TypeScript authority declaration. The separate new-record-canary-v1 mode
     enables one exact active epoch plus bounded read/transition drain epochs;
     new Go acceptance still requires an explicit acceptNewRecords=true binding.
 servers:
   - url: http://127.0.0.1:8082
+    description: Loopback example address; internal mode uses the configured private HTTP bind.
 security: []
 x-openslack-default-off: true
 x-openslack-modes: [disabled, local-qualification-v1, new-record-canary-v1]
-x-openslack-network-modes: [loopback]
+x-openslack-network-modes: [loopback, internal]
 x-openslack-workflow-authority: [typescript, workflow-control]
 x-openslack-routing-policy: explicit-active-and-bounded-drain-epochs
 x-openslack-accept-new-records: explicit-boolean-default-false

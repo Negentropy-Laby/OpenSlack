@@ -20,9 +20,6 @@ spec:
         {{- if .Values.authority.enabled }}
         - { protocol: TCP, port: {{ .Values.authority.port }} }
         {{- end }}
-        {{- if .Values.hostModule.enabled }}
-        - { protocol: TCP, port: {{ .Values.hostModule.port }} }
-        {{- end }}
         {{- if .Values.budgetAuthority.enabled }}
         - { protocol: TCP, port: {{ .Values.budgetAuthority.port }} }
         {{- end }}

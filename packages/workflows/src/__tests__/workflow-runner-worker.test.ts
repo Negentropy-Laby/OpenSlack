@@ -9,6 +9,7 @@ import {
   createSealedWorkflowRunnerV2SourceLoader,
   boundedDiagnostic,
   loadWorkflowRunnerV2WorkerConfig,
+  WorkflowRunnerWorkerConfigError,
   prepareWorkflowRunnerV2BudgetReserveSource,
   createWorkflowRunnerV2ProviderAttemptPort,
   executeWorkflowRunnerV2AuthorityJob,
@@ -895,6 +896,43 @@ describe('GS8-B workflow runner worker', () => {
         expectedBuildHash: 'd'.repeat(64),
       },
     });
+    const clusterEnvironment = {
+      ...complete,
+      OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY: 'cluster-service-v1',
+      OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN:
+        'http://workflow-runner.openslack-qualification.svc.cluster.local:8081',
+      OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN:
+        'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085',
+      OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN:
+        'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
+    } satisfies NodeJS.ProcessEnv;
+    expect(loadWorkflowRunnerV2WorkerConfig(clusterEnvironment)).toMatchObject({
+      originGuard: { policy: 'cluster-service-v1' },
+      runtimeDelivery: {
+        companionOrigin: 'http://workflow-runner.openslack-qualification.svc.cluster.local:8081',
+        budgetOrigin:
+          'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085',
+      },
+      runAuthority: {
+        origin: 'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
+      },
+    });
+    for (const invalid of [
+      { OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY: 'cluster' },
+      { OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN: 'http://127.0.0.1:8082' },
+      {
+        OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN:
+          'http://kubernetes.default.svc.cluster.local:443',
+      },
+      {
+        OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN:
+          'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085/path',
+      },
+    ]) {
+      expect(() => loadWorkflowRunnerV2WorkerConfig({ ...clusterEnvironment, ...invalid })).toThrow(
+        WorkflowRunnerWorkerConfigError,
+      );
+    }
   });
 
   it('rejects a TypeScript-owned descriptor before constructing a projection', async () => {

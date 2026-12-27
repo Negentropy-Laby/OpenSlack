@@ -1,5 +1,5 @@
 nameOverride: ''
-fullnameOverride: ''
+fullnameOverride: workflow-control
 image:
   repository: registry.invalid/openslack/workflow-control
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -47,18 +47,6 @@ authority:
   acceptNewRecords: false
   drainEpochs: ''
   bearerTokenHashKey: authority-bearer-token-sha256
-  resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { cpu: 500m, memory: 512Mi }
-hostModule:
-  enabled: false
-  replicaCount: 1
-  port: 8085
-  mode: local-qualification-v1
-  serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
-  workspaceId: workspace.test
-  callerId: typescript:host-module-test
-  bearerTokenHashKey: host-module-bearer-token-sha256
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { cpu: 500m, memory: 512Mi }

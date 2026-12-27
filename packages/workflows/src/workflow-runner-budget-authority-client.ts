@@ -28,7 +28,9 @@ import {
 import {
   cancelWorkflowRunnerResponseBody,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
   throwIfWorkflowRunnerAborted,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -44,6 +46,7 @@ export class WorkflowRunnerBudgetAuthorityClientError extends Error {
   constructor(
     readonly code:
       | 'WORKFLOW_RUNNER_BUDGET_AUTHORITY_TRANSPORT_FAILED'
+      | 'WORKFLOW_RUNNER_BUDGET_AUTHORITY_CONFIG_INVALID'
       | 'WORKFLOW_RUNNER_BUDGET_AUTHORITY_RESPONSE_INVALID'
       | 'WORKFLOW_RUNNER_BUDGET_AUTHORITY_RECONCILIATION_REQUIRED',
     message: string,
@@ -309,7 +312,27 @@ export function createWorkflowRunnerBudgetAuthorityClient(config: {
   readonly bearerToken: string;
   readonly callerId: string;
   readonly fetch?: typeof fetch;
+  readonly originGuard?: WorkflowRunnerOriginGuard;
 }): WorkflowRunnerBudgetAuthorityClient {
+  const origin = resolveWorkflowRunnerOrigin(
+    config.origin,
+    config.originGuard,
+    'budget-authority',
+    (message, options) => {
+      throw new WorkflowRunnerBudgetAuthorityClientError(
+        'WORKFLOW_RUNNER_BUDGET_AUTHORITY_CONFIG_INVALID',
+        message,
+        options,
+      );
+    },
+    {
+      invalid: 'Budget authority origin is invalid.',
+      nonLoopback:
+        config.originGuard === undefined
+          ? 'Budget authority origin must be an exact loopback HTTP origin.'
+          : 'Budget authority origin is not authorized for its role.',
+    },
+  );
   const send = config.fetch ?? fetch;
   const request = async (
     preparedValue: WorkflowBudgetPreparedRequest,
@@ -329,13 +352,14 @@ export function createWorkflowRunnerBudgetAuthorityClient(config: {
     }
     const url =
       method === 'POST'
-        ? `${config.origin}${prepared.path}`
-        : `${config.origin}/v1/authority/workflow-budgets/receipts/${encodeURIComponent(prepared.idempotencyKey)}`;
+        ? `${origin}${prepared.path}`
+        : `${origin}/v1/authority/workflow-budgets/receipts/${encodeURIComponent(prepared.idempotencyKey)}`;
     let response: Response;
     throwIfWorkflowRunnerAborted(signal);
     try {
       response = await send(url, {
         method,
+        redirect: 'error',
         headers: {
           Authorization: `Bearer ${config.bearerToken}`,
           'X-OpenSlack-Workflow-Budget-Caller-ID': config.callerId,
@@ -397,9 +421,10 @@ export function createWorkflowRunnerBudgetAuthorityClient(config: {
       let response: Response;
       try {
         response = await send(
-          `${config.origin}/v1/authority/workflow-budgets/runs/${encodeURIComponent(runId)}/account`,
+          `${origin}/v1/authority/workflow-budgets/runs/${encodeURIComponent(runId)}/account`,
           {
             method: 'GET',
+            redirect: 'error',
             headers: {
               Authorization: `Bearer ${config.bearerToken}`,
               'X-OpenSlack-Workflow-Budget-Caller-ID': config.callerId,

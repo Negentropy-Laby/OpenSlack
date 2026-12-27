@@ -70,18 +70,22 @@ spec:
             - { name: WORKFLOW_RUNNER_CONTROL_MAX_PROCESSES, value: {{ .Values.runtime.maxProcesses | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_LEASE_DURATION_MS, value: {{ .Values.runtime.leaseDurationMs | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED, value: "1" }
-            - { name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN, value: {{ default (printf "http://workflow-runner.%s.svc.cluster.local:%v" .Release.Namespace .Values.service.port) .Values.runtime.runtimeDeliveryOrigin | quote }} }
+            {{- $runnerOrigin := printf "http://%s.%s.svc.cluster.local:%v" (include "workflow-runner.fullname" .) .Release.Namespace .Values.service.port }}
+            {{- $controlNamespace := default .Release.Namespace .Values.control.namespace }}
+            {{- $budgetOrigin := printf "http://%s.%s.svc.cluster.local:%v" .Values.control.budgetService $controlNamespace .Values.control.budgetPort }}
+            {{- $authorityOrigin := printf "http://%s.%s.svc.cluster.local:%v" .Values.control.authorityService $controlNamespace .Values.control.authorityPort }}
+            - { name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN, value: {{ default $runnerOrigin .Values.runtime.runtimeDeliveryOrigin | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_JOURNAL_ROOT, value: {{ .Values.runtime.journalRoot | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_BEARER_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.runtimeDeliveryTokenKey }} }
-            - { name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_ORIGIN, value: {{ default (printf "http://workflow-control-budget.%s.svc.cluster.local:8085" .Release.Namespace) .Values.runtime.budgetOrigin | quote }} }
+            - { name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_ORIGIN, value: {{ default $budgetOrigin .Values.runtime.budgetOrigin | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_BEARER_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.budgetTokenKey }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_CALLER_ID, value: {{ .Values.runtime.budgetCallerId | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ENABLED, value: "1" }
-            - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN, value: {{ default (printf "http://workflow-control-authority.%s.svc.cluster.local:8082" .Release.Namespace) .Values.runtime.runAuthorityOrigin | quote }} }
+            - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN, value: {{ default $authorityOrigin .Values.runtime.runAuthorityOrigin | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_BEARER_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.runAuthorityTokenKey }} }

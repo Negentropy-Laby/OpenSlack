@@ -8,7 +8,7 @@ audience:
   - contributors
   - reviewers
 owner: operations
-updated: 2026-12-25
+updated: 2026-12-27
 sources:
   - docs/architecture/adr/adr-0008-kubernetes-deployment-boundary.md
 ---
@@ -60,9 +60,9 @@ Production promotion is a separate review with backup/PITR recovery, Secret
 rotation, database failure, Pod eviction, NetworkPolicy negative tests,
 monitoring, load, and supply-chain evidence.
 
-The `workflow-control` profile enables the shadow, authority, and host-module
-HTTP components against one disposable PostgreSQL fixture and the shared
-migration chain:
+The `workflow-control` profile enables the shadow and authority HTTP
+components against one disposable PostgreSQL fixture and the shared migration
+chain:
 
 ```bash
 OPENSLACK_K8S_QUALIFY_CONTEXT=kind-openslack \
@@ -71,10 +71,12 @@ OPENSLACK_WORKFLOW_CONTROL_DIGEST=sha256:<64 lowercase hex> \
   bun run k8s:qualify workflow-control
 ```
 
-All three components remain explicit toggles. Enabling the authority or
-host-module component requires the corresponding bearer-token SHA-256 key in
-the pre-existing Secret; the qualification script generates isolated test
-values only for its temporary namespace.
+Both components remain explicit toggles. Enabling the authority requires its
+bearer-token SHA-256 key in the pre-existing Secret; the qualification script
+generates isolated test values only for its temporary namespace. The chart
+schema accepts the Go-supported `authority.mode=disabled` setting. The
+host-module control server is not delivered by this batch and has no rendered
+workload or readiness probe; the profile does not qualify one.
 
 `governance-control` qualifies the default shadow path with authority silently
 disabled:
@@ -96,17 +98,34 @@ OPENSLACK_NOTIFICATION_DELIVERY_DIGEST=sha256:<64 lowercase hex> \
   bun run k8s:qualify notification-delivery
 ```
 
-The chart schema fixes `replicaCount` to 1. Multi-replica worker and lease
-contention qualification remains a separate gate; this profile grants no
-service admission or production readiness.
+The chart schema fixes `replicaCount` to 1. The Deployment uses the frozen
+service's approved startup path: it runs its migration chain and verifies that
+the schema is clean before serving. There is no migration hook Job,
+`NOTIFICATION_MIGRATE_ONLY`, or `NOTIFICATION_SKIP_MIGRATIONS` switch in the
+chart. Multi-replica worker and lease contention qualification remains a
+separate gate; this profile grants no service admission or production readiness.
+When `runtime.workerVendorScope` enables vendor delivery, the separate
+`networkPolicy.vendorEgressPeers` TCP 443 rule supplies the public HTTPS path;
+database egress stays on the database port.
 
 `deploy/kubernetes/charts/workflow-runner` defines the planned single-workspace
 StatefulSet shape with `replicas: 1`, a retained ReadWriteOnce workspace PVC,
-read-only root filesystem, and explicit `cluster-service-v1` authority origins.
-It deliberately has no migration hook because workflow-control owns the shared
-migration chain. The chart is statically gated only until a dedicated runner
-image containing the pinned Node/Bun runtime and sealed worker bundle is
-built and its crash-recovery qualification passes.
+read-only root filesystem, and explicit `internal` / `cluster-service-v1`
+transport with role-pinned Service origins. The runner's own callback origin
+is derived from its rendered Service fullname; companion budget and authority
+Service names are explicit values. workflow-control defaults to the stable
+fullname `workflow-control`, producing `workflow-control-budget` and
+`workflow-control-authority`; an installation that overrides that fullname
+must set the runner's matching companion names. Workspace and caller defaults
+on the runner align with workflow-control (`workspace.demo`,
+`typescript:workflow-control`, `typescript:budget-qualification`), while the
+installer still provisions matching bearer credentials. It deliberately has
+no migration hook because workflow-control owns the shared migration chain.
+
+The chart passes the static render and schema gate. Passing that gate does not
+prove that a dedicated runner image containing the pinned Node/Bun runtime and
+sealed bundle has been built, nor that any live profile or full crash-recovery
+gate has passed.
 
 The existing bundle builder stages exactly three files: the bundled
 `workflow-runner-worker.cjs`, the target-platform `runner-node` executable, and
@@ -128,7 +147,7 @@ Node binary extracted from the pinned Node image, copies the bundle owner-only
 as UID/GID `65534`, and prints the exact manifest SHA-256 to supply as
 `runtime.bundleManifestSha256` in the workflow-runner Chart.
 
-The current runner profile qualifies only StatefulSet startup, schema-13
+The current runner live profile qualifies only StatefulSet startup, schema-12
 database attachment, PVC creation, readiness, and Pod replacement:
 
 ```bash
@@ -141,7 +160,9 @@ OPENSLACK_WORKFLOW_CONTROL_DIGEST=sha256:<64 lowercase hex> \
   bun run k8s:qualify workflow-runner
 ```
 
-This is not a full workflow crash-recovery qualification: sealed worker job
+The migration chain ends at `000012` and the runner profile's current schema
+version is 12; the migration chain has no later version. This is not a full workflow
+crash-recovery qualification: sealed worker job
 execution, mid-run Pod kill/checkpoint restore, and cancellation propagation
 remain separate gates. The profile does verify that scaling to a second replica
 is rejected with `WORKSPACE_SINGLETON_UNAVAILABLE` by the PostgreSQL workspace

@@ -13,8 +13,87 @@ export interface WorkflowRunnerTransportConfigShape {
 
 export type WorkflowRunnerOriginPolicy = 'loopback' | 'cluster-service-v1';
 
-const CLUSTER_SERVICE_HOST =
-  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.svc\.cluster\.local$/u;
+export type WorkflowRunnerOriginRole =
+  | 'runner-control'
+  | 'runtime-delivery'
+  | 'budget-authority'
+  | 'run-authority';
+
+export interface WorkflowRunnerOriginGuard {
+  readonly policy: WorkflowRunnerOriginPolicy;
+  readonly pins: Readonly<Partial<Record<WorkflowRunnerOriginRole, string>>>;
+}
+
+const ORIGIN_ROLES = Object.freeze([
+  'runner-control',
+  'runtime-delivery',
+  'budget-authority',
+  'run-authority',
+] as const satisfies readonly WorkflowRunnerOriginRole[]);
+const CLUSTER_SERVICE_ORIGIN =
+  /^http:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.svc\.cluster\.local:([1-9][0-9]{0,4})$/u;
+
+function canonicalPolicyOrigin(
+  value: string,
+  policy: WorkflowRunnerOriginPolicy,
+): string | undefined {
+  if (policy === 'cluster-service-v1') {
+    const match = CLUSTER_SERVICE_ORIGIN.exec(value);
+    if (!match || match[1] === 'kubernetes') return undefined;
+    const port = Number(match[3]);
+    return Number.isInteger(port) && port >= 1 && port <= 65_535 ? value : undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (
+    parsed.protocol !== 'http:' ||
+    !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
+    parsed.port === '' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.pathname !== '/' ||
+    parsed.search !== '' ||
+    parsed.hash !== '' ||
+    parsed.origin !== value
+  ) {
+    return undefined;
+  }
+  return value;
+}
+
+export function parseWorkflowRunnerOriginPolicy(value: unknown): WorkflowRunnerOriginPolicy {
+  if (value !== 'loopback' && value !== 'cluster-service-v1') {
+    throw new TypeError('Workflow runner origin policy is unsupported.');
+  }
+  return value;
+}
+
+/**
+ * Builds an immutable role-to-origin pin table. Pins are trusted startup
+ * configuration; candidates arriving from records, jobs, or responses must be
+ * resolved against a role below before receiving any bearer token.
+ */
+export function createWorkflowRunnerOriginGuard(
+  policy: WorkflowRunnerOriginPolicy,
+  pins: Partial<Record<WorkflowRunnerOriginRole, string>>,
+): WorkflowRunnerOriginGuard {
+  parseWorkflowRunnerOriginPolicy(policy);
+  const verified: Partial<Record<WorkflowRunnerOriginRole, string>> = {};
+  for (const role of ORIGIN_ROLES) {
+    const pin = pins[role];
+    if (pin === undefined) continue;
+    const canonical = canonicalPolicyOrigin(pin, policy);
+    if (canonical === undefined || canonical !== pin) {
+      throw new TypeError(`Workflow runner ${role} origin pin is invalid.`);
+    }
+    verified[role] = canonical;
+  }
+  return Object.freeze({ policy, pins: Object.freeze(verified) });
+}
 
 export function isWorkflowRunnerTransportConfigShape(
   value: unknown,
@@ -37,7 +116,6 @@ export function exactWorkflowRunnerLoopbackOrigin(
   value: string,
   failure: (message: string, options?: ErrorOptions) => never,
   messages: { readonly invalid: string; readonly nonLoopback: string },
-  policy: WorkflowRunnerOriginPolicy = 'loopback',
 ): string {
   let parsed: URL;
   try {
@@ -45,13 +123,9 @@ export function exactWorkflowRunnerLoopbackOrigin(
   } catch (error) {
     return failure(messages.invalid, { cause: error });
   }
-  const allowedHost =
-    policy === 'cluster-service-v1'
-      ? CLUSTER_SERVICE_HOST.test(parsed.hostname)
-      : ['127.0.0.1', '[::1]'].includes(parsed.hostname);
   if (
     parsed.protocol !== 'http:' ||
-    !allowedHost ||
+    !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
     parsed.port === '' ||
     parsed.username !== '' ||
     parsed.password !== '' ||
@@ -63,6 +137,35 @@ export function exactWorkflowRunnerLoopbackOrigin(
     return failure(messages.nonLoopback);
   }
   return parsed.origin;
+}
+
+/**
+ * Authorizes one candidate for one role. A valid cluster DNS spelling is not
+ * sufficient: it must equal that role's trusted pin exactly.
+ */
+export function resolveWorkflowRunnerOrigin(
+  value: string,
+  guard: WorkflowRunnerOriginGuard | undefined,
+  role: WorkflowRunnerOriginRole,
+  failure: (message: string, options?: ErrorOptions) => never,
+  messages: { readonly invalid: string; readonly nonLoopback: string },
+): string {
+  if (guard === undefined) {
+    return exactWorkflowRunnerLoopbackOrigin(value, failure, messages);
+  }
+  parseWorkflowRunnerOriginPolicy(guard.policy);
+  const pin = guard.pins[role];
+  if (pin === undefined) {
+    return failure(messages.nonLoopback);
+  }
+  const canonical = canonicalPolicyOrigin(value, guard.policy);
+  if (canonical === undefined || canonical !== value) {
+    return failure(messages.invalid);
+  }
+  if (canonical !== pin) {
+    return failure(messages.nonLoopback);
+  }
+  return canonical;
 }
 
 export async function cancelWorkflowRunnerResponseBody(response: Response): Promise<void> {

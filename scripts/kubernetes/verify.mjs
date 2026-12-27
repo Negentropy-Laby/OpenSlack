@@ -19,9 +19,23 @@ function fail(message) {
   process.exit(1);
 }
 
+const configuredHelm =
+  typeof process.env.HELM_BIN === 'string' && process.env.HELM_BIN.length > 0
+    ? process.env.HELM_BIN
+    : undefined;
+const pathHelmAvailable =
+  configuredHelm !== undefined ||
+  (() => {
+    const probe = spawnSync('helm', ['version', '--short'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    return !probe.error && probe.status === 0;
+  })();
+
 function runHelm(args) {
-  const useDirect = typeof process.env.HELM_BIN === 'string' && process.env.HELM_BIN.length > 0;
-  const command = useDirect ? process.env.HELM_BIN : 'docker';
+  const useDirect = configuredHelm !== undefined || pathHelmAvailable;
+  const command = configuredHelm ?? (useDirect ? 'helm' : 'docker');
   const commandArgs = useDirect
     ? args
     : [
@@ -204,35 +218,274 @@ function verifyChart(chartDir) {
   const values = parse(readFileSync(join(chartPath, 'values.yaml'), 'utf8'));
   if (chartDir === 'workflow-runner') {
     const runner = docs.find((doc) => doc.kind === 'StatefulSet');
+    const runnerService = docs.find(
+      (doc) => doc.kind === 'Service' && doc.metadata?.name === runner?.metadata?.name,
+    );
     const environment = new Map(
       (runner?.spec?.template?.spec?.containers ?? [])
         .flatMap((container) => container.env ?? [])
         .map((entry) => [entry.name, entry.value]),
     );
-    const expectedOrigins = new Map([
-      [
-        'WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN',
-        'http://workflow-runner.openslack-qualification.svc.cluster.local:8081',
-      ],
-      [
-        'WORKFLOW_RUNNER_CONTROL_V2_BUDGET_ORIGIN',
-        'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085',
-      ],
-      [
-        'WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN',
-        'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
-      ],
-    ]);
-    for (const [name, expected] of expectedOrigins) {
-      if (environment.get(name) !== expected) {
-        errors.push(
-          `workflow-runner ${name} must target the release namespace, expected ${expected}`,
-        );
+    const namespace = 'openslack-qualification';
+    const controlDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'companion-control',
+          'deploy/kubernetes/charts/workflow-control',
+          '--namespace',
+          namespace,
+          '--set',
+          'authority.enabled=true',
+          '--set',
+          'budgetAuthority.enabled=true',
+        ],
+        'workflow-control companion render',
+      ),
+      'workflow-control companion render',
+    );
+    const serviceOrigin = (service) =>
+      `http://${service.metadata.name}.${namespace}.svc.cluster.local:${service.spec.ports[0].port}`;
+    const budgetService = controlDocs.find(
+      (doc) => doc.kind === 'Service' && doc.metadata?.name === 'workflow-control-budget',
+    );
+    const authorityService = controlDocs.find(
+      (doc) => doc.kind === 'Service' && doc.metadata?.name === 'workflow-control-authority',
+    );
+    if (!runnerService || !budgetService || !authorityService) {
+      errors.push('workflow-runner origin verification could not resolve rendered Services');
+    } else {
+      const expectedOrigins = new Map([
+        ['WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN', serviceOrigin(runnerService)],
+        ['WORKFLOW_RUNNER_CONTROL_V2_BUDGET_ORIGIN', serviceOrigin(budgetService)],
+        ['WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN', serviceOrigin(authorityService)],
+      ]);
+      for (const [name, expected] of expectedOrigins) {
+        if (environment.get(name) !== expected) {
+          errors.push(
+            `workflow-runner ${name} must match its rendered Service endpoint ${expected}`,
+          );
+        }
       }
+    }
+    const controlEnvironment = (name) =>
+      new Map(
+        (
+          controlDocs.find((doc) => doc.kind === 'Deployment' && doc.metadata?.name === name)?.spec
+            ?.template?.spec?.containers ?? []
+        )
+          .flatMap((container) => container.env ?? [])
+          .map((entry) => [entry.name, entry.value]),
+      );
+    const authorityEnvironment = controlEnvironment('workflow-control-authority');
+    const budgetEnvironment = controlEnvironment('workflow-control-budget');
+    if (
+      environment.get('WORKFLOW_RUNNER_CONTROL_WORKSPACE_ID') !==
+        authorityEnvironment.get('WORKFLOW_CONTROL_AUTHORITY_WORKSPACE_ID') ||
+      environment.get('WORKFLOW_RUNNER_CONTROL_WORKSPACE_ID') !==
+        budgetEnvironment.get('WORKFLOW_CONTROL_BUDGET_AUTHORITY_WORKSPACE_ID') ||
+      environment.get('WORKFLOW_RUNNER_CONTROL_V2_BUDGET_CALLER_ID') !==
+        budgetEnvironment.get('WORKFLOW_CONTROL_BUDGET_AUTHORITY_CALLER_ID') ||
+      environment.get('WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_CALLER_ID') !==
+        authorityEnvironment.get('WORKFLOW_CONTROL_AUTHORITY_CALLER_ID')
+    ) {
+      errors.push(
+        'workflow-runner default workspace/caller identities must match rendered workflow-control defaults',
+      );
+    }
+    if (
+      environment.get('WORKFLOW_RUNNER_CONTROL_NETWORK_MODE') !== 'internal' ||
+      environment.get('WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY') !== 'cluster-service-v1'
+    ) {
+      errors.push('workflow-runner default must use the bounded internal cluster-service profile');
+    }
+    const metadataDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'runner-metadata',
+          chartRel,
+          '--namespace',
+          namespace,
+          '--set',
+          'serviceAccount.annotations.role=runner',
+        ],
+        'workflow-runner ServiceAccount annotations render',
+      ),
+      'workflow-runner ServiceAccount annotations render',
+    );
+    const account = metadataDocs.find((doc) => doc.kind === 'ServiceAccount');
+    if (account?.metadata?.annotations?.role !== 'runner') {
+      errors.push('workflow-runner dropped serviceAccount.annotations');
+    }
+    const emptyPeerDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'runner-empty-peers',
+          chartRel,
+          '--namespace',
+          namespace,
+          '--set-json',
+          'networkPolicy.egressPeers=[]',
+        ],
+        'workflow-runner empty egress peers render',
+      ),
+      'workflow-runner empty egress peers render',
+    );
+    const emptyPolicy = emptyPeerDocs.find((doc) => doc.kind === 'NetworkPolicy');
+    if (
+      !Array.isArray(emptyPolicy?.spec?.egress) ||
+      emptyPolicy.spec.egress.length !== 1 ||
+      emptyPolicy.spec.egress.some(
+        (rule) =>
+          !Array.isArray(rule.to) ||
+          rule.to.length === 0 ||
+          rule.ports.some((port) => port.port !== 53),
+      )
+    ) {
+      errors.push(
+        'workflow-runner empty egressPeers must render only the explicit DNS egress rule',
+      );
+    }
+  }
+  if (chartDir === 'workflow-control') {
+    const disabledDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'authority-disabled-mode',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set',
+          'authority.enabled=true',
+          '--set',
+          'authority.mode=disabled',
+        ],
+        'workflow-control authority disabled schema render',
+      ),
+      'workflow-control authority disabled schema render',
+    );
+    if (disabledDocs.some((doc) => String(doc.metadata?.name ?? '').includes('host-module'))) {
+      errors.push('workflow-control rendered the undelivered host-module component');
     }
   }
   const jobs = docs.filter((doc) => doc.kind === 'Job');
+  if (chartDir === 'notification-delivery') {
+    const deployment = docs.find((doc) => doc.kind === 'Deployment');
+    const env = new Map(
+      (deployment?.spec?.template?.spec?.containers ?? [])
+        .flatMap((container) => container.env ?? [])
+        .map((entry) => [entry.name, entry.value]),
+    );
+    if (
+      env.has('NOTIFICATION_MIGRATE_ONLY') ||
+      env.has('NOTIFICATION_SKIP_MIGRATIONS') ||
+      env.get('MIGRATION_SOURCE') !== '/migrations'
+    ) {
+      errors.push('notification-delivery must keep the approved automatic startup migration path');
+    }
+    if (jobs.length !== 0) {
+      errors.push('notification-delivery must not render the removed migration hook Job');
+    }
+    const vendorDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'notification-vendor',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set',
+          'runtime.workerVendorScope=vendor-demo',
+        ],
+        'notification-delivery vendor egress render',
+      ),
+      'notification-delivery vendor egress render',
+    );
+    const policy = vendorDocs.find((doc) => doc.kind === 'NetworkPolicy');
+    const rules = policy?.spec?.egress ?? [];
+    const databaseRule = rules.find((rule) =>
+      (rule.ports ?? []).some((port) => port.port === 5432),
+    );
+    const vendorRule = rules.find((rule) => (rule.ports ?? []).some((port) => port.port === 443));
+    if (
+      !databaseRule ||
+      (databaseRule.ports ?? []).some((port) => port.port !== 5432) ||
+      !vendorRule ||
+      !Array.isArray(vendorRule.to) ||
+      vendorRule.to.length === 0 ||
+      (vendorRule.ports ?? []).length !== 1 ||
+      vendorRule.ports[0].port !== 443 ||
+      vendorRule.ports[0].protocol !== 'TCP'
+    ) {
+      errors.push(
+        'notification-delivery must render separate database and vendor TCP 443 egress rules',
+      );
+    }
+    const metadataDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'notification-metadata',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set',
+          'serviceAccount.annotations.role=notification',
+          '--set',
+          'podAnnotations.trace=enabled',
+          '--set',
+          'podLabels.team=delivery',
+        ],
+        'notification-delivery pod metadata render',
+      ),
+      'notification-delivery pod metadata render',
+    );
+    const account = metadataDocs.find((doc) => doc.kind === 'ServiceAccount');
+    const podTemplate = metadataDocs.find((doc) => doc.kind === 'Deployment')?.spec?.template;
+    if (
+      account?.metadata?.annotations?.role !== 'notification' ||
+      podTemplate?.metadata?.annotations?.trace !== 'enabled' ||
+      podTemplate?.metadata?.labels?.team !== 'delivery'
+    ) {
+      errors.push('notification-delivery dropped declared ServiceAccount or pod metadata');
+    }
+  }
+  if (chartDir === 'organization-graph') {
+    const deployment = docs.find((doc) => doc.kind === 'Deployment');
+    const checksum = deployment?.spec?.template?.metadata?.annotations?.['checksum/config'];
+    const changed = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'qualification',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set',
+          `runtime.serviceBuildSha=${'b'.repeat(64)}`,
+        ],
+        'organization-graph changed ConfigMap render',
+      ),
+      'organization-graph changed ConfigMap render',
+    );
+    const changedChecksum = changed.find((doc) => doc.kind === 'Deployment')?.spec?.template
+      ?.metadata?.annotations?.['checksum/config'];
+    if (typeof checksum !== 'string' || checksum.length !== 64 || checksum === changedChecksum) {
+      errors.push(
+        'organization-graph ConfigMap changes must roll the Deployment through checksum/config',
+      );
+    }
+    if ((deployment?.spec?.template?.spec?.terminationGracePeriodSeconds ?? 0) < 35) {
+      errors.push(
+        'organization-graph terminationGracePeriodSeconds must exceed the 30s shutdown deadline',
+      );
+    }
+  }
   if (
+    chartDir !== 'notification-delivery' &&
     values?.migration?.enabled !== false &&
     (jobs.length === 0 ||
       !jobs.some((job) => {
@@ -255,9 +508,10 @@ function verifyChart(chartDir) {
   if (values?.prometheusRule?.enabled === false)
     optInArgs.push('--set', 'prometheusRule.enabled=true');
   if (values?.authority?.enabled === false) optInArgs.push('--set', 'authority.enabled=true');
-  if (values?.hostModule?.enabled === false) optInArgs.push('--set', 'hostModule.enabled=true');
   if (values?.budgetAuthority?.enabled === false)
     optInArgs.push('--set', 'budgetAuthority.enabled=true');
+  const checkMonitoringJobLabel = ['governance-control', 'organization-graph'].includes(chartDir);
+  if (checkMonitoringJobLabel) optInArgs.push('--set', `nameOverride=renamed-${chartDir}`);
   if (optInArgs.includes('--set')) {
     const optionalRendered = helmOrFail(optInArgs, `${chartDir} optional CRD template`);
     const optionalDocs = parseDocuments(optionalRendered, `${chartDir} optional render`);
@@ -279,6 +533,26 @@ function verifyChart(chartDir) {
       !optionalDocs.some((doc) => doc.kind === 'PrometheusRule')
     ) {
       errors.push('prometheusRule.enabled=true did not render a PrometheusRule');
+    }
+    if (checkMonitoringJobLabel) {
+      const service = optionalDocs.find((doc) => doc.kind === 'Service');
+      const monitor = optionalDocs.find((doc) => doc.kind === 'ServiceMonitor');
+      const rule = optionalDocs.find((doc) => doc.kind === 'PrometheusRule');
+      const jobLabel = monitor?.spec?.jobLabel;
+      const expectedJob = service?.metadata?.labels?.[jobLabel];
+      const expressions = (rule?.spec?.groups ?? []).flatMap((group) =>
+        (group.rules ?? []).map((entry) => String(entry.expr ?? '')),
+      );
+      if (
+        typeof expectedJob !== 'string' ||
+        expectedJob !== `renamed-${chartDir}` ||
+        expressions.length === 0 ||
+        expressions.some((expr) => !expr.includes(`job="${expectedJob}"`))
+      ) {
+        errors.push(
+          `${chartDir} PrometheusRule job labels must follow ServiceMonitor nameOverride`,
+        );
+      }
     }
   }
 

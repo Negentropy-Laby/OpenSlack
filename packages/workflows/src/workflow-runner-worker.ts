@@ -88,7 +88,12 @@ import {
   createWorkflowRunnerBudgetAuthorityClient,
   type WorkflowRunnerBudgetAuthorityClient,
 } from './workflow-runner-budget-authority-client.js';
-import { exactWorkflowRunnerLoopbackOrigin } from './workflow-runner-control-http.js';
+import {
+  createWorkflowRunnerOriginGuard,
+  resolveWorkflowRunnerOrigin,
+  type WorkflowRunnerOriginGuard,
+  type WorkflowRunnerOriginRole,
+} from './workflow-runner-control-http.js';
 import { WorkflowRunnerDescriptorStore } from './workflow-runner-descriptor-store.js';
 import { classifyWorkflowRunnerRunState } from './workflow-runner-run-state.js';
 import type { WorkflowRunnerRunStateError } from './workflow-runner-run-state.js';
@@ -127,6 +132,8 @@ export const WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ENABLED_ENV =
   'WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED' as const;
 export const WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ENABLED_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ENABLED' as const;
+export const WORKFLOW_RUNNER_V2_ORIGIN_POLICY_ENV =
+  'OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY' as const;
 
 export interface WorkflowRunnerV2WorkerConfig {
   readonly enabled: true;
@@ -136,6 +143,8 @@ export interface WorkflowRunnerV2WorkerConfig {
   readonly stateRoot?: string;
   readonly descriptorRoot: string;
   readonly runnerBuildHash: string;
+  /** Required for cluster origins; absent legacy loopback config remains loopback-only. */
+  readonly originGuard?: WorkflowRunnerOriginGuard;
   readonly runtimeDelivery: {
     readonly companionOrigin: string;
     readonly companionBearerToken: string;
@@ -260,15 +269,25 @@ function absolutePath(value: string | undefined, name: string): string {
   return value;
 }
 
-function loopbackOrigin(value: string | undefined, name: string): string {
-  return exactWorkflowRunnerLoopbackOrigin(
+function workerOrigin(
+  value: string | undefined,
+  name: string,
+  guard: WorkflowRunnerOriginGuard | undefined,
+  role: WorkflowRunnerOriginRole,
+): string {
+  return resolveWorkflowRunnerOrigin(
     value ?? '',
+    guard,
+    role,
     (message) => {
       throw new WorkflowRunnerWorkerConfigError(message);
     },
     {
-      invalid: `${name} must be an exact loopback HTTP origin.`,
-      nonLoopback: `${name} must be an exact loopback HTTP origin.`,
+      invalid: `${name} is not a valid authorized origin.`,
+      nonLoopback:
+        guard === undefined
+          ? `${name} must be an exact loopback HTTP origin.`
+          : `${name} is not authorized for its role.`,
     },
   );
 }
@@ -344,6 +363,25 @@ export function loadWorkflowRunnerV2WorkerConfig(
   ) {
     throw new WorkflowRunnerWorkerConfigError('V2 run authority identity is invalid.');
   }
+  const companionOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN ?? '';
+  const budgetOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN ?? '';
+  const authorityOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN ?? '';
+  let originGuard: WorkflowRunnerOriginGuard | undefined;
+  const requestedPolicy = environment[WORKFLOW_RUNNER_V2_ORIGIN_POLICY_ENV];
+  if (requestedPolicy !== undefined) {
+    if (requestedPolicy !== 'loopback' && requestedPolicy !== 'cluster-service-v1') {
+      throw new WorkflowRunnerWorkerConfigError('V2 worker origin policy is unsupported.');
+    }
+    try {
+      originGuard = createWorkflowRunnerOriginGuard(requestedPolicy, {
+        'runtime-delivery': companionOrigin,
+        'budget-authority': budgetOrigin,
+        'run-authority': authorityOrigin,
+      });
+    } catch (error) {
+      throw new WorkflowRunnerWorkerConfigError('V2 worker origin policy or role pin is invalid.');
+    }
+  }
   return Object.freeze({
     enabled: true,
     workspaceId,
@@ -354,24 +392,31 @@ export function loadWorkflowRunnerV2WorkerConfig(
       'V2 worker descriptor root',
     ),
     runnerBuildHash,
+    ...(originGuard === undefined ? {} : { originGuard }),
     runtimeDelivery: Object.freeze({
-      companionOrigin: loopbackOrigin(
-        environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN,
+      companionOrigin: workerOrigin(
+        companionOrigin,
         'V2 runtime-delivery companion origin',
+        originGuard,
+        'runtime-delivery',
       ),
       companionBearerToken,
       journalRoot,
-      budgetOrigin: loopbackOrigin(
-        environment.OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN,
+      budgetOrigin: workerOrigin(
+        budgetOrigin,
         'V2 budget authority origin',
+        originGuard,
+        'budget-authority',
       ),
       budgetBearerToken,
       budgetCallerId,
     }),
     runAuthority: Object.freeze({
-      origin: loopbackOrigin(
-        environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN,
+      origin: workerOrigin(
+        authorityOrigin,
         'V2 run authority origin',
+        originGuard,
+        'run-authority',
       ),
       bearerToken,
       callerId,
@@ -1183,6 +1228,7 @@ function createWorkflowRunnerV2DefaultAuthoritySourceFactories(
         authority,
         createWorkflowRunnerAuthorityBindingClient({
           origin: config.runtimeDelivery.companionOrigin,
+          originGuard: config.originGuard,
           workspaceId: config.workspaceId,
           bearerToken: config.runtimeDelivery.companionBearerToken,
         }),
@@ -1587,6 +1633,7 @@ export async function createWorkflowRunnerV2RuntimeDelivery(
     journal: new WorkflowRunnerAuthorityBindingJournal(config.runtimeDelivery.journalRoot),
     port: createWorkflowRunnerAuthorityBindingClient({
       origin: config.runtimeDelivery.companionOrigin,
+      originGuard: config.originGuard,
       workspaceId: config.workspaceId,
       bearerToken: config.runtimeDelivery.companionBearerToken,
     }),
@@ -1614,6 +1661,7 @@ export async function createWorkflowRunnerV2RuntimeDelivery(
         if (disposition !== 'initialize') {
           const recovery = createWorkflowRunnerAuthorityBindingClient({
             origin: config.runtimeDelivery.companionOrigin,
+            originGuard: config.originGuard,
             workspaceId: config.workspaceId,
             bearerToken: config.runtimeDelivery.companionBearerToken,
           });
@@ -1626,6 +1674,7 @@ export async function createWorkflowRunnerV2RuntimeDelivery(
     },
     admissions: createWorkflowRunnerV2RuntimeAdmissionClient({
       origin: config.runtimeDelivery.companionOrigin,
+      originGuard: config.originGuard,
       workspaceId: config.workspaceId,
       bearerToken: config.runtimeDelivery.companionBearerToken,
     }),
@@ -1646,6 +1695,7 @@ export async function runWorkflowRunnerV2Worker(
   await descriptorStore.initialize();
   const runAuthority = new WorkflowControlAuthorityHttpClient({
     origin: config.runAuthority.origin,
+    originGuard: config.originGuard,
     workspaceId: config.workspaceId,
     callerId: config.runAuthority.callerId,
     bearerToken: config.runAuthority.bearerToken,
@@ -1656,6 +1706,7 @@ export async function runWorkflowRunnerV2Worker(
     callerId: config.runtimeDelivery.budgetCallerId,
     client: createWorkflowRunnerBudgetAuthorityClient({
       origin: config.runtimeDelivery.budgetOrigin,
+      originGuard: config.originGuard,
       workspaceId: config.workspaceId,
       bearerToken: config.runtimeDelivery.budgetBearerToken,
       callerId: config.runtimeDelivery.budgetCallerId,
@@ -1694,6 +1745,7 @@ export async function runWorkflowRunnerV2Worker(
         runAuthority,
         createWorkflowRunnerAuthorityBindingClient({
           origin: config.runtimeDelivery.companionOrigin,
+          originGuard: config.originGuard,
           workspaceId: config.workspaceId,
           bearerToken: config.runtimeDelivery.companionBearerToken,
         }),

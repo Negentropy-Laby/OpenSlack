@@ -52,7 +52,7 @@ func TestAuthorityOpenAPIContract(t *testing.T) {
 		fmt.Sprint(document.Extensions["x-openslack-workflow-authority"]) != "[typescript workflow-control]" ||
 		document.Extensions["x-openslack-routing-policy"] != "explicit-active-and-bounded-drain-epochs" ||
 		document.Extensions["x-openslack-accept-new-records"] != "explicit-boolean-default-false" ||
-		fmt.Sprint(document.Extensions["x-openslack-network-modes"]) != "[loopback]" {
+		fmt.Sprint(document.Extensions["x-openslack-network-modes"]) != "[loopback internal]" {
 		t.Fatalf("default-off canary authority declaration drifted: %+v", document.Extensions)
 	}
 	for _, route := range []string{"/health/live", "/health/ready", "/health/version"} {

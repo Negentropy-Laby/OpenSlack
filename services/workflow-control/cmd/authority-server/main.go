@@ -35,6 +35,7 @@ func main() {
 		DrainEpochs: configuration.DrainEpochs, BuildSHA: configuration.ServiceBuildSHA,
 		BearerTokenSHA256: configuration.BearerTokenSHA256, WorkspaceID: configuration.WorkspaceID,
 		CallerID: configuration.CallerID, RoutingEpoch: configuration.RoutingEpoch, Logger: logger,
+		NetworkMode: configuration.NetworkMode,
 	}
 	var pool *pgxpool.Pool
 	if configuration.Mode.Enabled() {

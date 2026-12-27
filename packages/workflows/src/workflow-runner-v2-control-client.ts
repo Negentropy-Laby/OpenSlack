@@ -18,9 +18,10 @@ import {
 import type { WorkflowRunnerControlConfig } from './workflow-runner-control-client.js';
 import {
   cancelWorkflowRunnerResponseBody,
-  exactWorkflowRunnerLoopbackOrigin,
   isWorkflowRunnerTransportConfigShape,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 
 export const WORKFLOW_RUNNER_V2_JOB_SPEC_SCHEMA = 'openslack.workflow_runner_job_spec.v2' as const;
@@ -146,13 +147,18 @@ async function readBoundedResponse(response: Response): Promise<Buffer> {
   });
 }
 
-function exactLoopbackOrigin(value: string): string {
-  return exactWorkflowRunnerLoopbackOrigin(
+function authorizedOrigin(value: string, guard?: WorkflowRunnerOriginGuard): string {
+  return resolveWorkflowRunnerOrigin(
     value,
+    guard,
+    'runner-control',
     (message, options) => fail('WORKFLOW_RUNNER_V2_CONTROL_CONFIG_INVALID', message, options),
     {
       invalid: 'V2 runner origin is invalid.',
-      nonLoopback: 'V2 runner origin must be an exact loopback HTTP origin.',
+      nonLoopback:
+        guard === undefined
+          ? 'V2 runner origin must be an exact loopback HTTP origin.'
+          : 'V2 runner origin is not authorized for its role.',
     },
   );
 }
@@ -403,7 +409,10 @@ export class WorkflowRunnerV2ControlClient implements WorkflowRunnerV2ControlPor
     if (!isWorkflowRunnerTransportConfigShape(config)) {
       fail('WORKFLOW_RUNNER_V2_CONTROL_CONFIG_INVALID', 'V2 runner control config is invalid.');
     }
-    this.#config = Object.freeze({ ...config, origin: exactLoopbackOrigin(config.origin) });
+    this.#config = Object.freeze({
+      ...config,
+      origin: authorizedOrigin(config.origin, config.originGuard),
+    });
     this.#fetch = fetchImpl;
   }
 

@@ -89,6 +89,7 @@ func main() {
 		DescriptorRoot:    config.DescriptorRoot,
 		V2RuntimeDelivery: config.V2RuntimeDeliveryRuntime(),
 		V2RunAuthority:    config.V2RunAuthorityRuntime(),
+		OriginPolicy:      config.OriginPolicy,
 	})
 	if err != nil {
 		logger.Error("workflow_runner_control_bundle_invalid", "code", "WORKER_BUNDLE_INVALID")

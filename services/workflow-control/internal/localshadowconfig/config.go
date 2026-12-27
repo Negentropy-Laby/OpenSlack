@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -39,6 +41,35 @@ func ExactLoopbackOrigin(value string) (string, error) {
 		return "", fmt.Errorf("origin must be an exact loopback HTTP origin")
 	}
 	return value, nil
+}
+
+var exactClusterServiceOrigin = regexp.MustCompile(
+	`^http://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.svc\.cluster\.local:([1-9][0-9]{0,4})$`,
+)
+
+// ExactClusterServiceOrigin accepts only a canonical HTTP origin for one
+// literal Service in one literal namespace, with an explicit port. It does not
+// decide whether that Service is an allowed destination; role pins and the
+// network policy make that decision. IPs, arbitrary suffixes, userinfo, paths,
+// trailing dots, escapes, and non-canonical ports never reach URL parsing.
+func ExactClusterServiceOrigin(value string) (string, error) {
+	match := exactClusterServiceOrigin.FindStringSubmatch(value)
+	if match == nil || strings.ContainsAny(value, "\r\n\x00") {
+		return "", fmt.Errorf("origin must be an exact cluster Service HTTP origin")
+	}
+	service, namespace := match[1], match[2]
+	if service == "kubernetes" {
+		return "", fmt.Errorf("the Kubernetes API Service is not a workflow transport origin")
+	}
+	port, err := strconv.Atoi(match[3])
+	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != match[3] {
+		return "", fmt.Errorf("cluster Service origin port is invalid")
+	}
+	canonical := "http://" + service + "." + namespace + ".svc.cluster.local:" + match[3]
+	if canonical != value {
+		return "", fmt.Errorf("origin must be an exact cluster Service HTTP origin")
+	}
+	return canonical, nil
 }
 
 func Validate(options Options) error {

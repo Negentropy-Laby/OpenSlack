@@ -10,11 +10,13 @@ spec:
     matchLabels:
       {{- include "workflow-runner.selectorLabels" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
+  {{- if .Values.networkPolicy.ingressPeers }}
   ingress:
     - from:
         {{- toYaml .Values.networkPolicy.ingressPeers | nindent 8 }}
       ports:
         - { protocol: TCP, port: http }
+  {{- end }}
   egress:
     - to:
         - namespaceSelector:
@@ -22,12 +24,14 @@ spec:
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
+    {{- if .Values.networkPolicy.egressPeers }}
     - to:
         {{- toYaml .Values.networkPolicy.egressPeers | nindent 8 }}
       ports:
         - { protocol: TCP, port: {{ .Values.database.port }} }
-        - { protocol: TCP, port: 8081 }
+        - { protocol: TCP, port: {{ .Values.service.port }} }
         - { protocol: TCP, port: 8080 }
-        - { protocol: TCP, port: 8082 }
-        - { protocol: TCP, port: 8085 }
+        - { protocol: TCP, port: {{ .Values.control.authorityPort }} }
+        - { protocol: TCP, port: {{ .Values.control.budgetPort }} }
+    {{- end }}
 {{- end }}

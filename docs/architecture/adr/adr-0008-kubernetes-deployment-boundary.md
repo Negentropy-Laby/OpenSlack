@@ -8,10 +8,9 @@ audience:
   - reviewers
   - operators
 owner: architecture
-updated: 2026-12-24
+updated: 2026-12-27
 sources:
   - docs/architecture/adr/adr-0002-multi-go-service-workspace.md
-  - docs/architecture/adr/adr-0007-workflow-driven-host-modules.md
   - docs/operations/kubernetes-qualification.md
 ---
 
@@ -36,23 +35,30 @@ qualification script as the dynamic gate.
    `deploy/kubernetes/charts/<service>`. Charts accept immutable image digests,
    reference existing Secrets, use restricted Pod security, and do not deploy
    production PostgreSQL.
-2. Database migration runs as a bounded Helm pre-install/pre-upgrade hook using
-   the service's existing `/migrate` binary. Applications never race to migrate.
+2. Services that expose a bounded migration entrypoint run database migration
+   as a Helm pre-install/pre-upgrade hook using that existing binary. The
+   frozen notification-delivery service retains its approved automatic
+   startup migration; its chart does not add migrate-only or skip modes or a
+   second migration owner.
 3. `organization-graph`, the stateless HTTP entry points of
    `workflow-control`, `governance-control`, and `notification-delivery` are
    qualified before any runner or control-plane workload.
 4. `workflow-control` entry points remain independently enabled components.
-   `host-module-control-server` keeps its default-off qualification mode and
-   closed bearer/build/workspace/caller bindings. It does not execute Cordis
-   modules or run a background reconciler.
-5. The interactive CLI and MCP stdio server remain local. A dedicated TS host
-   worker, externalized authoring drafts, and explicit cluster-service origin
-   validation are prerequisites for running them in Kubernetes.
+   The host-module control server is not delivered by this change: no chart
+   workload, values surface, or qualification probe represents it as runnable.
+   Delivering it later requires its implementation and a separately approved
+   qualification boundary.
+5. The interactive CLI and MCP stdio server remain local. Kubernetes runner
+   transport uses `internal` listeners only with `cluster-service-v1` and
+   role-pinned canonical Service origins. A valid cluster DNS suffix alone
+   authorizes nothing; workers, authority registration, and TypeScript clients
+   compare candidates with their configured role pin and reject redirects.
 6. `runner-server` first qualifies as one StatefulSet per workspace with a
    sealed bundle baked into its dedicated image and durable workspace state.
    Job-per-run requires a separate `workflow-operator` ADR and CRD contract.
-7. PostgreSQL remains the authority for workflow, host-module, governance, and
-   notification state. A Kubernetes CRD is a scheduling projection only.
+7. PostgreSQL remains the authority for workflow, governance, and
+   notification state; the undelivered host-module component is not a chart
+   authority in this batch. A Kubernetes CRD is a scheduling projection only.
    Workflow definitions remain Git artifacts and do not receive a CRD.
 
 ## Consequences
@@ -61,8 +67,9 @@ qualification script as the dynamic gate.
   or a new release gate result.
 - Existing shadow, qualification, default-off, and service-admission controls
   remain in force.
-- The loopback-only origin checks in the Go runner and TS control client cannot
-  simply be disabled for Service DNS. Later batches add explicit, bounded
-  cluster-service profiles with NetworkPolicy and TLS policy.
+- Loopback remains the default and cannot accept cluster origins. The bounded
+  internal profile is explicit, role-pinned, and paired with NetworkPolicy;
+  TLS or wider network exposure requires a separate decision rather than
+  relaxing origin validation.
 - Prometheus Operator CRDs are optional chart features; their absence disables
   ServiceMonitor/PrometheusRule rendering rather than weakening defaults.

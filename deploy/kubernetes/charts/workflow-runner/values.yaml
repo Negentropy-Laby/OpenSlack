@@ -32,8 +32,8 @@ secrets:
   runAuthorityTokenKey: run-authority-bearer-token
   runAuthorityTokenHashKey: run-authority-bearer-token-sha256
 runtime:
-  workspaceId: workspace.test
-  instanceId: runner.workspace-test
+  workspaceId: workspace.demo
+  instanceId: runner.workspace-demo
   serviceBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
   bundleRoot: /opt/openslack/runner-bundle
   bundleManifestSha256: '0000000000000000000000000000000000000000000000000000000000000000'
@@ -44,13 +44,23 @@ runtime:
   originPolicy: cluster-service-v1
   maxProcesses: 4
   leaseDurationMs: 60000
-  # Empty values derive exact cluster Service origins from .Release.Namespace.
+  # Empty values derive exact cluster Service origins from the rendered
+  # workflow-runner Service and the explicit companion Service names below.
   runtimeDeliveryOrigin: ''
   budgetOrigin: ''
-  budgetCallerId: workflow-runner-budget
+  budgetCallerId: typescript:budget-qualification
   runAuthorityOrigin: ''
-  runAuthorityCallerId: workflow-runner-v2
+  runAuthorityCallerId: typescript:workflow-control
   runAuthorityBuildSha: '0000000000000000000000000000000000000000000000000000000000000000'
+control:
+  # Companion releases install with workflow-control.fullnameOverride set to
+  # workflow-control. Override these names together when that release uses a
+  # different fullname; a bare chart name is not assumed.
+  namespace: ''
+  budgetService: workflow-control-budget
+  budgetPort: 8085
+  authorityService: workflow-control-authority
+  authorityPort: 8082
 networkPolicy:
   enabled: true
   ingressPeers:
