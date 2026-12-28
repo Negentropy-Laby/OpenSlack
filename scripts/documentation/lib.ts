@@ -290,7 +290,13 @@ function resolveJsonPointer(value: unknown, pointer: string, label: string): unk
 }
 
 export function validateRepositoryPath(value: string, label = 'path'): void {
-  if (!value || isAbsolute(value) || value.includes('\\') || value.includes('\0')) {
+  if (
+    !value ||
+    isAbsolute(value) ||
+    /^[A-Za-z]:/u.test(value) ||
+    value.includes('\\') ||
+    value.includes('\0')
+  ) {
     throw new Error(`${label} must be a non-empty repository-relative POSIX path.`);
   }
   const normalized = posix.normalize(value);
@@ -357,6 +363,41 @@ export function validateDocumentMetadata(metadata: unknown): void {
     throw new Error('Document metadata owner must be a non-empty string.');
   }
   if (!Array.isArray(value.sources)) throw new Error('Document metadata sources must be an array.');
+}
+
+/**
+ * Validate frontmatter provenance for a registered active/index document.
+ * Archived and generated registrations are intentionally validated by their
+ * own historical/regeneration contracts instead.
+ */
+export function validateDocumentSources(
+  root: string,
+  metadata: unknown,
+  label: string,
+  controlPlane?: unknown,
+): void {
+  const value = asObject(metadata, label);
+  if (!Array.isArray(value.sources)) {
+    throw new Error(`${label} sources must be an array.`);
+  }
+  for (const [index, raw] of value.sources.entries()) {
+    if (typeof raw !== 'string' || raw.length === 0) {
+      throw new Error(`${label} sources[${index}] must be a non-empty repository-relative path.`);
+    }
+    const sourceLabel = `${label} sources[${index}]`;
+    const { repositoryPath, pointer } = splitRepositoryReference(raw, sourceLabel);
+    validateOrdinaryRepositoryFile(root, repositoryPath, sourceLabel);
+    if (pointer !== null) {
+      if (!repositoryPath.endsWith('.json')) {
+        throw new Error(`${sourceLabel} uses a JSON Pointer with a non-JSON file: ${raw}`);
+      }
+      const parsed =
+        repositoryPath === CONTROL_PLANE && controlPlane !== undefined
+          ? controlPlane
+          : readJson(root, repositoryPath);
+      resolveJsonPointer(parsed, pointer, sourceLabel);
+    }
+  }
 }
 
 export function validateProjectStateObject(value: unknown): void {
@@ -571,6 +612,7 @@ function validateDocumentMap(root: string, value: unknown, controlPlane: Control
       const metadata = parseFrontmatter(content, document.path);
       validateWithSchema(root, metadata, 'document-metadata.schema.json', document.path);
       validateDocumentMetadata(metadata);
+      validateDocumentSources(root, metadata, document.path, controlPlane);
       if (metadata.id !== document.id) {
         throw new Error(`${document.path} frontmatter id does not match ${DOCUMENT_MAP}.`);
       }

@@ -3,6 +3,7 @@
 package localshadowconfig
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 )
+
+var ErrKubernetesAPIServiceOrigin = errors.New("the Kubernetes API Service is not a workflow transport origin")
 
 type Options struct {
 	WorkspaceRoot  string
@@ -53,7 +56,7 @@ func ExactClusterServiceOrigin(value string) (string, error) {
 	}
 	service, namespace := match[1], match[2]
 	if service == "kubernetes" {
-		return "", fmt.Errorf("the Kubernetes API Service is not a workflow transport origin")
+		return "", ErrKubernetesAPIServiceOrigin
 	}
 	port, err := strconv.Atoi(match[3])
 	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != match[3] {

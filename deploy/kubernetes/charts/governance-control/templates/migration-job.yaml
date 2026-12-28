@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "governance-control.fullname" . }}-migrate
+  name: {{ printf "%s-migrate" (include "governance-control.fullname" .) | quote }}
   labels:
     {{- include "governance-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: migrate
@@ -48,7 +48,7 @@ spec:
           env:
             - name: DATABASE_URL
               valueFrom:
-                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.migrationUrlKey }} }
+                secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.migrationUrlKey }} }
             - name: MIGRATION_SOURCE
               value: /migrations
           resources:

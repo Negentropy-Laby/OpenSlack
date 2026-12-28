@@ -3,7 +3,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "workflow-control.fullname" . }}-authority
+  name: {{ printf "%s-authority" (include "workflow-control.fullname" .) | quote }}
   labels:
     {{- include "workflow-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: authority
@@ -25,7 +25,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      serviceAccountName: {{ include "workflow-control.serviceAccountName" . }}
+      serviceAccountName: {{ include "workflow-control.serviceAccountName" . | quote }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -54,7 +54,7 @@ spec:
             {{- if $authorityActive }}
             - name: DATABASE_URL
               valueFrom:
-                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+                secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.urlKey }} }
             {{- end }}
             - name: WORKFLOW_CONTROL_AUTHORITY_MODE
               value: {{ .Values.authority.mode | quote }}
@@ -68,7 +68,7 @@ spec:
             - name: WORKFLOW_CONTROL_AUTHORITY_BEARER_TOKEN_SHA256
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
+                  name: {{ .Values.secrets.existingSecret | quote }}
                   key: {{ .Values.authority.bearerTokenHashKey }}
             {{- end }}
             - name: WORKFLOW_CONTROL_AUTHORITY_WORKSPACE_ID
@@ -111,7 +111,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "workflow-control.fullname" . }}-authority
+  name: {{ printf "%s-authority" (include "workflow-control.fullname" .) | quote }}
   labels:
     {{- include "workflow-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: authority

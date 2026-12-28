@@ -333,7 +333,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"runnerV2RuntimeDeliveryWorkerRegistrySource": {
 			Path:   "services/workflow-control/internal/workerregistry/registry.go",
-			SHA256: "6bcd1e284dec86109ac7ee006a31a1e6b8e7395e33f0040efa9cd641fd3a9d7a",
+			SHA256: "278f05a572e48a70c45a4ab626eec2be4a852dc525deacf6740c291ac6895eff",
 		},
 		"runnerV2RuntimeDeliveryClaimSource": {
 			Path:   "services/workflow-control/internal/runnerstore/postgres/claim.go",
@@ -425,7 +425,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerControlClientSource": {
 			Path:   "packages/workflows/src/workflow-runner-control-client.ts",
-			SHA256: "9d424d16cfd33ad3a59fcaaab7bc930fb350c72e5330ed7128499ead9e9db2b8",
+			SHA256: "1441105a485998385520d640c0bd09170eb8bd4e5a338a77f4bee45761cc57dd",
 		},
 		"workflowRunnerSourceInvariantTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-source-invariants.test.ts",
@@ -497,7 +497,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerWorkerSource": {
 			Path:   "packages/workflows/src/workflow-runner-worker.ts",
-			SHA256: "6404c113bb166c0acc4373f6cbeb263fee6cb8a259cbe888606f1dbb865ba11d",
+			SHA256: "bf50b24e1d950dc3900caa064a1261e35ce766cde1c2740029084cd3b5f49f00",
 		},
 		"workflowRunRoutingTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-run-routing.test.ts",
@@ -513,7 +513,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerWorkerTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-worker.test.ts",
-			SHA256: "79f1e97b8abf5c8420b0d36ff7b8b170dc57bc3ffd01ad8893bb131c57f71e7e",
+			SHA256: "5b82eb24dba0bbd07950b25251a1c817f3f82e5d8712af66dd2956ada46bbeff",
 		},
 		"workflowControlAuthorityConfigSource": {
 			Path:   "services/workflow-control/internal/config/authority.go",
@@ -545,7 +545,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerV2WorkerRegistryTest": {
 			Path:   "services/workflow-control/internal/workerregistry/registry_test.go",
-			SHA256: "14f99b4858776a568bb62c2db129f0e5835c09200e54045fe137c05e596a2395",
+			SHA256: "020db2c1d8344821999cb1f131872fa1dd14c86c85692b8f7a7e223789f57f42",
 		},
 		"workflowRunnerV2HTTPServerTest": {
 			Path:   "services/workflow-control/internal/runnerapp/server_test.go",
@@ -747,7 +747,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerAuthorityClient": {
 			Path:   "packages/workflows/src/workflow-runner-authority-binding-client.ts",
-			SHA256: "cd5ca4d57ef04b22804f32962e6122358d657f8671f38137281d651a87f948b1",
+			SHA256: "58ad04172334a2389b42e9d592e6f5e55190ef7183cbe87597c97849730502e8",
 		},
 		"workflowRunnerAuthorityRuntime": {
 			Path:   "packages/workflows/src/workflow-runner-authority-binding-runtime.ts",
@@ -811,7 +811,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowBindingReconciliation": {
 			Path:   "packages/workflows/src/workflow-binding-reconciliation.ts",
-			SHA256: "e17f5af80c51b2fc45b8ac992e6f82f6d7b6311e8f3faf704a124907987b8d79",
+			SHA256: "8a2493b5609ada8f655e0a4d75b4982e3d29c30d529bda05a9c7cfb95c93dbae",
 		},
 		"workflowBindingReconciliationTests": {
 			Path:   "packages/workflows/src/__tests__/workflow-binding-reconciliation.test.ts",
@@ -827,7 +827,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowControlHttpTests": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-control-http.test.ts",
-			SHA256: "0e2c4c92c66b47fa554581b18593edec09e881267660d116127661234e6631e6",
+			SHA256: "6040fd3abd880e93867cdc5d73f67615c5ba12b62607bb1f26c6e8a80914c8d2",
 		},
 		"workflowRecoveryContractGenerator": {
 			Path:   "scripts/workflow-recovery-contracts/index.ts",
@@ -983,7 +983,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerControlHttpSource": {
 			Path:   "packages/workflows/src/workflow-runner-control-http.ts",
-			SHA256: "84f68bc561ba7a9dc1e6552b5c19591494a3817885f76422971537a45f005084",
+			SHA256: "44315956d0cdc1e69abc90be8000ed93afd768e3082a66202d04f64e1d32285c",
 		},
 		"workflowRunnerV2RuntimeAdmissionSource": {
 			Path:   "packages/workflows/src/workflow-runner-v2-runtime-admission.ts",
@@ -999,11 +999,11 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerOriginGuardTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-origin-guard.test.ts",
-			SHA256: "f70ed358024000a26f7c348b364046f772a0600513dfca46baf8de262bcfdf41",
+			SHA256: "0a2359fa90c015f90e0d074d706942cacb6fdeb76c7791ca3f5cf25dc5c21ab4",
 		},
 		"workflowControlOriginPolicySource": {
 			Path:   "services/workflow-control/internal/serviceorigin/origin.go",
-			SHA256: "e2d16620a778fa9c455b32c2db4b9c3daac462f04d39c81d6292d8e12183f4d2",
+			SHA256: "3804c9d428700539d4dbbd93e7f0d30dd0701a79152441193c285c9c04a23eb1",
 		},
 		"workflowControlOriginPolicyTest": {
 			Path:   "services/workflow-control/internal/serviceorigin/origin_test.go",
@@ -1011,7 +1011,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowControlLocalShadowOriginSource": {
 			Path:   "services/workflow-control/internal/localshadowconfig/config.go",
-			SHA256: "462dd1129b09b27cd0cb148ab17646e6eb615149843e77c585d21ba6110283d3",
+			SHA256: "e1101b2338a9871d87f4bc8247037248d6ec0298316b6e96ad5f27a1ef311777",
 		},
 		"workflowControlNetbindSource": {
 			Path:   "services/workflow-control/internal/netbind/private.go",
@@ -1068,7 +1068,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"runnerOpenapi": {
 			Path:   "services/workflow-control/docs/api/runner-openapi.yaml",
-			SHA256: "775ff3d9d06cefb69e38e5aabb5bcfd1ecf944cea6ac45d8c77a4ffd66d95872",
+			SHA256: "c0734f676cba6f4708f151e6ec1137ac678baf3c8da378be43d1a89b6bc0b5fb",
 		},
 		"authorityOpenapi": {
 			Path:   "services/workflow-control/docs/api/authority-openapi.yaml",

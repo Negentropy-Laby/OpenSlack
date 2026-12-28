@@ -17,7 +17,7 @@ command -v git >/dev/null 2>&1 || {
 }
 
 REVISION="$(git -C "$REPO_ROOT" rev-parse HEAD)"
-if [[ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no)" ]]; then
+if [[ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=normal)" ]]; then
   REVISION="${REVISION}-dirty"
 fi
 

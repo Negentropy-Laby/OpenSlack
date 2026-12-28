@@ -4,8 +4,10 @@ info:
   version: 1.3.0-gs9i
   description: >-
     Private default-off runner lifecycle service. GS9-F2b provides the
-    loopback-only authority-binding companion for exact checkpoint, effect,
-    budget, and resume delivery. GS9-G permits the same exact v2 route only for
+    authority-binding companion for exact checkpoint, effect, budget, and
+    resume delivery. Its protected routes accept the exact loopback default or
+    an explicitly pinned cluster-service-v1 internal runner origin; they do not
+    enable arbitrary network origins. GS9-G permits the same exact v2 route only for
     immutable, explicitly allowlisted new-record canary receipts after durable
     Workflow Control accept. GS9-H retires TypeScript new admission; legacy
     receipts and jobs remain available only for authenticated read/recovery.
@@ -412,7 +414,7 @@ paths:
       x-openslack-canonical-json-lf: required
       x-openslack-availability: qualification-or-new-record-canary
       x-openslack-runtime-delivery-enable-required: true
-      x-openslack-loopback-only: true
+      x-openslack-origin-policies: [loopback, cluster-service-v1]
       x-openslack-replay-response: exact-original
       security:
         - bearerAuth: []
@@ -449,7 +451,7 @@ paths:
       x-openslack-canonical-json-lf: required
       x-openslack-availability: qualification-or-new-record-canary
       x-openslack-runtime-delivery-enable-required: true
-      x-openslack-loopback-only: true
+      x-openslack-origin-policies: [loopback, cluster-service-v1]
       x-openslack-replay-response: exact-original
       security:
         - bearerAuth: []
@@ -493,7 +495,7 @@ paths:
       x-openslack-canonical-json-lf: required
       x-openslack-availability: qualification-or-new-record-canary
       x-openslack-runtime-delivery-enable-required: true
-      x-openslack-loopback-only: true
+      x-openslack-origin-policies: [loopback, cluster-service-v1]
       x-openslack-replay-response: exact-original
       security:
         - bearerAuth: []
@@ -530,7 +532,7 @@ paths:
       x-openslack-canonical-json-lf: required
       x-openslack-availability: qualification-or-new-record-canary
       x-openslack-runtime-delivery-enable-required: true
-      x-openslack-loopback-only: true
+      x-openslack-origin-policies: [loopback, cluster-service-v1]
       x-openslack-replay-response: exact-original
       security:
         - bearerAuth: []
@@ -565,7 +567,7 @@ paths:
         response. A missing receipt never authorizes replay under another key.
       x-openslack-availability: qualification-or-new-record-canary
       x-openslack-runtime-delivery-enable-required: true
-      x-openslack-loopback-only: true
+      x-openslack-origin-policies: [loopback, cluster-service-v1]
       security:
         - bearerAuth: []
       parameters:

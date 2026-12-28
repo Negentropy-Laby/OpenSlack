@@ -82,7 +82,7 @@ func Canonical(value string, policy Policy) (string, error) {
 	case PolicyClusterServiceV1:
 		canonical, err := localshadowconfig.ExactClusterServiceOrigin(value)
 		if err != nil {
-			return "", fmt.Errorf("origin must be an exact pinned cluster-service-v1 HTTP origin")
+			return "", fmt.Errorf("origin must be an exact pinned cluster-service-v1 HTTP origin: %w", err)
 		}
 		return canonical, nil
 	default:

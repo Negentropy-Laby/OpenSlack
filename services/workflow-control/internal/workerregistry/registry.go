@@ -209,6 +209,9 @@ func sealedEnvironment(base []string, runtimeConfig Runtime, workspaceRoot, buil
 		"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED":         {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN":        {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY":                  {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN":    {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN":              {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN":       {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN":  {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_SHA256": {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_JOURNAL_ROOT":  {},
@@ -257,6 +260,21 @@ func sealedEnvironment(base []string, runtimeConfig Runtime, workspaceRoot, buil
 	if err != nil {
 		return nil, fmt.Errorf("trusted worker runtime origins: %w", err)
 	}
+	// Pins are role expectations, not copies made by the worker from whichever
+	// operation origins it receives. Serialize them independently so changing
+	// one operation origin cannot rewrite the role it is authorized to use.
+	runtimeDeliveryPin, err := originGuard.Resolve(serviceorigin.RoleRuntimeDelivery, runtimeConfig.V2RuntimeDelivery.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker runtime-delivery pin: %w", err)
+	}
+	budgetPin, err := originGuard.Resolve(serviceorigin.RoleBudgetAuthority, runtimeConfig.V2RuntimeDelivery.BudgetOrigin)
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker budget-authority pin: %w", err)
+	}
+	runAuthorityPin, err := originGuard.Resolve(serviceorigin.RoleRunAuthority, runtimeConfig.V2RunAuthority.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker run-authority pin: %w", err)
+	}
 	if delivery := runtimeConfig.V2RuntimeDelivery; delivery != nil {
 		companionOrigin, originErr := originGuard.Resolve(serviceorigin.RoleRuntimeDelivery, delivery.Origin)
 		if originErr != nil {
@@ -269,6 +287,9 @@ func sealedEnvironment(base []string, runtimeConfig Runtime, workspaceRoot, buil
 		result = append(result,
 			"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED=1",
 			"OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY="+string(policy),
+			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN="+runtimeDeliveryPin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN="+budgetPin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN="+runAuthorityPin,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN="+companionOrigin,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN="+delivery.BearerToken,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_SHA256="+delivery.BearerSHA256,

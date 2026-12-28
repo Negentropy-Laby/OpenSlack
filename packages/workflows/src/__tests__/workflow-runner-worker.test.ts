@@ -899,6 +899,12 @@ describe('GS8-B workflow runner worker', () => {
     const clusterEnvironment = {
       ...complete,
       OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY: 'cluster-service-v1',
+      OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN:
+        'http://workflow-runner.openslack-qualification.svc.cluster.local:8081',
+      OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN:
+        'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085',
+      OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN:
+        'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
       OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN:
         'http://workflow-runner.openslack-qualification.svc.cluster.local:8081',
       OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN:
@@ -917,6 +923,47 @@ describe('GS8-B workflow runner worker', () => {
         origin: 'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
       },
     });
+    const swappedBudget = {
+      ...clusterEnvironment,
+      OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN:
+        'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
+    };
+    expect(() => loadWorkflowRunnerV2WorkerConfig(swappedBudget)).toThrow(
+      /not authorized for its role|origin is invalid/u,
+    );
+    expect(
+      loadWorkflowRunnerV2WorkerConfig({
+        ...clusterEnvironment,
+        OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN:
+          'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
+        OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN:
+          'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082',
+      }).runtimeDelivery?.budgetOrigin,
+    ).toBe('http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082');
+    const sharedOrigin = 'http://workflow-runner.openslack-qualification.svc.cluster.local:8081';
+    expect(() =>
+      loadWorkflowRunnerV2WorkerConfig({
+        ...clusterEnvironment,
+        OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN: sharedOrigin,
+      }),
+    ).toThrow(/not authorized for its role|origin is invalid/u);
+    expect(
+      loadWorkflowRunnerV2WorkerConfig({
+        ...clusterEnvironment,
+        OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN: sharedOrigin,
+        OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN: sharedOrigin,
+      }).runAuthority?.origin,
+    ).toBe(sharedOrigin);
+    const { OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN: _omitted, ...withoutPin } =
+      clusterEnvironment;
+    expect(() => loadWorkflowRunnerV2WorkerConfig(withoutPin)).toThrow(/independent role pins/u);
+    expect(() =>
+      loadWorkflowRunnerV2WorkerConfig({
+        ...complete,
+        OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN:
+          'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085',
+      }),
+    ).toThrow(/provided together/u);
     for (const invalid of [
       { OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY: 'cluster' },
       { OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN: 'http://127.0.0.1:8082' },

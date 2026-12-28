@@ -6,6 +6,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments } from 'yaml';
 import { selectHelmInvocation } from './helm-command.mjs';
+import {
+  dnsOnlyEgressErrors,
+  findUniqueDeploymentBySuffix,
+  scalarStringErrors,
+} from './verify-rules.mjs';
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const chartRoot = join(repoRoot, 'deploy/kubernetes/charts');
@@ -307,18 +312,35 @@ function verifyChart(chartDir) {
       'workflow-runner empty egress peers render',
     );
     const emptyPolicy = emptyPeerDocs.find((doc) => doc.kind === 'NetworkPolicy');
+    for (const problem of dnsOnlyEgressErrors(emptyPolicy)) {
+      errors.push(`workflow-runner empty egressPeers: ${problem}`);
+    }
+  }
+  {
+    const emptyIngressDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'empty-ingress',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set-json',
+          'networkPolicy.ingressPeers=[]',
+        ],
+        `${chartDir} empty ingress peers render`,
+      ),
+      `${chartDir} empty ingress peers render`,
+    );
+    const policy = emptyIngressDocs.find((doc) => doc.kind === 'NetworkPolicy');
     if (
-      !Array.isArray(emptyPolicy?.spec?.egress) ||
-      emptyPolicy.spec.egress.length !== 1 ||
-      emptyPolicy.spec.egress.some(
-        (rule) =>
-          !Array.isArray(rule.to) ||
-          rule.to.length === 0 ||
-          rule.ports.some((port) => port.port !== 53),
-      )
+      !policy ||
+      Object.hasOwn(policy.spec ?? {}, 'ingress') ||
+      !Array.isArray(policy.spec?.policyTypes) ||
+      !policy.spec.policyTypes.includes('Ingress')
     ) {
       errors.push(
-        'workflow-runner empty egressPeers must render only the explicit DNS egress rule',
+        `${chartDir} empty ingressPeers must render explicit Ingress denial, not from: []`,
       );
     }
   }
@@ -381,11 +403,11 @@ function verifyChart(chartDir) {
       ),
       'workflow-control authority empty mode render',
     );
+    const emptyAuthority = findUniqueDeploymentBySuffix(emptyModeDocs, '-authority');
+    if (emptyAuthority.error)
+      errors.push(`workflow-control empty authority mode: ${emptyAuthority.error}`);
     const emptyModeEnv = new Set(
-      (
-        emptyModeDocs.find((doc) => doc.kind === 'Deployment')?.spec?.template?.spec?.containers ??
-        []
-      )
+      (emptyAuthority.deployment?.spec?.template?.spec?.containers ?? [])
         .flatMap((container) => container.env ?? [])
         .map((entry) => entry.name),
     );
@@ -558,16 +580,22 @@ function verifyChart(chartDir) {
   if (
     [
       'governance-control',
+      'mcp-http',
       'notification-delivery',
       'organization-graph',
       'workflow-control',
       'workflow-runner',
     ].includes(chartDir)
   ) {
-    const hasServiceMonitor = chartDir !== 'workflow-runner';
+    const hasServiceMonitor = [
+      'governance-control',
+      'notification-delivery',
+      'organization-graph',
+      'workflow-control',
+    ].includes(chartDir);
     for (const scalarCase of [
-      { release: 'true', namespace: 'true', name: '123' },
-      { release: 'on', namespace: 'no', name: 'on' },
+      { release: 'true', namespace: 'true', name: '123', fullname: 'on' },
+      { release: 'on', namespace: 'no', name: 'on', fullname: '123' },
     ]) {
       const scalarArgs = [
         'template',
@@ -577,12 +605,25 @@ function verifyChart(chartDir) {
         scalarCase.namespace,
         '--set-string',
         `nameOverride=${scalarCase.name}`,
+        '--set-string',
+        `fullnameOverride=${scalarCase.fullname}`,
       ];
       if (hasServiceMonitor) scalarArgs.push('--set', 'serviceMonitor.enabled=true');
       const raw = helmOrFail(scalarArgs, `${chartDir} YAML scalar quoting render`);
       const scalarDocs = parseDocuments(raw, `${chartDir} YAML scalar quoting render`);
       let sawLabels = false;
+      for (const problem of scalarStringErrors(scalarDocs)) {
+        errors.push(`${chartDir} non-string Kubernetes scalar: ${problem}`);
+      }
       for (const doc of scalarDocs) {
+        const renderedName = doc.metadata?.name;
+        if (typeof renderedName === 'string' && !raw.includes(`name: "${renderedName}"`)) {
+          errors.push(`${chartDir} metadata.name must be explicitly quoted YAML: ${renderedName}`);
+        }
+        const serviceName = doc.kind === 'StatefulSet' ? doc.spec?.serviceName : undefined;
+        if (typeof serviceName === 'string' && !raw.includes(`serviceName: "${serviceName}"`)) {
+          errors.push(`${chartDir} StatefulSet serviceName must be explicitly quoted YAML`);
+        }
         const labels = doc.metadata?.labels;
         if (!labels || !Object.hasOwn(labels, 'app.kubernetes.io/name')) continue;
         sawLabels = true;
@@ -645,6 +686,37 @@ function verifyChart(chartDir) {
       errors.push(
         'organization-graph terminationGracePeriodSeconds must exceed the 30s shutdown deadline',
       );
+    }
+    for (const annotations of [
+      { 'checksum/config': 'spoofed' },
+      { 'checksum/config': 'spoofed', 'example.test/trace': 'enabled' },
+    ]) {
+      const annotationDocs = parseDocuments(
+        helmOrFail(
+          [
+            'template',
+            'organization-annotations',
+            chartRel,
+            '--namespace',
+            'openslack-qualification',
+            '--set-json',
+            `podAnnotations=${JSON.stringify(annotations)}`,
+          ],
+          'organization-graph pod annotations render',
+        ),
+        'organization-graph pod annotations render',
+      );
+      const rendered = annotationDocs.find((doc) => doc.kind === 'Deployment')?.spec?.template
+        ?.metadata?.annotations;
+      if (
+        typeof rendered?.['checksum/config'] !== 'string' ||
+        rendered['checksum/config'] === 'spoofed' ||
+        (annotations['example.test/trace'] !== undefined &&
+          rendered?.['example.test/trace'] !== 'enabled') ||
+        Object.hasOwn(rendered ?? {}, '{}')
+      ) {
+        errors.push('organization-graph pod annotations must omit managed checksum safely');
+      }
     }
   }
   if (

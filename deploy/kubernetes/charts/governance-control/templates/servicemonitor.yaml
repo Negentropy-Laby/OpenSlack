@@ -2,7 +2,7 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "governance-control.fullname" . }}
+  name: {{ include "governance-control.fullname" . | quote }}
   labels:
     {{- include "governance-control.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.additionalLabels }}

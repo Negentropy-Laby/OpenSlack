@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -13,6 +15,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PINNED_HELM_IMAGE, selectHelmInvocation } from '../../kubernetes/helm-command.mjs';
+import {
+  dnsOnlyEgressErrors,
+  findUniqueDeploymentBySuffix,
+  scalarStringErrors,
+} from '../../kubernetes/verify-rules.mjs';
 
 const repoRoot = resolve('.');
 const qualify = join(repoRoot, 'scripts/kubernetes/qualify.sh');
@@ -292,6 +299,316 @@ describe('Kubernetes qualification scripts', () => {
     expect(malformed.stderr).toContain('invalid digest');
   });
 
+  it('prefers a unique Deployment suffix regardless of template order', () => {
+    const docs = [
+      { kind: 'Deployment', metadata: { name: 'release-shadow' } },
+      { kind: 'Deployment', metadata: { name: 'release-authority' } },
+      { kind: 'Deployment', metadata: { name: 'release-budget' } },
+    ];
+    expect(findUniqueDeploymentBySuffix(docs, '-authority').deployment?.metadata.name).toBe(
+      'release-authority',
+    );
+    expect(
+      findUniqueDeploymentBySuffix(docs.reverse(), '-authority').deployment?.metadata.name,
+    ).toBe('release-authority');
+    expect(findUniqueDeploymentBySuffix(docs.slice(0, 1), '-authority').error).toMatch(
+      /exactly one Deployment ending -authority, found 0/u,
+    );
+  });
+
+  it('reports missing egress ports as allow-all violations without throwing', () => {
+    const missing = { spec: { egress: [{ to: [{ namespaceSelector: {} }] }] } };
+    expect(() => dnsOnlyEgressErrors(missing)).not.toThrow();
+    expect(dnsOnlyEgressErrors(missing)).toEqual([
+      'DNS egress rule must name explicit ports (missing ports allows all ports)',
+    ]);
+    expect(
+      dnsOnlyEgressErrors({
+        spec: {
+          egress: [{ to: [{ namespaceSelector: {} }], ports: [{ port: 53, protocol: 'UDP' }] }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects non-string Kubernetes names and label values in parsed manifests', () => {
+    expect(
+      scalarStringErrors([
+        { metadata: { name: true, labels: { 'app.kubernetes.io/name': '123' } } },
+      ]),
+    ).toEqual(expect.arrayContaining(['manifest[0].metadata.name must be a string']));
+    expect(scalarStringErrors([{ kind: 'StatefulSet', spec: { serviceName: 123 } }])).toContain(
+      'manifest[0].spec.serviceName must be a string',
+    );
+    expect(scalarStringErrors([{ metadata: { name: 'valid' } }])).toEqual([]);
+  });
+
+  it('only exempts explicitly disposable context names without opt-in', () => {
+    const root = tempRoot();
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    const log = join(root, 'calls.log');
+    executable(join(bin, 'node'), 'printf "node|%s\\n" "$*" >>"$CALL_LOG"\nexit 0');
+    executable(join(bin, 'kubectl'), 'printf "kubectl|%s\\n" "$*" >>"$CALL_LOG"\nexit 0');
+    const run = (context: string, allow = false) =>
+      spawnSync('/bin/bash', [qualify, 'workflow-control'], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:/usr/bin:/bin`,
+          TMPDIR: root,
+          CALL_LOG: log,
+          HELM_BIN: '',
+          OPENSLACK_K8S_QUALIFY_CONTEXT: context,
+          OPENSLACK_K8S_ALLOW_NON_DISPOSABLE_CONTEXT: allow ? '1' : '',
+        },
+      });
+    for (const denied of [
+      'shared-dev',
+      'company-ci',
+      'integration-test',
+      'kindergarten',
+      'company-kind-prod',
+    ]) {
+      const result = run(denied);
+      expect(result.status, denied).toBe(1);
+      expect(result.stderr).toContain('not explicitly disposable');
+    }
+    expect(existsSync(log)).toBe(false);
+    for (const accepted of [
+      'kind-openslack-qualification',
+      'k3d.local',
+      'qualification-run',
+      'qualification',
+    ]) {
+      const result = run(accepted);
+      expect(result.status, accepted).toBe(1);
+      expect(result.stderr).not.toContain('not explicitly disposable');
+      expect(result.stderr).toContain('local helm executable');
+    }
+    expect(readFileSync(log, 'utf8')).toContain('node|');
+    for (const explicitlyAllowed of ['shared-dev', 'company-ci']) {
+      const result = run(explicitlyAllowed, true);
+      expect(result.stderr).not.toContain('not explicitly disposable');
+      expect(result.stderr).toContain('local helm executable');
+    }
+  });
+
+  it('probes through an owned loopback port-forward and rejects wrong response bodies', () => {
+    const root = tempRoot();
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    const log = join(root, 'kubectl.log');
+    const fake = join(root, 'fake-kubectl.cjs');
+    writeFileSync(
+      fake,
+      [
+        "const http = require('node:http');",
+        "const fs = require('node:fs');",
+        `fs.appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`,
+        "if (process.argv.includes('exec')) {",
+        "  process.stdout.write('HTTP/1.1 200 OK\\r\\nContent-Length: 6\\r\\n\\r\\nready\\n');",
+        '  process.exit(0);',
+        '}',
+        'const server = http.createServer((req, res) => {',
+        "  res.statusCode = process.env.PROBE_STATUS === '503' ? 503 : 200;",
+        "  res.end(process.env.PROBE_STATUS === '503' ? 'unavailable' : 'ready\\n');",
+        '});',
+        "server.listen(0, '127.0.0.1', () => process.stdout.write(`Forwarding from 127.0.0.1:${server.address().port} -> 8080\\n`));",
+        "process.on('SIGTERM', () => server.close(() => process.exit(0)));",
+      ].join('\n'),
+    );
+    executable(join(bin, 'kubectl'), `exec "${process.execPath}" "${fake}" "$@"`);
+    const probe = join(repoRoot, 'scripts/kubernetes/probe-service.mjs');
+    const args = [
+      probe,
+      'kind-test',
+      'openslack-test',
+      'example',
+      '8080',
+      '/health/ready',
+      '^ready',
+    ];
+    const ok = spawnSync(process.execPath, args, {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+      timeout: 20_000,
+    });
+    expect(ok.status, ok.stderr).toBe(0);
+    const calls = readFileSync(log, 'utf8');
+    expect(calls).toContain('--context kind-test --namespace openslack-test port-forward');
+    expect(calls).toContain('svc/example :8080');
+    expect(calls).not.toContain('get --raw');
+    expect(calls).not.toContain('/proxy/');
+    const rejected = spawnSync(process.execPath, args, {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, PROBE_STATUS: '503' },
+      timeout: 20_000,
+    });
+    expect(rejected.status).toBe(1);
+    expect(rejected.stderr).toContain('HTTP 503');
+    const execProbe = spawnSync(process.execPath, [...args, 'deployment/example'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+      timeout: 20_000,
+    });
+    expect(execProbe.status, execProbe.stderr).toBe(0);
+    expect(readFileSync(log, 'utf8')).toContain(
+      '--context kind-test --namespace openslack-test exec deployment/example -- /bin/bash -ec',
+    );
+  });
+
+  it('runs the TypeScript project build before staging the runner image bundle', () => {
+    const root = tempRoot();
+    const repo = join(root, 'repo');
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    mkdirSync(join(repo, 'scripts/kubernetes'), { recursive: true });
+    cpSync(
+      join(repoRoot, 'scripts/kubernetes/build-runner-image.sh'),
+      join(repo, 'scripts/kubernetes/build-runner-image.sh'),
+    );
+    cpSync(library, join(repo, 'scripts/kubernetes/lib.sh'));
+    mkdirSync(join(repo, 'packages/workflows'), { recursive: true });
+    writeFileSync(join(repo, 'packages/workflows/tsconfig.json'), '{}');
+    mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
+    mkdirSync(join(repo, 'services/workflow-control'), { recursive: true });
+    for (const entry of ['go.mod', 'go.sum']) {
+      writeFileSync(join(repo, 'services/workflow-control', entry), 'fixture\n');
+    }
+    for (const dir of [
+      'cmd',
+      'internal',
+      'authoritycontract',
+      'budgetcontract',
+      'runnerbindingcontract',
+      'runnerprotocol',
+    ]) {
+      mkdirSync(join(repo, 'services/workflow-control', dir));
+    }
+    writeFileSync(join(repo, 'services/workflow-control/main.go'), 'package main\n');
+    const calls = join(root, 'calls.log');
+    const marker = join(root, 'built-dist.txt');
+    const tsc = join(repo, 'node_modules/.bin/tsc');
+    writeFileSync(
+      tsc,
+      `#!/bin/sh\nprintf 'tsc|%s\\n' "$*" >>"$CALL_LOG"\nprintf 'fresh' >"$BUILD_MARKER"\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    chmodSync(tsc, 0o755);
+    executable(
+      join(bin, 'bun'),
+      [
+        'printf "bun|%s\\n" "$*" >>"$CALL_LOG"',
+        'test -f "$BUILD_MARKER" || exit 91',
+        'root=""',
+        'while [ "$#" -gt 0 ]; do if [ "$1" = "--bundle-root" ]; then shift; root="$1"; fi; shift; done',
+        'mkdir -p "$root"',
+        'printf "{}\\n" >"$root/workflow-runner-bundle.v1.json"',
+      ].join('\n'),
+    );
+    executable(
+      join(bin, 'docker'),
+      [
+        'printf "docker|%s\\n" "$*" >>"$CALL_LOG"',
+        'if [ "$1" = "cp" ]; then for last in "$@"; do :; done; : >"$last"; fi',
+        'if [ "$1" = "create" ]; then printf "fake-container\\n"; fi',
+        'exit 0',
+      ].join('\n'),
+    );
+    const env = {
+      ...process.env,
+      PATH: `${bin}:/usr/bin:/bin`,
+      TMPDIR: root,
+      CALL_LOG: calls,
+      BUILD_MARKER: marker,
+    };
+    const built = spawnSync(
+      '/bin/bash',
+      [join(repo, 'scripts/kubernetes/build-runner-image.sh'), 'fixture:tag'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env,
+        timeout: 30_000,
+      },
+    );
+    expect(built.status, built.stderr).toBe(0);
+    const sequence = readFileSync(calls, 'utf8').trim().split('\n');
+    expect(sequence[0]).toMatch(/^tsc\|--build --force .*packages\/workflows\/tsconfig.json$/u);
+    expect(
+      sequence.findIndex((line) => line.startsWith('bun|') && line.includes(' stage')),
+    ).toBeGreaterThan(0);
+    expect(sequence.at(-1)).toMatch(/^docker\|build/u);
+    writeFileSync(tsc, '#!/bin/sh\nexit 81\n', { mode: 0o755 });
+    const failedCalls = join(root, 'failed-calls.log');
+    const failed = spawnSync(
+      '/bin/bash',
+      [join(repo, 'scripts/kubernetes/build-runner-image.sh')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...env, CALL_LOG: failedCalls },
+        timeout: 30_000,
+      },
+    );
+    expect(failed.status).toBe(81);
+    expect(existsSync(failedCalls)).toBe(false);
+    expect(readdirSync(root).filter((name) => name.startsWith('openslack-runner-image.'))).toEqual(
+      [],
+    );
+  });
+
+  it('marks MCP image revisions dirty for untracked source but not ignored files', () => {
+    const root = tempRoot();
+    const repo = join(root, 'repo');
+    const bin = join(root, 'bin');
+    mkdirSync(repo);
+    mkdirSync(bin);
+    mkdirSync(join(repo, 'scripts/kubernetes'), { recursive: true });
+    cpSync(
+      join(repoRoot, 'scripts/kubernetes/build-mcp-http-image.sh'),
+      join(repo, 'scripts/kubernetes/build-mcp-http-image.sh'),
+    );
+    writeFileSync(join(repo, '.gitignore'), 'ignored/\n');
+    writeFileSync(join(repo, 'tracked.txt'), 'committed\n');
+    const git = (...args: string[]) => {
+      const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.trim();
+    };
+    git('init', '-q');
+    git('add', 'tracked.txt', '.gitignore', 'scripts');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '-qm',
+      'fixture',
+    );
+    const head = git('rev-parse', 'HEAD');
+    executable(join(bin, 'docker'), 'printf "docker|%s\\n" "$*" >>"$CALL_LOG"\nexit 0');
+    const run = () =>
+      spawnSync(
+        '/bin/bash',
+        [join(repo, 'scripts/kubernetes/build-mcp-http-image.sh'), 'fixture:mcp'],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, CALL_LOG: join(root, 'docker.log') },
+          timeout: 20_000,
+        },
+      );
+    mkdirSync(join(repo, 'ignored'));
+    writeFileSync(join(repo, 'ignored/cache'), 'ignored');
+    expect(run().stdout).toContain(`source_revision=${head}\n`);
+    writeFileSync(join(repo, 'new-source.ts'), 'export {};\n');
+    const dirty = run();
+    expect(dirty.status, dirty.stderr).toBe(0);
+    expect(dirty.stdout).toContain(`source_revision=${head}-dirty\n`);
+  });
+
   it('stops before writing files when mktemp fails', () => {
     const root = tempRoot();
     const bin = join(root, 'bin');
@@ -299,6 +616,7 @@ describe('Kubernetes qualification scripts', () => {
     executable(join(bin, 'mktemp'), 'exit 73');
     executable(join(bin, 'node'), 'exit 0');
     executable(join(bin, 'kubectl'), 'exit 0');
+    const beforeEntries = readdirSync(root).sort();
     const result = spawnSync('/bin/bash', [qualify, 'foundation'], {
       cwd: root,
       encoding: 'utf8',
@@ -312,7 +630,7 @@ describe('Kubernetes qualification scripts', () => {
       timeout: 30_000,
     });
     expect(result.status).toBe(73);
-    expect(existsSync(join(root, 'governance-control.yaml'))).toBe(false);
+    expect(readdirSync(root).sort()).toEqual(beforeEntries);
     const runnerBuild = spawnSync(
       '/bin/bash',
       [join(repoRoot, 'scripts/kubernetes/build-runner-image.sh')],
@@ -324,5 +642,6 @@ describe('Kubernetes qualification scripts', () => {
       },
     );
     expect(runnerBuild.status).toBe(73);
+    expect(readdirSync(root).sort()).toEqual(beforeEntries);
   });
 });

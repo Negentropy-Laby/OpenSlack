@@ -26,6 +26,16 @@ command -v bun >/dev/null 2>&1 || {
   exit 1
 }
 
+TSC_BIN="$REPO_ROOT/node_modules/.bin/tsc"
+if [[ ! -x "$TSC_BIN" ]]; then
+  printf 'workspace TypeScript compiler is required at node_modules/.bin/tsc\n' >&2
+  exit 1
+fi
+# Stage resolves workspace package exports to gitignored dist files. Force the
+# referenced projects to compile from the current checkout before bundling, so
+# a clean tree or stale incremental output cannot supply missing/old packages.
+"$TSC_BIN" --build --force "$REPO_ROOT/packages/workflows/tsconfig.json"
+
 readonly CONTEXT="$WORK_DIR/context"
 mkdir -p "$CONTEXT"
 cp "$REPO_ROOT/services/workflow-control/go.mod" "$REPO_ROOT/services/workflow-control/go.sum" "$CONTEXT/"

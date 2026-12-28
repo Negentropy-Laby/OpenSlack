@@ -1,12 +1,12 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "workflow-runner.fullname" . }}
+  name: {{ include "workflow-runner.fullname" . | quote }}
   labels:
     {{- include "workflow-runner.labels" . | nindent 4 }}
     app.kubernetes.io/component: runner
 spec:
-  serviceName: {{ include "workflow-runner.fullname" . }}
+  serviceName: {{ include "workflow-runner.fullname" . | quote }}
   replicas: 1
   podManagementPolicy: OrderedReady
   persistentVolumeClaimRetentionPolicy:
@@ -24,7 +24,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      serviceAccountName: {{ include "workflow-runner.serviceAccountName" . }}
+      serviceAccountName: {{ include "workflow-runner.serviceAccountName" . | quote }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -52,7 +52,7 @@ spec:
           env:
             - name: DATABASE_URL
               valueFrom:
-                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+                secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.urlKey }} }
             - { name: WORKFLOW_RUNNER_CONTROL_ENABLED, value: "1" }
             - { name: WORKFLOW_RUNNER_CONTROL_NETWORK_MODE, value: {{ .Values.runtime.networkMode | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY, value: {{ .Values.runtime.originPolicy | quote }} }
@@ -60,7 +60,7 @@ spec:
             - { name: WORKFLOW_RUNNER_CONTROL_SERVICE_BUILD_SHA, value: {{ .Values.runtime.serviceBuildSha | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_BEARER_TOKEN_SHA256
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.bearerTokenHashKey }} }
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret | quote }}, key: {{ .Values.secrets.bearerTokenHashKey }} }
             - { name: WORKFLOW_RUNNER_CONTROL_WORKSPACE_ID, value: {{ .Values.runtime.workspaceId | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_INSTANCE_ID, value: {{ .Values.runtime.instanceId | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_BUNDLE_ROOT, value: {{ .Values.runtime.bundleRoot | quote }} }
@@ -78,20 +78,20 @@ spec:
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_JOURNAL_ROOT, value: {{ .Values.runtime.journalRoot | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_BEARER_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.runtimeDeliveryTokenKey }} }
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret | quote }}, key: {{ .Values.secrets.runtimeDeliveryTokenKey }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_ORIGIN, value: {{ default $budgetOrigin .Values.runtime.budgetOrigin | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_BEARER_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.budgetTokenKey }} }
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret | quote }}, key: {{ .Values.secrets.budgetTokenKey }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_BUDGET_CALLER_ID, value: {{ .Values.runtime.budgetCallerId | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ENABLED, value: "1" }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN, value: {{ default $authorityOrigin .Values.runtime.runAuthorityOrigin | quote }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_BEARER_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.runAuthorityTokenKey }} }
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret | quote }}, key: {{ .Values.secrets.runAuthorityTokenKey }} }
             - name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_BEARER_SHA256
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.secrets.runAuthorityTokenHashKey }} }
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret | quote }}, key: {{ .Values.secrets.runAuthorityTokenHashKey }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_CALLER_ID, value: {{ .Values.runtime.runAuthorityCallerId | quote }} }
             - { name: WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_BUILD_SHA, value: {{ .Values.runtime.runAuthorityBuildSha | quote }} }
           startupProbe:
@@ -132,7 +132,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "workflow-runner.fullname" . }}
+  name: {{ include "workflow-runner.fullname" . | quote }}
   labels:
     {{- include "workflow-runner.labels" . | nindent 4 }}
     app.kubernetes.io/component: runner

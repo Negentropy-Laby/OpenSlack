@@ -201,12 +201,23 @@ func constantTimeText(actual string, expected [sha256.Size]byte) bool {
 	return subtle.ConstantTimeCompare(digest[:], expected[:]) == 1
 }
 
+type bindValidator func(string, string) (string, error)
+
+type listenerFactory func(string, string) (net.Listener, error)
+
 func (service *Service) Run(ctx context.Context, bind string, shutdownDeadline time.Duration) error {
-	validated, err := netbind.Validate(bind, service.networkMode)
-	if err != nil || validated != bind {
+	return service.run(ctx, bind, shutdownDeadline, netbind.Validate, net.Listen)
+}
+
+func (service *Service) run(ctx context.Context, bind string, shutdownDeadline time.Duration, validate bindValidator, listen listenerFactory) error {
+	validated, err := validate(bind, service.networkMode)
+	if err != nil {
 		return fmt.Errorf("budget authority bind does not satisfy %s network mode: %w", service.networkMode, err)
 	}
-	listener, err := net.Listen("tcp", bind)
+	if validated != bind {
+		return fmt.Errorf("budget authority bind %q is not canonical for %s network mode; canonical address is %q", bind, service.networkMode, validated)
+	}
+	listener, err := listen("tcp", validated)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}

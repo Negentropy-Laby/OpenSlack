@@ -2,7 +2,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "notification-delivery.fullname" . }}
+  name: {{ include "notification-delivery.fullname" . | quote }}
   labels:
     {{- include "notification-delivery.labels" . | nindent 4 }}
 spec:

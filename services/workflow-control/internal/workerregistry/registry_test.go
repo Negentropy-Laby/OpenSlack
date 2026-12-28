@@ -3,6 +3,7 @@ package workerregistry
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/localshadowconfig"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/runnerconfig"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/serviceorigin"
 )
@@ -114,6 +116,9 @@ func TestSealedWorkerReceivesOnlyTheValidatedClusterOriginPolicy(t *testing.T) {
 	environment := strings.Join(registry.command.Environment, "\n")
 	for _, expected := range []string{
 		"OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY=cluster-service-v1",
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN=" + runtimeConfig.V2RuntimeDelivery.Origin,
+		"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN=" + runtimeConfig.V2RuntimeDelivery.BudgetOrigin,
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN=" + runtimeConfig.V2RunAuthority.Origin,
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN=" + runtimeConfig.V2RuntimeDelivery.Origin,
 		"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN=" + runtimeConfig.V2RuntimeDelivery.BudgetOrigin,
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN=" + runtimeConfig.V2RunAuthority.Origin,
@@ -122,11 +127,49 @@ func TestSealedWorkerReceivesOnlyTheValidatedClusterOriginPolicy(t *testing.T) {
 			t.Fatalf("sealed worker environment missed %s", expected)
 		}
 	}
+	for _, pinned := range []string{
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN",
+		"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN",
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN",
+	} {
+		overrideRoot, overrideHash, overrideConfig := writeBundle(t, func(manifest *Manifest) {
+			manifest.FixedEnvironment = []string{pinned + "=http://127.0.0.1:19000"}
+		})
+		if _, err := Load(overrideRoot, overrideHash, overrideConfig); err == nil ||
+			!strings.Contains(err.Error(), "cannot override runtime identity environment") {
+			t.Fatalf("manifest override %s was not rejected by the reserved environment gate: %v", pinned, err)
+		}
+	}
+	clusterRuntime := func() Runtime {
+		_, _, config := writeBundle(t, nil)
+		config.OriginPolicy = serviceorigin.PolicyClusterServiceV1
+		config.V2RuntimeDelivery.Origin = "http://workflow-runner.openslack-qualification.svc.cluster.local:8081"
+		config.V2RuntimeDelivery.BudgetOrigin = "http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085"
+		config.V2RunAuthority.Origin = "http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082"
+		return config
+	}
 	root, hash, runtimeConfig = writeBundle(t, nil)
-	runtimeConfig.OriginPolicy = serviceorigin.PolicyClusterServiceV1
-	runtimeConfig.V2RunAuthority.Origin = "http://kubernetes.default.svc.cluster.local:443"
-	if _, err := Load(root, hash, runtimeConfig); err == nil {
-		t.Fatal("worker bundle accepted an unpinned cluster authority")
+	config := clusterRuntime()
+	if _, err := Load(root, hash, config); err != nil {
+		t.Fatalf("valid three-role cluster runtime rejected: %v", err)
+	}
+	config.V2RunAuthority.Origin = "http://kubernetes.default.svc.cluster.local:443"
+	if _, err := Load(root, hash, config); !errors.Is(err, localshadowconfig.ErrKubernetesAPIServiceOrigin) {
+		t.Fatalf("all-cluster runtime did not reach the Kubernetes API origin rejection: %v", err)
+	} else if !strings.Contains(err.Error(), "pinned run-authority origin") {
+		t.Fatalf("Kubernetes API rejection was not attributed to the run-authority role: %v", err)
+	}
+	config = clusterRuntime()
+	config.V2RuntimeDelivery.BudgetOrigin = ""
+	root, hash, _ = writeBundle(t, nil)
+	if _, err := Load(root, hash, config); err == nil || !strings.Contains(err.Error(), "pinned budget-authority origin is required") {
+		t.Fatalf("missing cluster budget pin did not report the role pin: %v", err)
+	}
+	config = clusterRuntime()
+	config.V2RuntimeDelivery.BudgetOrigin = "http://127.0.0.1:8085"
+	root, hash, _ = writeBundle(t, nil)
+	if _, err := Load(root, hash, config); err == nil || !strings.Contains(err.Error(), "pinned budget-authority origin") || !strings.Contains(err.Error(), "cluster-service-v1") {
+		t.Fatalf("cluster policy with a loopback role did not report cluster canonicalization: %v", err)
 	}
 }
 

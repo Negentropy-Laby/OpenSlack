@@ -2,7 +2,7 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "notification-delivery.fullname" . }}
+  name: {{ include "notification-delivery.fullname" . | quote }}
   labels:
     {{- include "notification-delivery.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.additionalLabels }}

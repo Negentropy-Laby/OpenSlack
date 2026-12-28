@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createWorkflowRunnerOriginGuard,
+  exactWorkflowRunnerLoopbackOrigin,
   isWorkflowRunnerOriginGuard,
   isWorkflowRunnerTransportConfigShape,
   resolveWorkflowRunnerOrigin,
@@ -53,7 +54,7 @@ describe('cluster origin wiring in TypeScript clients', () => {
       OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY: 'cluster-service-v1',
     };
     expect(() => loadWorkflowRunnerControlConfig(environment)).toThrow(
-      /policy or role pin is invalid/u,
+      /policy and pinned origin must be provided together/u,
     );
     const config = loadWorkflowRunnerControlConfig({
       ...environment,
@@ -290,5 +291,210 @@ describe('cluster origin wiring in TypeScript clients', () => {
           expectedBuildHash: 'a'.repeat(64),
         }),
     ).toThrow(WorkflowControlAuthorityClientError);
+  });
+});
+
+describe('origin parser ownership and configuration snapshots', () => {
+  const loopback = 'http://127.0.0.1:18081';
+  const otherLoopback = 'http://127.0.0.1:18082';
+  const loopbackGuard = createWorkflowRunnerOriginGuard('loopback', {
+    'runtime-delivery': loopback,
+  });
+  const messages = { invalid: 'invalid origin', nonLoopback: 'not an exact authorized origin' };
+  const fail = (message: string, options?: ErrorOptions): never => {
+    throw Object.assign(new Error(message), options);
+  };
+
+  it('requires a paired guard for loopback and never ignores a pin', () => {
+    const base = {
+      OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN: loopback,
+      OPENSLACK_WORKFLOW_RUNNER_CONTROL_WORKSPACE_ID: workspaceId,
+      OPENSLACK_WORKFLOW_RUNNER_CONTROL_BEARER_TOKEN: token,
+      OPENSLACK_WORKFLOW_RUNNER_DESCRIPTOR_ROOT: resolve('runner-descriptors'),
+    };
+    const pinned = loadWorkflowRunnerControlConfig({
+      ...base,
+      OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY: 'loopback',
+      OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN: loopback,
+    });
+    expect(pinned.originGuard).toMatchObject({ policy: 'loopback' });
+    for (const mixed of [
+      {
+        OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY: 'loopback',
+        OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN: otherLoopback,
+      },
+      { OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN: loopback },
+      { OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY: 'loopback' },
+      {
+        OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY: 'loopback',
+        OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN: 'not a url',
+      },
+    ]) {
+      expect(() => loadWorkflowRunnerControlConfig({ ...base, ...mixed })).toThrow(
+        WorkflowRunnerControlError,
+      );
+    }
+  });
+
+  it('classifies malformed input without coercing untrusted values', () => {
+    expect(() => exactWorkflowRunnerLoopbackOrigin('not a url', fail, messages)).toThrow(
+      /invalid origin/u,
+    );
+    try {
+      exactWorkflowRunnerLoopbackOrigin('not a url', fail, messages);
+    } catch (error) {
+      expect((error as Error).cause).toBeInstanceOf(TypeError);
+    }
+    expect(() => exactWorkflowRunnerLoopbackOrigin('https://example.test', fail, messages)).toThrow(
+      /not an exact authorized origin/u,
+    );
+    let coerced = false;
+    const hostile = { toString: () => ((coerced = true), loopback) };
+    expect(() => exactWorkflowRunnerLoopbackOrigin(Symbol('origin'), fail, messages)).toThrow(
+      /invalid origin/u,
+    );
+    expect(() => exactWorkflowRunnerLoopbackOrigin(hostile, fail, messages)).toThrow(
+      /invalid origin/u,
+    );
+    expect(coerced).toBe(false);
+  });
+
+  it('does not execute or inherit role pins', () => {
+    let read = false;
+    const inheritedPins = Object.create({
+      'run-authority': clusterOrigins['run-authority'],
+    }) as Record<string, string>;
+    Object.defineProperty(inheritedPins, 'budget-authority', {
+      enumerable: true,
+      get() {
+        read = true;
+        return clusterOrigins['budget-authority'];
+      },
+    });
+    expect(() => createWorkflowRunnerOriginGuard('cluster-service-v1', inheritedPins)).toThrow(
+      TypeError,
+    );
+    expect(read).toBe(false);
+    const guard = guardFor('run-authority');
+    try {
+      (Object.prototype as Record<string, unknown>)['budget-authority'] =
+        clusterOrigins['budget-authority'];
+      expect(() =>
+        resolveWorkflowRunnerOrigin(
+          clusterOrigins['budget-authority'],
+          guard,
+          'budget-authority',
+          fail,
+          messages,
+        ),
+      ).toThrow(/not an exact authorized origin/u);
+      expect(isWorkflowRunnerOriginGuard(guard)).toBe(true);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>)['budget-authority'];
+    }
+  });
+
+  it('rejects an accessor originGuard instead of validating and reading it again', () => {
+    let reads = 0;
+    const config = {
+      origin: loopback,
+      workspaceId,
+      bearerToken: token,
+      descriptorRoot: resolve('runner-descriptors'),
+    };
+    Object.defineProperty(config, 'originGuard', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return guardFor('run-authority');
+      },
+    });
+    expect(isWorkflowRunnerTransportConfigShape(config)).toBe(false);
+    expect(reads).toBe(0);
+  });
+
+  it('uses one validated snapshot for reconciliation URLs, headers and fetch', async () => {
+    const reads = { origin: 0, guard: 0, workspace: 0, bearer: 0, fetch: 0 };
+    const firstFetch = vi.fn(
+      async (_url: string | URL | Request, _init?: RequestInit) =>
+        new Response(null, { status: 404 }),
+    );
+    const config = {
+      get origin() {
+        reads.origin += 1;
+        return reads.origin === 1 ? loopback : otherLoopback;
+      },
+      get originGuard() {
+        reads.guard += 1;
+        return reads.guard === 1 ? loopbackGuard : undefined;
+      },
+      get workspaceId() {
+        reads.workspace += 1;
+        return reads.workspace === 1 ? workspaceId : 'workspace.other';
+      },
+      get bearerToken() {
+        reads.bearer += 1;
+        return reads.bearer === 1 ? token : 'x'.repeat(48);
+      },
+      get fetch() {
+        reads.fetch += 1;
+        return reads.fetch === 1
+          ? firstFetch
+          : () => {
+              throw new Error('second fetch must not be used');
+            };
+      },
+    };
+    const client = createWorkflowBindingReconciliationClient(config);
+    await client.preview('run-1').catch(() => undefined);
+    expect(firstFetch).toHaveBeenCalledTimes(1);
+    expect(Object.values(reads)).toEqual([1, 1, 1, 1, 1]);
+    const [url, init] = firstFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${loopback}/v2/runner/runs/run-1/binding-reconciliation`);
+    expect(init.headers).toMatchObject({
+      Authorization: `Bearer ${token}`,
+      'X-OpenSlack-Workspace-ID': workspaceId,
+    });
+
+    const mutable = {
+      origin: loopback,
+      originGuard: loopbackGuard,
+      workspaceId,
+      bearerToken: token,
+      fetch: firstFetch as unknown as typeof fetch,
+    };
+    firstFetch.mockClear();
+    createWorkflowBindingReconciliationClient(mutable)
+      .preview('run-1')
+      .catch(() => undefined);
+    mutable.origin = otherLoopback;
+    mutable.bearerToken = 'x'.repeat(48);
+    mutable.workspaceId = 'workspace.other';
+    mutable.fetch = (() => Promise.reject(new Error('mutated fetch must not run'))) as typeof fetch;
+    await Promise.resolve();
+    expect(firstFetch).toHaveBeenCalledTimes(1);
+    expect(firstFetch.mock.calls[0]?.[0]).toBe(
+      `${loopback}/v2/runner/runs/run-1/binding-reconciliation`,
+    );
+  });
+
+  it('turns throwing configuration accessors into a typed error without fetch', async () => {
+    const fetchMock = vi.fn();
+    const config = {
+      get origin(): string {
+        throw new Error('configuration accessor failed');
+      },
+      workspaceId,
+      bearerToken: token,
+      fetch: fetchMock as unknown as typeof fetch,
+      originGuard: guardFor('runtime-delivery'),
+    };
+    expect(() => createWorkflowRunnerAuthorityBindingClient(config)).toThrow(
+      WorkflowRunnerAuthorityBindingClientError,
+    );
+    expect(() => createWorkflowBindingReconciliationClient(config)).toThrow(
+      WorkflowRunnerAuthorityBindingClientError,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

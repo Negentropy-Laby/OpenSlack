@@ -2,7 +2,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "workflow-runner.fullname" . }}
+  name: {{ include "workflow-runner.fullname" . | quote }}
   labels:
     {{- include "workflow-runner.labels" . | nindent 4 }}
 spec:

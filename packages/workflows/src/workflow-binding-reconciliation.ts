@@ -24,7 +24,7 @@ import {
 } from './workflow-run-recovery-evidence.js';
 import { createWorkflowRunRouteJournal } from './workflow-run-routing.js';
 import {
-  createWorkflowRunRecoveryEvidenceClient,
+  createVerifiedWorkflowRunnerAuthorityTransport,
   type WorkflowRunnerAuthorityBindingClientConfig,
 } from './workflow-runner-authority-binding-client.js';
 import {
@@ -86,17 +86,17 @@ export interface WorkflowRecoveryPauseReceipt {
 export function createWorkflowBindingReconciliationClient(
   config: WorkflowRunnerAuthorityBindingClientConfig,
 ): WorkflowBindingReconciliationPort {
-  // Reuse the exact loopback, workspace, bearer and fetch configuration validation.
-  createWorkflowRunRecoveryEvidenceClient(config);
-  const fetch = config.fetch ?? globalThis.fetch;
-  const headers = {
-    Authorization: `Bearer ${config.bearerToken}`,
-    'X-OpenSlack-Workspace-ID': config.workspaceId,
-  };
+  // This validated snapshot is the only source for URLs, headers and transport.
+  const { origin, workspaceId, bearerToken, fetch } =
+    createVerifiedWorkflowRunnerAuthorityTransport(config);
+  const headers = Object.freeze({
+    Authorization: `Bearer ${bearerToken}`,
+    'X-OpenSlack-Workspace-ID': workspaceId,
+  });
   const base = (run: string) => {
     if (!SAFE_IDENTIFIER_REGEX.test(run))
       return recoveryConflict('Reconciliation run ID is invalid.');
-    return `${config.origin}/v2/runner/runs/${encodeURIComponent(run)}`;
+    return `${origin}/v2/runner/runs/${encodeURIComponent(run)}`;
   };
   const request = async (
     url: string,
@@ -202,7 +202,7 @@ export function createWorkflowBindingReconciliationClient(
             Object.keys(view).sort().join(',') !==
               ['schema', 'workspaceId', 'runId', 'items', 'nextCursor'].sort().join(',') ||
             view.schema !== 'openslack.workflow_runner_binding_reconciliation_preview.v1' ||
-            view.workspaceId !== config.workspaceId ||
+            view.workspaceId !== workspaceId ||
             view.runId !== runId ||
             !Array.isArray(view.items)
           )
@@ -253,7 +253,7 @@ export function createWorkflowBindingReconciliationClient(
       } while (cursor);
       return {
         schema: 'openslack.workflow_runner_binding_reconciliation_preview.v1',
-        workspaceId: config.workspaceId,
+        workspaceId: workspaceId,
         runId,
         items,
         nextCursor: null,
@@ -262,10 +262,7 @@ export function createWorkflowBindingReconciliationClient(
     async apply(prepared, signal) {
       try {
         const checked = parseWorkflowBindingReconciliation(prepared.body);
-        if (
-          canonical(checked) !== canonical(prepared) ||
-          checked.value.workspaceId !== config.workspaceId
-        )
+        if (canonical(checked) !== canonical(prepared) || checked.value.workspaceId !== workspaceId)
           throw new Error();
       } catch (cause) {
         throw new WorkflowRunRecoveryError(
@@ -308,7 +305,7 @@ export function createWorkflowBindingReconciliationClient(
         if (
           receipt.idempotencyKey !== key ||
           receipt.runId !== runId ||
-          receipt.workspaceId !== config.workspaceId
+          receipt.workspaceId !== workspaceId
         )
           throw new Error();
         return receipt;
@@ -331,7 +328,7 @@ export function createWorkflowBindingReconciliationClient(
       const body =
         canonical({
           schema: 'openslack.workflow_runner_recovery_pause.v1',
-          workspaceId: config.workspaceId,
+          workspaceId: workspaceId,
           runId,
           expectedRevision,
           expectedRecordHash,
@@ -357,7 +354,7 @@ export function createWorkflowBindingReconciliationClient(
               .join(',') ||
           canonical(value) + '\n' !== raw ||
           value.schema !== 'openslack.workflow_runner_recovery_pause_receipt.v1' ||
-          value.workspaceId !== config.workspaceId ||
+          value.workspaceId !== workspaceId ||
           value.runId !== runId ||
           value.expectedRevision !== expectedRevision ||
           value.acceptedRevision !== expectedRevision + 1 ||
@@ -370,7 +367,7 @@ export function createWorkflowBindingReconciliationClient(
         const record = validateWorkflowControlAuthorityRunRecord(JSON.parse(value.record));
         if (
           canonical(record) + '\n' !== value.record ||
-          record.workspaceId !== config.workspaceId ||
+          record.workspaceId !== workspaceId ||
           record.runId !== runId ||
           record.state !== 'paused' ||
           record.revision !== value.acceptedRevision ||

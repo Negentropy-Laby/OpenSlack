@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "governance-control.fullname" . }}
+  name: {{ include "governance-control.fullname" . | quote }}
   labels:
     {{- include "governance-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
@@ -31,7 +31,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      serviceAccountName: {{ include "governance-control.serviceAccountName" . }}
+      serviceAccountName: {{ include "governance-control.serviceAccountName" . | quote }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -58,7 +58,7 @@ spec:
           env:
             - name: DATABASE_URL
               valueFrom:
-                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+                secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.urlKey }} }
             - name: GOVERNANCE_HTTP_BIND
               value: ":{{ .Values.service.port }}"
             - name: GOVERNANCE_NETWORK_MODE
@@ -101,7 +101,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "governance-control.fullname" . }}
+  name: {{ include "governance-control.fullname" . | quote }}
   labels:
     {{- include "governance-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: server

@@ -38,11 +38,11 @@ kind: StatefulSet
 {{- end }}
 {{- end }}
 metadata:
-  name: {{ include "mcp-http.fullname" . }}
+  name: {{ include "mcp-http.fullname" . | quote }}
   labels:
     {{- include "mcp-http.labels" . | nindent 4 }}
 spec:
-  serviceName: {{ include "mcp-http.fullname" . }}
+  serviceName: {{ include "mcp-http.fullname" . | quote }}
   replicas: {{ .Values.replicaCount }}
   podManagementPolicy: OrderedReady
   persistentVolumeClaimRetentionPolicy:
@@ -60,7 +60,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      serviceAccountName: {{ include "mcp-http.serviceAccountName" . }}
+      serviceAccountName: {{ include "mcp-http.serviceAccountName" . | quote }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -182,7 +182,7 @@ spec:
         {{- end }}
         - name: scope-policy
           configMap:
-            name: {{ include "mcp-http.fullname" . }}-scope-policy
+            name: {{ printf "%s-scope-policy" (include "mcp-http.fullname" .) | quote }}
             defaultMode: 0440
         - name: tmp
           emptyDir: { medium: Memory, sizeLimit: {{ .Values.temporary.sizeLimit }} }

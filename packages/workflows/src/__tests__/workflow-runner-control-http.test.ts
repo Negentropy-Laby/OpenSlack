@@ -235,7 +235,7 @@ describe('workflow runner bounded origin policy', () => {
         rejectOrigin,
         originMessages,
       ),
-    ).toThrow(/invalid origin/u);
+    ).toThrow(/unauthorized origin/u);
     expect(() =>
       exactWorkflowRunnerLoopbackOrigin(clusterPins['runner-control'], rejectOrigin, {
         invalid: 'invalid loopback',

@@ -26,6 +26,15 @@ fail() {
   exit 1
 }
 
+probe_service() {
+  local service="$1" port="$2" path="$3" pattern="$4" workload="${5:-}"
+  local -a route=()
+  if [[ -n "$workload" ]]; then route=("$workload"); fi
+  node "$REPO_ROOT/scripts/kubernetes/probe-service.mjs" \
+    "$KUBE_CONTEXT" "$NAMESPACE" "$service" "$port" "$path" "$pattern" "${route[@]}" ||
+    fail "service probe failed: ${service}${path}"
+}
+
 case "$MODE" in
   foundation|organization-graph|workflow-control|governance-control|notification-delivery|workflow-runner) ;;
   *) usage; exit 2 ;;
@@ -37,13 +46,10 @@ readonly KUBE_CONTEXT="${OPENSLACK_K8S_QUALIFY_CONTEXT}"
 command -v kubectl >/dev/null 2>&1 || fail "kubectl is required"
 
 KUBE_CONTEXT_LOWER="$(printf '%s' "$KUBE_CONTEXT" | tr '[:upper:]' '[:lower:]')"
-case "$KUBE_CONTEXT_LOWER" in
-  *kind*|*k3d*|*k3s*|*qual*|*test*|*dev*|*ci*) ;;
-  *)
-    [[ "${OPENSLACK_K8S_ALLOW_NON_DISPOSABLE_CONTEXT:-}" == "1" ]] ||
-      fail "context name does not look disposable; refusing without OPENSLACK_K8S_ALLOW_NON_DISPOSABLE_CONTEXT=1"
-    ;;
-esac
+if [[ ! "$KUBE_CONTEXT_LOWER" =~ ^(kind|k3d|k3s|qualification|openslack-qualification)([-_.][a-z0-9][a-z0-9_.-]*)?$ ]]; then
+  [[ "${OPENSLACK_K8S_ALLOW_NON_DISPOSABLE_CONTEXT:-}" == "1" ]] ||
+    fail "context name is not explicitly disposable; refusing without OPENSLACK_K8S_ALLOW_NON_DISPOSABLE_CONTEXT=1"
+fi
 
 kubectl --context "$KUBE_CONTEXT" version --request-timeout=10s >/dev/null ||
   fail "cannot reach explicit qualification context"
@@ -223,12 +229,8 @@ EOF
     kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status \
       "deployment/${RESOURCE_NAME}-${component}" --timeout=2m >/dev/null
   done
-  for endpoint in \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-shadow:8080/proxy/health/ready" \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}-authority:8082/proxy/health/ready"; do
-    kubectl_output_matches '^ok$|^\{|openslack_' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw "$endpoint" ||
-      fail "workflow-control endpoint failed: $endpoint"
-  done
+  probe_service "${RESOURCE_NAME}-shadow" 8080 /health/ready '^ok$|^\{|openslack_'
+  probe_service "${RESOURCE_NAME}-authority" 8082 /health/ready '^ok$|^\{|openslack_'
   printf 'workflow-control Kubernetes qualification passed in explicit context %s.\n' "$KUBE_CONTEXT"
   exit 0
 fi
@@ -306,12 +308,8 @@ EOF
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status \
     "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" >/dev/null
-  kubectl_output_matches 'openslack_governance_shadow_http_requests_total' "$WORK_DIR" \
-    --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" ||
-    fail "governance-control metrics were not exposed"
+  probe_service "${RESOURCE_NAME}" 8080 /health/ready '^'
+  probe_service "${RESOURCE_NAME}" 8080 /metrics 'openslack_governance_shadow_http_requests_total'
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout restart deployment/"${RESOURCE_NAME}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
   printf 'governance-control shadow Kubernetes qualification passed in explicit context %s.\n' "$KUBE_CONTEXT"
@@ -395,17 +393,11 @@ EOF
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status \
     "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl_output_matches '^ready' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" ||
-    fail "notification-delivery did not become ready"
-  kubectl_output_matches '^rc_wsman_outbox_pending' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" ||
-    fail "notification-delivery metrics were not exposed"
+  probe_service "${RESOURCE_NAME}" 8080 /health/ready '^ready'
+  probe_service "${RESOURCE_NAME}" 8080 /metrics '^rc_wsman_outbox_pending'
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout restart deployment/"${RESOURCE_NAME}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status "deployment/${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl_output_matches '^ready' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" ||
-    fail "notification-delivery was not ready after restart"
+  probe_service "${RESOURCE_NAME}" 8080 /health/ready '^ready'
   printf 'notification-delivery single-replica Kubernetes qualification passed in explicit context %s.\n' "$KUBE_CONTEXT"
   exit 0
 fi
@@ -530,10 +522,8 @@ EOF
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status deployment/workflow-control-authority --timeout=2m >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status deployment/workflow-control-budget --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:workflow-control-authority:8082/proxy/health/ready" >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:workflow-control-budget:8085/proxy/health/ready" >/dev/null
+  probe_service workflow-control-authority 8082 /health/ready '^'
+  probe_service workflow-control-budget 8085 /health/ready '^'
   cat >"$WORK_DIR/workflow-runner-values.yaml" <<EOF
 fullnameOverride: workflow-runner
 image:
@@ -555,14 +545,12 @@ EOF
     --namespace "$NAMESPACE" --values "$WORK_DIR/workflow-runner-values.yaml" \
     --wait --timeout "${OPENSLACK_K8S_HELM_TIMEOUT:-5m}" >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status statefulset/"${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8081/proxy/health/ready" >/dev/null
+  probe_service "${RESOURCE_NAME}" 8081 /health/ready '^'
   PVC="$(kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" get pvc -l app.kubernetes.io/name=workflow-runner -o jsonpath='{.items[0].metadata.name}')"
   [[ -n "$PVC" ]] || fail "runner statefulset did not create a workspace PVC"
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" delete pod "${RESOURCE_NAME}-0" --wait=true >/dev/null
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" rollout status statefulset/"${RESOURCE_NAME}" --timeout=2m >/dev/null
-  kubectl --context "$KUBE_CONTEXT" get --raw \
-    "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8081/proxy/health/ready" >/dev/null
+  probe_service "${RESOURCE_NAME}" 8081 /health/ready '^'
   kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" scale statefulset/"${RESOURCE_NAME}" --replicas=2 >/dev/null
   singleton_rejected="false"
   for _ in $(seq 1 60); do
@@ -685,12 +673,8 @@ helm_cli --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE_NAME" \
 kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" \
   exec "deployment/${RESOURCE_NAME}" -- /container-healthcheck
 
-kubectl --context "$KUBE_CONTEXT" get --raw \
-  "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/health/ready" \
-  >/dev/null
-kubectl_output_matches '^# HELP openslack_graph_' "$WORK_DIR" --context "$KUBE_CONTEXT" get --raw \
-  "/api/v1/namespaces/${NAMESPACE}/services/http:${RESOURCE_NAME}:8080/proxy/metrics" ||
-  fail "organization-graph metrics were not exposed"
+probe_service "${RESOURCE_NAME}" 8080 /health/ready '^' "deployment/${RESOURCE_NAME}"
+probe_service "${RESOURCE_NAME}" 8080 /metrics '^# HELP openslack_graph_' "deployment/${RESOURCE_NAME}"
 
 kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" \
   rollout restart "deployment/${RESOURCE_NAME}" >/dev/null

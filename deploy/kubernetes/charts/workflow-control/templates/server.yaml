@@ -2,7 +2,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "workflow-control.fullname" . }}-shadow
+  name: {{ printf "%s-shadow" (include "workflow-control.fullname" .) | quote }}
   labels:
     {{- include "workflow-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: shadow
@@ -24,7 +24,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      serviceAccountName: {{ include "workflow-control.serviceAccountName" . }}
+      serviceAccountName: {{ include "workflow-control.serviceAccountName" . | quote }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -51,7 +51,7 @@ spec:
           env:
             - name: DATABASE_URL
               valueFrom:
-                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+                secretKeyRef: { name: {{ .Values.database.existingSecret | quote }}, key: {{ .Values.database.urlKey }} }
             - name: WORKFLOW_CONTROL_HTTP_BIND
               value: ":{{ .Values.server.port }}"
             - name: WORKFLOW_CONTROL_NETWORK_MODE
@@ -84,7 +84,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "workflow-control.fullname" . }}-shadow
+  name: {{ printf "%s-shadow" (include "workflow-control.fullname" .) | quote }}
   labels:
     {{- include "workflow-control.labels" . | nindent 4 }}
     app.kubernetes.io/component: shadow

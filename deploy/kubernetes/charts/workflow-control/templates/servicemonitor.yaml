@@ -2,7 +2,7 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "workflow-control.fullname" . }}-shadow
+  name: {{ printf "%s-shadow" (include "workflow-control.fullname" .) | quote }}
   labels:
     {{- include "workflow-control.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.additionalLabels }}

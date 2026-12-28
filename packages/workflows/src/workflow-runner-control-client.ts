@@ -315,6 +315,13 @@ export function loadWorkflowRunnerControlConfig(
     );
   }
   const requestedPolicy = environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY;
+  const pinnedOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN;
+  if ((requestedPolicy === undefined) !== (pinnedOrigin === undefined)) {
+    return fail(
+      'WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID',
+      'Runner control origin policy and pinned origin must be provided together.',
+    );
+  }
   let originGuard: WorkflowRunnerOriginGuard | undefined;
   if (requestedPolicy !== undefined) {
     try {
@@ -322,33 +329,16 @@ export function loadWorkflowRunnerControlConfig(
         requestedPolicy === 'loopback' || requestedPolicy === 'cluster-service-v1'
           ? requestedPolicy
           : undefined;
-      if (policy === undefined) throw new TypeError('unknown policy');
-      const origin = environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN!;
-      if (policy === 'cluster-service-v1') {
-        const pinned = environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN;
-        if (!pinned) throw new TypeError('missing pinned origin');
-        originGuard = createWorkflowRunnerOriginGuard(policy, {
-          'runner-control': pinned,
-          // The same pinned runner endpoint also serves binding recovery and
-          // reconciliation reads used by repair-checkpoints/reconcile-bindings.
-          'runtime-delivery': pinned,
-        });
-        resolveWorkflowRunnerOrigin(
-          origin,
-          originGuard,
-          'runner-control',
-          (message, options) => fail('WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID', message, options),
-          {
-            invalid: 'Runner control origin is invalid.',
-            nonLoopback:
-              originGuard === undefined
-                ? 'Runner control origin must be an exact loopback HTTP origin.'
-                : 'Runner control origin is not authorized for its role.',
-          },
-        );
+      if (policy === undefined || pinnedOrigin === undefined) {
+        throw new TypeError('invalid origin policy or missing pinned origin');
       }
+      originGuard = createWorkflowRunnerOriginGuard(policy, {
+        'runner-control': pinnedOrigin,
+        // The same pinned runner endpoint also serves binding recovery and
+        // reconciliation reads used by repair-checkpoints/reconcile-bindings.
+        'runtime-delivery': pinnedOrigin,
+      });
     } catch (error) {
-      if (error instanceof WorkflowRunnerControlError) throw error;
       return fail(
         'WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID',
         'Runner control origin policy or role pin is invalid.',
@@ -357,7 +347,7 @@ export function loadWorkflowRunnerControlConfig(
     }
   }
   return Object.freeze({
-    origin: validateOrigin(environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN!, originGuard),
+    origin: validateOrigin(environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN ?? '', originGuard),
     workspaceId,
     bearerToken,
     descriptorRoot,

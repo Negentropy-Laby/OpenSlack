@@ -36,7 +36,8 @@ const CLUSTER_SERVICE_ORIGIN =
   /^http:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.svc\.cluster\.local:([1-9][0-9]{0,4})$/u;
 const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/u;
 
-function canonicalLoopbackOrigin(value: string): string | undefined {
+function canonicalLoopbackOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
   const match = LOOPBACK_ORIGIN.exec(value);
   if (!match) return undefined;
   const port = Number(match[2]);
@@ -45,9 +46,10 @@ function canonicalLoopbackOrigin(value: string): string | undefined {
 }
 
 function canonicalPolicyOrigin(
-  value: string,
+  value: unknown,
   policy: WorkflowRunnerOriginPolicy,
 ): string | undefined {
+  if (typeof value !== 'string') return undefined;
   if (policy === 'cluster-service-v1') {
     const match = CLUSTER_SERVICE_ORIGIN.exec(value);
     if (!match || match[1] === 'kubernetes') return undefined;
@@ -81,31 +83,38 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function ownDataValue(
-  record: object,
-  key: PropertyKey,
-): { readonly found: boolean; readonly value?: unknown } {
+type OwnDataProperty =
+  | { readonly found: false }
+  | { readonly found: true; readonly data: false }
+  | { readonly found: true; readonly data: true; readonly value: unknown };
+
+function ownDataValue(record: object, key: PropertyKey): OwnDataProperty {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   if (descriptor === undefined) return { found: false };
-  if (!Object.hasOwn(descriptor, 'value')) return { found: true };
-  return { found: true, value: descriptor.value };
+  if (!Object.hasOwn(descriptor, 'value')) return { found: true, data: false };
+  return { found: true, data: true, value: descriptor.value };
 }
-
 /** Runtime shape validation that never invokes accessors or throws. */
 export function isWorkflowRunnerOriginGuard(value: unknown): value is WorkflowRunnerOriginGuard {
   if (!isPlainRecord(value)) return false;
   const keys = Reflect.ownKeys(value);
   if (keys.some((key) => key !== 'policy' && key !== 'pins')) return false;
   const policyProperty = ownDataValue(value, 'policy');
-  if (!policyProperty.found || !isWorkflowRunnerOriginPolicy(policyProperty.value)) return false;
+  if (
+    !policyProperty.found ||
+    !policyProperty.data ||
+    !isWorkflowRunnerOriginPolicy(policyProperty.value)
+  )
+    return false;
   const policy = policyProperty.value;
   const pinsProperty = ownDataValue(value, 'pins');
-  if (!pinsProperty.found || !isPlainRecord(pinsProperty.value)) return false;
+  if (!pinsProperty.found || !pinsProperty.data || !isPlainRecord(pinsProperty.value)) return false;
   const pins = pinsProperty.value;
   for (const key of Reflect.ownKeys(pins)) {
     if (typeof key !== 'string' || !(ORIGIN_ROLES as readonly string[]).includes(key)) return false;
     const pinProperty = ownDataValue(pins, key);
-    if (!pinProperty.found || typeof pinProperty.value !== 'string') return false;
+    if (!pinProperty.found || !pinProperty.data || typeof pinProperty.value !== 'string')
+      return false;
     const canonical = canonicalPolicyOrigin(pinProperty.value, policy);
     if (canonical === undefined || canonical !== pinProperty.value) return false;
   }
@@ -122,12 +131,15 @@ export function createWorkflowRunnerOriginGuard(
   pins: Partial<Record<WorkflowRunnerOriginRole, string>>,
 ): WorkflowRunnerOriginGuard {
   parseWorkflowRunnerOriginPolicy(policy);
+  if (!isPlainRecord(pins)) throw new TypeError('Workflow runner origin pins are invalid.');
   const verified: Partial<Record<WorkflowRunnerOriginRole, string>> = {};
   for (const role of ORIGIN_ROLES) {
-    const pin = pins[role];
-    if (pin === undefined) continue;
+    const property = ownDataValue(pins, role);
+    if (!property.found) continue;
+    if (!property.data) throw new TypeError(`Workflow runner ${role} origin pin is invalid.`);
+    const pin = property.value;
     const canonical = canonicalPolicyOrigin(pin, policy);
-    if (canonical === undefined || canonical !== pin) {
+    if (typeof pin !== 'string' || canonical === undefined || canonical !== pin) {
       throw new TypeError(`Workflow runner ${role} origin pin is invalid.`);
     }
     verified[role] = canonical;
@@ -141,9 +153,16 @@ export function isWorkflowRunnerTransportConfigShape(
   if (!value || typeof value !== 'object') return false;
   const config = value as Partial<WorkflowRunnerTransportConfigShape>;
   if ('originGuard' in config) {
-    const guard = ownDataValue(config, 'originGuard');
-    if (!guard.found || (guard.value !== undefined && !isWorkflowRunnerOriginGuard(guard.value))) {
-      return false;
+    if ('originGuard' in config) {
+      if (!Object.hasOwn(config, 'originGuard')) return false;
+      const guard = ownDataValue(config, 'originGuard');
+      if (
+        !guard.found ||
+        !guard.data ||
+        (guard.value !== undefined && !isWorkflowRunnerOriginGuard(guard.value))
+      ) {
+        return false;
+      }
     }
   }
   return (
@@ -158,24 +177,36 @@ export function isWorkflowRunnerTransportConfigShape(
   );
 }
 
+function rejectUncanonicalOrigin(
+  value: unknown,
+  failure: (message: string, options?: ErrorOptions) => never,
+  messages: { readonly invalid: string; readonly nonLoopback: string },
+): never {
+  if (typeof value !== 'string') return failure(messages.invalid);
+  try {
+    // Parsing only distinguishes malformed input from a valid but unpinned
+    // origin. The canonical spelling accepted by the regex remains authoritative.
+    new URL(value);
+  } catch (cause) {
+    return failure(messages.invalid, { cause });
+  }
+  return failure(messages.nonLoopback);
+}
+
 export function exactWorkflowRunnerLoopbackOrigin(
-  value: string,
+  value: unknown,
   failure: (message: string, options?: ErrorOptions) => never,
   messages: { readonly invalid: string; readonly nonLoopback: string },
 ): string {
   const canonical = canonicalLoopbackOrigin(value);
-  if (canonical === undefined) {
-    return failure(messages.nonLoopback);
-  }
-  return canonical;
+  return canonical ?? rejectUncanonicalOrigin(value, failure, messages);
 }
-
 /**
  * Authorizes one candidate for one role. A valid cluster DNS spelling is not
  * sufficient: it must equal that role's trusted pin exactly.
  */
 export function resolveWorkflowRunnerOrigin(
-  value: string,
+  value: unknown,
   guard: WorkflowRunnerOriginGuard | undefined,
   role: WorkflowRunnerOriginRole,
   failure: (message: string, options?: ErrorOptions) => never,
@@ -187,13 +218,16 @@ export function resolveWorkflowRunnerOrigin(
   if (!isWorkflowRunnerOriginGuard(guard)) {
     return failure(messages.invalid);
   }
-  const pin = guard.pins[role];
-  if (pin === undefined) {
-    return failure(messages.nonLoopback);
+  const pinProperty = ownDataValue(guard.pins, role);
+  if (!pinProperty.found) return failure(messages.nonLoopback);
+  if (!pinProperty.data || typeof pinProperty.value !== 'string') {
+    return failure(messages.invalid);
   }
+  const pin = pinProperty.value;
+  if (typeof value !== 'string') return failure(messages.invalid);
   const canonical = canonicalPolicyOrigin(value, guard.policy);
   if (canonical === undefined || canonical !== value) {
-    return failure(messages.invalid);
+    return rejectUncanonicalOrigin(value, failure, messages);
   }
   if (canonical !== pin) {
     return failure(messages.nonLoopback);

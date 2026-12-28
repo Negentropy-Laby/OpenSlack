@@ -134,6 +134,12 @@ export const WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ENABLED_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ENABLED' as const;
 export const WORKFLOW_RUNNER_V2_ORIGIN_POLICY_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY' as const;
+export const WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN_ENV =
+  'OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN' as const;
+export const WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN_ENV =
+  'OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN' as const;
+export const WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN_ENV =
+  'OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN' as const;
 
 export interface WorkflowRunnerV2WorkerConfig {
   readonly enabled: true;
@@ -366,17 +372,27 @@ export function loadWorkflowRunnerV2WorkerConfig(
   const companionOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN ?? '';
   const budgetOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN ?? '';
   const authorityOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN ?? '';
-  let originGuard: WorkflowRunnerOriginGuard | undefined;
   const requestedPolicy = environment[WORKFLOW_RUNNER_V2_ORIGIN_POLICY_ENV];
+  const companionPin = environment[WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN_ENV];
+  const budgetPin = environment[WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN_ENV];
+  const authorityPin = environment[WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN_ENV];
+  const hasAnyPin =
+    companionPin !== undefined || budgetPin !== undefined || authorityPin !== undefined;
+  if (requestedPolicy === undefined ? hasAnyPin : !companionPin || !budgetPin || !authorityPin) {
+    throw new WorkflowRunnerWorkerConfigError(
+      'V2 worker origin policy and all independent role pins must be provided together.',
+    );
+  }
+  let originGuard: WorkflowRunnerOriginGuard | undefined;
   if (requestedPolicy !== undefined) {
     if (requestedPolicy !== 'loopback' && requestedPolicy !== 'cluster-service-v1') {
       throw new WorkflowRunnerWorkerConfigError('V2 worker origin policy is unsupported.');
     }
     try {
       originGuard = createWorkflowRunnerOriginGuard(requestedPolicy, {
-        'runtime-delivery': companionOrigin,
-        'budget-authority': budgetOrigin,
-        'run-authority': authorityOrigin,
+        'runtime-delivery': companionPin!,
+        'budget-authority': budgetPin!,
+        'run-authority': authorityPin!,
       });
     } catch (error) {
       throw new WorkflowRunnerWorkerConfigError('V2 worker origin policy or role pin is invalid.');
