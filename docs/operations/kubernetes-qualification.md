@@ -28,6 +28,12 @@ NetworkPolicy:
 bun run k8s:verify
 ```
 
+The default renderer is always the digest-pinned `alpine/helm:3.17.3` image,
+even when another `helm` executable is on `PATH`. Setting `HELM_BIN` is an
+explicit opt-in to a host or custom executable for that invocation; its
+version is then the operator's responsibility and is not covered by the
+pinned-image guarantee.
+
 Charts live under `deploy/kubernetes/charts/<service>`. Each chart references
 existing Secrets; no credential value belongs in values or Git.
 
@@ -138,7 +144,7 @@ qualification substitute.
 The dedicated image can be built with:
 
 ```bash
-bun scripts/kubernetes/build-runner-image.sh \
+bash scripts/kubernetes/build-runner-image.sh \
   openslack-workflow-runner:qualification
 ```
 

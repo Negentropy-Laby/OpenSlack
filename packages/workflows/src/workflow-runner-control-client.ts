@@ -329,6 +329,9 @@ export function loadWorkflowRunnerControlConfig(
         if (!pinned) throw new TypeError('missing pinned origin');
         originGuard = createWorkflowRunnerOriginGuard(policy, {
           'runner-control': pinned,
+          // The same pinned runner endpoint also serves binding recovery and
+          // reconciliation reads used by repair-checkpoints/reconcile-bindings.
+          'runtime-delivery': pinned,
         });
         resolveWorkflowRunnerOrigin(
           origin,

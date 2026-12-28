@@ -9,8 +9,8 @@
 {{- end -}}
 {{- end -}}
 {{- define "governance-control.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "governance-control.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "governance-control.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 {{- define "governance-control.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}

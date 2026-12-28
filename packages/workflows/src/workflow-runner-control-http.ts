@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from 'node:path';
+import { types as nodeTypes } from 'node:util';
 import { SAFE_IDENTIFIER_REGEX } from './internal/workflow-binding-field-rules.js';
 import { isWorkflowControlBearerToken } from './workflow-control-routing-identity.js';
 
@@ -9,6 +10,7 @@ export interface WorkflowRunnerTransportConfigShape {
   readonly workspaceId: string;
   readonly bearerToken: string;
   readonly descriptorRoot: string;
+  readonly originGuard?: WorkflowRunnerOriginGuard;
 }
 
 export type WorkflowRunnerOriginPolicy = 'loopback' | 'cluster-service-v1';
@@ -32,6 +34,15 @@ const ORIGIN_ROLES = Object.freeze([
 ] as const satisfies readonly WorkflowRunnerOriginRole[]);
 const CLUSTER_SERVICE_ORIGIN =
   /^http:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.svc\.cluster\.local:([1-9][0-9]{0,4})$/u;
+const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/u;
+
+function canonicalLoopbackOrigin(value: string): string | undefined {
+  const match = LOOPBACK_ORIGIN.exec(value);
+  if (!match) return undefined;
+  const port = Number(match[2]);
+  // :80 is serialized away by WHATWG URL and :0 is not a routable origin.
+  return Number.isInteger(port) && port >= 1 && port <= 65_535 && port !== 80 ? value : undefined;
+}
 
 function canonicalPolicyOrigin(
   value: string,
@@ -43,33 +54,62 @@ function canonicalPolicyOrigin(
     const port = Number(match[3]);
     return Number.isInteger(port) && port >= 1 && port <= 65_535 ? value : undefined;
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    return undefined;
-  }
-  if (
-    parsed.protocol !== 'http:' ||
-    !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
-    parsed.port === '' ||
-    parsed.username !== '' ||
-    parsed.password !== '' ||
-    parsed.pathname !== '/' ||
-    parsed.search !== '' ||
-    parsed.hash !== '' ||
-    parsed.origin !== value
-  ) {
-    return undefined;
+  return canonicalLoopbackOrigin(value);
+}
+
+function isWorkflowRunnerOriginPolicy(value: unknown): value is WorkflowRunnerOriginPolicy {
+  return value === 'loopback' || value === 'cluster-service-v1';
+}
+
+export function parseWorkflowRunnerOriginPolicy(value: unknown): WorkflowRunnerOriginPolicy {
+  if (!isWorkflowRunnerOriginPolicy(value)) {
+    throw new TypeError('Workflow runner origin policy is unsupported.');
   }
   return value;
 }
 
-export function parseWorkflowRunnerOriginPolicy(value: unknown): WorkflowRunnerOriginPolicy {
-  if (value !== 'loopback' && value !== 'cluster-service-v1') {
-    throw new TypeError('Workflow runner origin policy is unsupported.');
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    nodeTypes.isProxy(value)
+  ) {
+    return false;
   }
-  return value;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function ownDataValue(
+  record: object,
+  key: PropertyKey,
+): { readonly found: boolean; readonly value?: unknown } {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor === undefined) return { found: false };
+  if (!Object.hasOwn(descriptor, 'value')) return { found: true };
+  return { found: true, value: descriptor.value };
+}
+
+/** Runtime shape validation that never invokes accessors or throws. */
+export function isWorkflowRunnerOriginGuard(value: unknown): value is WorkflowRunnerOriginGuard {
+  if (!isPlainRecord(value)) return false;
+  const keys = Reflect.ownKeys(value);
+  if (keys.some((key) => key !== 'policy' && key !== 'pins')) return false;
+  const policyProperty = ownDataValue(value, 'policy');
+  if (!policyProperty.found || !isWorkflowRunnerOriginPolicy(policyProperty.value)) return false;
+  const policy = policyProperty.value;
+  const pinsProperty = ownDataValue(value, 'pins');
+  if (!pinsProperty.found || !isPlainRecord(pinsProperty.value)) return false;
+  const pins = pinsProperty.value;
+  for (const key of Reflect.ownKeys(pins)) {
+    if (typeof key !== 'string' || !(ORIGIN_ROLES as readonly string[]).includes(key)) return false;
+    const pinProperty = ownDataValue(pins, key);
+    if (!pinProperty.found || typeof pinProperty.value !== 'string') return false;
+    const canonical = canonicalPolicyOrigin(pinProperty.value, policy);
+    if (canonical === undefined || canonical !== pinProperty.value) return false;
+  }
+  return true;
 }
 
 /**
@@ -100,6 +140,12 @@ export function isWorkflowRunnerTransportConfigShape(
 ): value is WorkflowRunnerTransportConfigShape {
   if (!value || typeof value !== 'object') return false;
   const config = value as Partial<WorkflowRunnerTransportConfigShape>;
+  if ('originGuard' in config) {
+    const guard = ownDataValue(config, 'originGuard');
+    if (!guard.found || (guard.value !== undefined && !isWorkflowRunnerOriginGuard(guard.value))) {
+      return false;
+    }
+  }
   return (
     typeof config.origin === 'string' &&
     typeof config.workspaceId === 'string' &&
@@ -117,26 +163,11 @@ export function exactWorkflowRunnerLoopbackOrigin(
   failure: (message: string, options?: ErrorOptions) => never,
   messages: { readonly invalid: string; readonly nonLoopback: string },
 ): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch (error) {
-    return failure(messages.invalid, { cause: error });
-  }
-  if (
-    parsed.protocol !== 'http:' ||
-    !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
-    parsed.port === '' ||
-    parsed.username !== '' ||
-    parsed.password !== '' ||
-    parsed.pathname !== '/' ||
-    parsed.search !== '' ||
-    parsed.hash !== '' ||
-    parsed.origin !== value
-  ) {
+  const canonical = canonicalLoopbackOrigin(value);
+  if (canonical === undefined) {
     return failure(messages.nonLoopback);
   }
-  return parsed.origin;
+  return canonical;
 }
 
 /**
@@ -153,7 +184,9 @@ export function resolveWorkflowRunnerOrigin(
   if (guard === undefined) {
     return exactWorkflowRunnerLoopbackOrigin(value, failure, messages);
   }
-  parseWorkflowRunnerOriginPolicy(guard.policy);
+  if (!isWorkflowRunnerOriginGuard(guard)) {
+    return failure(messages.invalid);
+  }
   const pin = guard.pins[role];
   if (pin === undefined) {
     return failure(messages.nonLoopback);

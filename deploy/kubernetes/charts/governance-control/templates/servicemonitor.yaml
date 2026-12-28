@@ -10,7 +10,7 @@ metadata:
     {{- end }}
 spec:
   jobLabel: app.kubernetes.io/name
-  namespaceSelector: { matchNames: [{{ .Release.Namespace }}] }
+  namespaceSelector: { matchNames: [{{ .Release.Namespace | quote }}] }
   selector:
     matchLabels:
       {{- include "governance-control.selectorLabels" . | nindent 6 }}

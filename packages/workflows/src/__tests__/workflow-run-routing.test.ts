@@ -18,7 +18,10 @@ import {
 } from '../workflow-control-routing-identity.js';
 import type { WorkflowControlShadowJournalSecurityDependencies } from '../workflow-control-shadow.js';
 import {
+  createWorkflowRunRoutingExecutionContext,
   loadWorkflowRunRoutingConfig,
+  WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV,
+  WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV,
   WORKFLOW_RUN_ROUTING_MODE_GO,
 } from '../workflow-run-routing-config.js';
 import {
@@ -516,6 +519,73 @@ describe('Process routing configuration', () => {
         OPENSLACK_WORKFLOW_RUN_ROUTING_EXPIRES_AT: EXPIRES,
       }),
     ).toThrow(/routing mode is unsupported/u);
+  });
+
+  it('threads an explicitly pinned cluster authority origin into the HTTP client', () => {
+    const token = 'g'.repeat(48);
+    const authorityOrigin =
+      'http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082';
+    const environment = {
+      OPENSLACK_WORKFLOW_RUN_ROUTING_MODE: WORKFLOW_RUN_ROUTING_MODE_GO,
+      OPENSLACK_WORKFLOW_RUN_ROUTING_EPOCH: '17',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_BUILD_SHA: BUILD,
+      OPENSLACK_WORKFLOW_RUN_ROUTING_QUALIFICATION_ENVIRONMENT_ID: 'external-canary.test',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_WORKFLOW_ALLOWLIST: 'workflow.canary',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_RUN_ALLOWLIST: '',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_EXPIRES_AT: EXPIRES,
+      OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN: authorityOrigin,
+      [WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV]: 'cluster-service-v1',
+      [WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV]: authorityOrigin,
+      OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_BEARER_TOKEN: token,
+      OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_BEARER_SHA256: createHash('sha256')
+        .update(token, 'utf8')
+        .digest('hex'),
+      OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_CALLER_ID: CALLER,
+      OPENSLACK_WORKFLOW_RUN_ROUTING_BUDGET_ACCOUNT_ID: 'budget.canary',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_BUDGET_POLICY_SHA: 'e'.repeat(64),
+      OPENSLACK_WORKFLOW_RUN_ROUTING_BUDGET_RATE_NANO_USD_PER_TOKEN: '1',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_BUDGET_TOKEN_LIMIT: '1000',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_BUDGET_COST_LIMIT_NANO_USD: '1000000000',
+      OPENSLACK_WORKFLOW_RUN_ROUTING_BUDGET_CALL_LIMIT: '10',
+    } satisfies NodeJS.ProcessEnv;
+    const config = loadWorkflowRunRoutingConfig(runner('workspace.config.cluster'), environment);
+    expect(config).toMatchObject({
+      mode: WORKFLOW_RUN_ROUTING_MODE_GO,
+      authorityOptions: {
+        origin: authorityOrigin,
+        originGuard: { policy: 'cluster-service-v1' },
+      },
+    });
+    if (config.mode === 'disabled') throw new Error('expected explicit routing config');
+    const context = createWorkflowRunRoutingExecutionContext({
+      runner: { ...runner('workspace.config.cluster'), expectedBuildHash: BUILD },
+      workspaceRoot: process.cwd(),
+      config,
+    });
+    expect(context.authority).toBeInstanceOf(WorkflowControlAuthorityHttpClient);
+    expect(context.binding?.authorityOrigin).toBe(authorityOrigin);
+    expect(() => new WorkflowControlAuthorityHttpClient(config.authorityOptions!)).not.toThrow();
+
+    for (const invalid of [
+      { [WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV]: undefined },
+      { [WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV]: undefined },
+      { [WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV]: 'cluster' },
+      {
+        [WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV]:
+          'http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085',
+      },
+      {
+        [WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV]:
+          'http://workflow-control-authority.openslack-qualification.svc.cluster.local:99999',
+      },
+    ]) {
+      expect(() =>
+        loadWorkflowRunRoutingConfig(runner('workspace.config.cluster'), {
+          ...environment,
+          ...invalid,
+        }),
+      ).toThrow();
+    }
   });
 });
 

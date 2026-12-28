@@ -3,7 +3,8 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-readonly REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+readonly REPO_ROOT
 readonly TAG="${1:-openslack-mcp-http:qualification}"
 
 command -v docker >/dev/null 2>&1 || {

@@ -1,4 +1,5 @@
 {{- if .Values.authority.enabled }}
+{{- $authorityActive := or (eq .Values.authority.mode "local-qualification-v1") (eq .Values.authority.mode "new-record-canary-v1") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -50,9 +51,11 @@ spec:
           ports:
             - { name: http, containerPort: {{ .Values.authority.port }}, protocol: TCP }
           env:
+            {{- if $authorityActive }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+            {{- end }}
             - name: WORKFLOW_CONTROL_AUTHORITY_MODE
               value: {{ .Values.authority.mode | quote }}
             - name: WORKFLOW_CONTROL_AUTHORITY_HTTP_BIND
@@ -61,11 +64,13 @@ spec:
               value: internal
             - name: WORKFLOW_CONTROL_AUTHORITY_SERVICE_BUILD_SHA
               value: {{ .Values.authority.serviceBuildSha | quote }}
+            {{- if $authorityActive }}
             - name: WORKFLOW_CONTROL_AUTHORITY_BEARER_TOKEN_SHA256
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
                   key: {{ .Values.authority.bearerTokenHashKey }}
+            {{- end }}
             - name: WORKFLOW_CONTROL_AUTHORITY_WORKSPACE_ID
               value: {{ .Values.authority.workspaceId | quote }}
             - name: WORKFLOW_CONTROL_AUTHORITY_CALLER_ID

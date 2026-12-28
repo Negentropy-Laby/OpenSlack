@@ -15,6 +15,11 @@ import {
 } from './workflow-run-routing.js';
 import type { WorkflowRunnerControlConfig } from './workflow-runner-control-client.js';
 import {
+  createWorkflowRunnerOriginGuard,
+  resolveWorkflowRunnerOrigin,
+  type WorkflowRunnerOriginGuard,
+} from './workflow-runner-control-http.js';
+import {
   WorkflowRunnerV2ControlClient,
   type WorkflowRunnerV2ControlPort,
 } from './workflow-runner-v2-control-client.js';
@@ -22,6 +27,10 @@ import type { WorkflowRunnerV2BudgetPolicyBinding } from './workflow-runner-v2-d
 
 export const WORKFLOW_RUN_ROUTING_MODE_ENV = 'OPENSLACK_WORKFLOW_RUN_ROUTING_MODE' as const;
 export const WORKFLOW_RUN_ROUTING_MODE_GO = 'go-new-record-canary-v1' as const;
+export const WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV =
+  'OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY' as const;
+export const WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV =
+  'OPENSLACK_WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN' as const;
 
 const PREFIX = 'OPENSLACK_WORKFLOW_RUN_ROUTING_';
 const HASH = WORKFLOW_BINDING_HASH_REGEX;
@@ -35,7 +44,7 @@ const COMMON = [
   `${PREFIX}RUN_ALLOWLIST`,
   `${PREFIX}EXPIRES_AT`,
 ] as const;
-const GO_ONLY = [
+const GO_REQUIRED = [
   `${PREFIX}AUTHORITY_ORIGIN`,
   `${PREFIX}AUTHORITY_BEARER_TOKEN`,
   `${PREFIX}AUTHORITY_BEARER_SHA256`,
@@ -47,6 +56,11 @@ const GO_ONLY = [
   `${PREFIX}BUDGET_COST_LIMIT_NANO_USD`,
   `${PREFIX}BUDGET_CALL_LIMIT`,
 ] as const;
+const GO_OPTIONAL = [
+  WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV,
+  WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV,
+] as const;
+const GO_ONLY = [...GO_REQUIRED, ...GO_OPTIONAL] as const;
 const KNOWN = new Set<string>([WORKFLOW_RUN_ROUTING_MODE_ENV, ...COMMON, ...GO_ONLY]);
 
 export interface WorkflowRunRoutingConfig {
@@ -132,6 +146,9 @@ function exactEnvironment(
   if (extra) return fail(`${extra} is not valid for routing mode ${mode}.`);
   const result: Record<string, string> = {};
   for (const name of expected) {
+    if ((GO_OPTIONAL as readonly string[]).includes(name) && environment[name] === undefined) {
+      continue;
+    }
     if (name === `${PREFIX}WORKFLOW_ALLOWLIST` || name === `${PREFIX}RUN_ALLOWLIST`) {
       const value = environment[name];
       if (value === undefined) return fail(`${name} is required.`);
@@ -222,6 +239,37 @@ export function loadWorkflowRunRoutingConfig(
   ) {
     return fail('Workflow run routing v2 budget policy is invalid.');
   }
+  const policyText = exact[WORKFLOW_RUN_ROUTING_AUTHORITY_ORIGIN_POLICY_ENV];
+  const pinnedOrigin = exact[WORKFLOW_RUN_ROUTING_AUTHORITY_PINNED_ORIGIN_ENV];
+  if ((policyText === undefined) !== (pinnedOrigin === undefined)) {
+    return fail(
+      'Workflow run routing authority origin policy and pin must be configured together.',
+    );
+  }
+  let authorityOriginGuard: WorkflowRunnerOriginGuard | undefined;
+  if (policyText !== undefined && pinnedOrigin !== undefined) {
+    if (policyText !== 'loopback' && policyText !== 'cluster-service-v1') {
+      return fail('Workflow run routing authority origin policy is unsupported.');
+    }
+    try {
+      authorityOriginGuard = createWorkflowRunnerOriginGuard(policyText, {
+        'run-authority': pinnedOrigin,
+      });
+      resolveWorkflowRunnerOrigin(
+        exact[`${PREFIX}AUTHORITY_ORIGIN`]!,
+        authorityOriginGuard,
+        'run-authority',
+        (message) => fail(message),
+        {
+          invalid: 'Workflow run routing authority origin is invalid.',
+          nonLoopback: 'Workflow run routing authority origin is not authorized for its role.',
+        },
+      );
+    } catch (error) {
+      if (error instanceof WorkflowRunRoutingConfigError) throw error;
+      return fail('Workflow run routing authority origin policy or pin is invalid.');
+    }
+  }
   return Object.freeze({
     mode,
     router,
@@ -231,6 +279,7 @@ export function loadWorkflowRunRoutingConfig(
       callerId: exact[`${PREFIX}AUTHORITY_CALLER_ID`]!,
       bearerToken,
       expectedBuildHash: build,
+      ...(authorityOriginGuard === undefined ? {} : { originGuard: authorityOriginGuard }),
     }),
     v2BudgetPolicy: budgetPolicy,
     fingerprint: configFingerprint,

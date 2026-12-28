@@ -24,24 +24,18 @@ type Options struct {
 // loopback spellings are accepted; DNS and the rest of 127/8 are intentionally
 // outside the contract.
 func ExactLoopbackOrigin(value string) (string, error) {
-	if value == "" || value != strings.TrimSpace(value) || strings.ContainsAny(value, "\r\n\x00") {
+	match := exactLoopbackOrigin.FindStringSubmatch(value)
+	if match == nil {
 		return "", fmt.Errorf("origin must be an exact loopback HTTP origin")
 	}
-	parsed, err := url.Parse(value)
-	if err != nil || parsed.Scheme != "http" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") || parsed.Port() == "" {
-		return "", fmt.Errorf("origin must be an exact loopback HTTP origin")
-	}
-	if host := parsed.Hostname(); host != "127.0.0.1" && host != "::1" {
-		return "", fmt.Errorf("origin must be an exact loopback HTTP origin")
-	}
-	if parsed.Path == "/" {
-		parsed.Path = ""
-	}
-	if canonical := parsed.String(); canonical != value {
-		return "", fmt.Errorf("origin must be an exact loopback HTTP origin")
+	port, err := strconv.Atoi(match[2])
+	if err != nil || port < 1 || port > 65535 || port == 80 || strconv.Itoa(port) != match[2] {
+		return "", fmt.Errorf("origin must be an exact loopback HTTP origin with a canonical explicit port")
 	}
 	return value, nil
 }
+
+var exactLoopbackOrigin = regexp.MustCompile(`^http://(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$`)
 
 var exactClusterServiceOrigin = regexp.MustCompile(
 	`^http://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.svc\.cluster\.local:([1-9][0-9]{0,4})$`,

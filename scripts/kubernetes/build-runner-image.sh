@@ -3,10 +3,14 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-readonly REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+readonly REPO_ROOT
+# shellcheck source=scripts/kubernetes/lib.sh
+source "${REPO_ROOT}/scripts/kubernetes/lib.sh"
 readonly NODE_IMAGE="node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
 readonly TAG="${1:-openslack-workflow-runner:qualification}"
-readonly WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openslack-runner-image.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openslack-runner-image.XXXXXX")"
+readonly WORK_DIR
 
 cleanup() {
   rm -rf "$WORK_DIR"
@@ -40,7 +44,7 @@ docker rm "$CONTAINER_ID" >/dev/null
     --bundle-root "$CONTEXT/runner-bundle" \
     --node-executable "$WORK_DIR/runner-node"
 )
-MANIFEST_HASH="$(shasum -a 256 "$CONTEXT/runner-bundle/workflow-runner-bundle.v1.json" | awk '{print $1}')"
+MANIFEST_HASH="$(sha256_file "$CONTEXT/runner-bundle/workflow-runner-bundle.v1.json")"
 docker build \
   -f "$REPO_ROOT/deploy/kubernetes/images/workflow-runner/Dockerfile" \
   --label "org.openslack.runner.bundle-manifest-sha256=$MANIFEST_HASH" \

@@ -3,7 +3,8 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-readonly REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+readonly REPO_ROOT
 # shellcheck source=scripts/kubernetes/lib.sh
 source "${REPO_ROOT}/scripts/kubernetes/lib.sh"
 readonly HELM_IMAGE="alpine/helm:3.17.3@sha256:d899e6316789fec04ee95300a18e454b7942539cbb3d89bde3e0655d6ca2e895"
@@ -49,9 +50,12 @@ kubectl --context "$KUBE_CONTEXT" version --request-timeout=10s >/dev/null ||
 
 node "$REPO_ROOT/scripts/kubernetes/verify.mjs"
 
-readonly QUALIFICATION_ID="$(date +%s)-$$-${RANDOM}"
-readonly NAMESPACE="openslack-qual-${QUALIFICATION_ID}"
-readonly WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openslack-k8s-qualify.XXXXXX")"
+QUALIFICATION_ID="$(date +%s)-$$-${RANDOM}"
+readonly QUALIFICATION_ID
+NAMESPACE="openslack-qual-${QUALIFICATION_ID}"
+readonly NAMESPACE
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openslack-k8s-qualify.XXXXXX")"
+readonly WORK_DIR
 RELEASE_NAME=""
 
 helm_cli_available() {
@@ -103,10 +107,6 @@ kubectl --context "$KUBE_CONTEXT" create namespace "$NAMESPACE" >/dev/null
 helm_render_with_fallback() {
   if [[ -n "${HELM_BIN:-}" ]]; then
     "$HELM_BIN" "$@"
-    return
-  fi
-  if command -v helm >/dev/null 2>&1; then
-    helm "$@"
     return
   fi
   local -a docker_args=()

@@ -19,10 +19,11 @@ spec:
       app.kubernetes.io/component: server
   template:
     metadata:
+      {{- $podLabels := omit .Values.podLabels "app.kubernetes.io/name" "app.kubernetes.io/instance" "app.kubernetes.io/component" }}
       labels:
         {{- include "organization-graph.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: server
-        {{- with .Values.podLabels }}
+        {{- with $podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:

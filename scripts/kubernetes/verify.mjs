@@ -5,11 +5,10 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments } from 'yaml';
+import { selectHelmInvocation } from './helm-command.mjs';
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const chartRoot = join(repoRoot, 'deploy/kubernetes/charts');
-const HELM_IMAGE =
-  'alpine/helm:3.17.3@sha256:d899e6316789fec04ee95300a18e454b7942539cbb3d89bde3e0655d6ca2e895';
 const DIGEST = /@sha256:[0-9a-f]{64}$/u;
 const WORKLOAD_KINDS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'Pod']);
 const LONG_RUNNING_KINDS = new Set(['Deployment', 'StatefulSet', 'DaemonSet']);
@@ -19,38 +18,12 @@ function fail(message) {
   process.exit(1);
 }
 
-const configuredHelm =
-  typeof process.env.HELM_BIN === 'string' && process.env.HELM_BIN.length > 0
-    ? process.env.HELM_BIN
-    : undefined;
-const pathHelmAvailable =
-  configuredHelm !== undefined ||
-  (() => {
-    const probe = spawnSync('helm', ['version', '--short'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-    });
-    return !probe.error && probe.status === 0;
-  })();
-
 function runHelm(args) {
-  const useDirect = configuredHelm !== undefined || pathHelmAvailable;
-  const command = configuredHelm ?? (useDirect ? 'helm' : 'docker');
-  const commandArgs = useDirect
-    ? args
-    : [
-        'run',
-        '--rm',
-        '--network',
-        'none',
-        '-v',
-        `${repoRoot}:/repo:ro`,
-        '-w',
-        '/repo',
-        HELM_IMAGE,
-        ...args,
-      ];
-  return spawnSync(command, commandArgs, {
+  const invocation = selectHelmInvocation(args, {
+    repoRoot,
+    helmBin: process.env.HELM_BIN,
+  });
+  return spawnSync(invocation.command, invocation.args, {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
@@ -362,6 +335,10 @@ function verifyChart(chartDir) {
           'authority.enabled=true',
           '--set',
           'authority.mode=disabled',
+          '--set',
+          'budgetAuthority.enabled=true',
+          '--set',
+          'budgetAuthority.mode=disabled',
         ],
         'workflow-control authority disabled schema render',
       ),
@@ -369,6 +346,87 @@ function verifyChart(chartDir) {
     );
     if (disabledDocs.some((doc) => String(doc.metadata?.name ?? '').includes('host-module'))) {
       errors.push('workflow-control rendered the undelivered host-module component');
+    }
+    const disabledDeployments = disabledDocs.filter((doc) => doc.kind === 'Deployment');
+    for (const [suffix, bearerName] of [
+      ['-authority', 'WORKFLOW_CONTROL_AUTHORITY_BEARER_TOKEN_SHA256'],
+      ['-budget', 'WORKFLOW_CONTROL_BUDGET_AUTHORITY_BEARER_TOKEN_SHA256'],
+    ]) {
+      const deployment = disabledDeployments.find((doc) =>
+        String(doc.metadata?.name ?? '').endsWith(suffix),
+      );
+      const names = new Set(
+        (deployment?.spec?.template?.spec?.containers ?? [])
+          .flatMap((container) => container.env ?? [])
+          .map((entry) => entry.name),
+      );
+      if (!deployment || names.has('DATABASE_URL') || names.has(bearerName)) {
+        errors.push(`workflow-control disabled ${suffix.slice(1)} must not reference secret keys`);
+      }
+    }
+    const emptyModeDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'authority-empty-mode',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set',
+          'authority.enabled=true',
+          '--set-string',
+          'authority.mode=',
+        ],
+        'workflow-control authority empty mode render',
+      ),
+      'workflow-control authority empty mode render',
+    );
+    const emptyModeEnv = new Set(
+      (
+        emptyModeDocs.find((doc) => doc.kind === 'Deployment')?.spec?.template?.spec?.containers ??
+        []
+      )
+        .flatMap((container) => container.env ?? [])
+        .map((entry) => entry.name),
+    );
+    if (
+      emptyModeEnv.has('DATABASE_URL') ||
+      emptyModeEnv.has('WORKFLOW_CONTROL_AUTHORITY_BEARER_TOKEN_SHA256')
+    ) {
+      errors.push('workflow-control empty authority mode must not reference secret keys');
+    }
+    const activeDocs = parseDocuments(
+      helmOrFail(
+        [
+          'template',
+          'authority-active-secrets',
+          chartRel,
+          '--namespace',
+          'openslack-qualification',
+          '--set',
+          'authority.enabled=true',
+          '--set',
+          'budgetAuthority.enabled=true',
+        ],
+        'workflow-control active authority secret render',
+      ),
+      'workflow-control active authority secret render',
+    );
+    for (const [suffix, bearerName] of [
+      ['-authority', 'WORKFLOW_CONTROL_AUTHORITY_BEARER_TOKEN_SHA256'],
+      ['-budget', 'WORKFLOW_CONTROL_BUDGET_AUTHORITY_BEARER_TOKEN_SHA256'],
+    ]) {
+      const deployment = activeDocs
+        .filter((doc) => doc.kind === 'Deployment')
+        .find((doc) => String(doc.metadata?.name ?? '').endsWith(suffix));
+      const names = new Set(
+        (deployment?.spec?.template?.spec?.containers ?? [])
+          .flatMap((container) => container.env ?? [])
+          .map((entry) => entry.name),
+      );
+      if (!names.has('DATABASE_URL') || !names.has(bearerName)) {
+        errors.push(`workflow-control active ${suffix.slice(1)} must retain required secret refs`);
+      }
     }
   }
   const jobs = docs.filter((doc) => doc.kind === 'Job');
@@ -451,6 +509,111 @@ function verifyChart(chartDir) {
       podTemplate?.metadata?.labels?.team !== 'delivery'
     ) {
       errors.push('notification-delivery dropped declared ServiceAccount or pod metadata');
+    }
+  }
+  if (['governance-control', 'organization-graph', 'notification-delivery'].includes(chartDir)) {
+    const managed = {
+      'app.kubernetes.io/name': `renamed-${chartDir}`,
+      'app.kubernetes.io/instance': 'labels-conflict',
+      'app.kubernetes.io/component':
+        chartDir === 'notification-delivery' ? 'server-worker' : 'server',
+    };
+    for (const mixed of [true, false]) {
+      const podLabels = mixed
+        ? {
+            ...Object.fromEntries(Object.keys(managed).map((key) => [key, 'user-override'])),
+            team: 'delivery',
+          }
+        : Object.fromEntries(Object.keys(managed).map((key) => [key, 'user-override']));
+      const labelDocs = parseDocuments(
+        helmOrFail(
+          [
+            'template',
+            'labels-conflict',
+            chartRel,
+            '--namespace',
+            'openslack-qualification',
+            '--set',
+            `nameOverride=renamed-${chartDir}`,
+            '--set-json',
+            `podLabels=${JSON.stringify(podLabels)}`,
+          ],
+          `${chartDir} podLabels conflict render`,
+        ),
+        `${chartDir} podLabels conflict render`,
+      );
+      const deployment = labelDocs.find((doc) => doc.kind === 'Deployment');
+      const templateLabels = deployment?.spec?.template?.metadata?.labels ?? {};
+      const selectorLabels = deployment?.spec?.selector?.matchLabels ?? {};
+      for (const [key, value] of Object.entries(managed)) {
+        if (templateLabels[key] !== value || selectorLabels[key] !== value) {
+          errors.push(`${chartDir} podLabels overrode managed label ${key}`);
+        }
+      }
+      if (mixed ? templateLabels.team !== 'delivery' : Object.hasOwn(templateLabels, 'team')) {
+        errors.push(`${chartDir} podLabels did not preserve only non-managed labels`);
+      }
+    }
+  }
+  if (
+    [
+      'governance-control',
+      'notification-delivery',
+      'organization-graph',
+      'workflow-control',
+      'workflow-runner',
+    ].includes(chartDir)
+  ) {
+    const hasServiceMonitor = chartDir !== 'workflow-runner';
+    for (const scalarCase of [
+      { release: 'true', namespace: 'true', name: '123' },
+      { release: 'on', namespace: 'no', name: 'on' },
+    ]) {
+      const scalarArgs = [
+        'template',
+        scalarCase.release,
+        chartRel,
+        '--namespace',
+        scalarCase.namespace,
+        '--set-string',
+        `nameOverride=${scalarCase.name}`,
+      ];
+      if (hasServiceMonitor) scalarArgs.push('--set', 'serviceMonitor.enabled=true');
+      const raw = helmOrFail(scalarArgs, `${chartDir} YAML scalar quoting render`);
+      const scalarDocs = parseDocuments(raw, `${chartDir} YAML scalar quoting render`);
+      let sawLabels = false;
+      for (const doc of scalarDocs) {
+        const labels = doc.metadata?.labels;
+        if (!labels || !Object.hasOwn(labels, 'app.kubernetes.io/name')) continue;
+        sawLabels = true;
+        if (
+          typeof labels['app.kubernetes.io/name'] !== 'string' ||
+          labels['app.kubernetes.io/name'] !== scalarCase.name ||
+          typeof labels['app.kubernetes.io/instance'] !== 'string' ||
+          labels['app.kubernetes.io/instance'] !== scalarCase.release
+        ) {
+          errors.push(`${chartDir} rendered a non-string selector label for ${scalarCase.release}`);
+        }
+      }
+      if (!sawLabels) errors.push(`${chartDir} scalar quoting render produced no labels`);
+      if (hasServiceMonitor) {
+        const monitor = scalarDocs.find((doc) => doc.kind === 'ServiceMonitor');
+        const names = monitor?.spec?.namespaceSelector?.matchNames;
+        if (
+          !Array.isArray(names) ||
+          names.length !== 1 ||
+          typeof names[0] !== 'string' ||
+          names[0] !== scalarCase.namespace
+        ) {
+          errors.push(`${chartDir} ServiceMonitor matchNames must be a quoted string`);
+        }
+      }
+      if (
+        !raw.includes(`app.kubernetes.io/instance: "${scalarCase.release}"`) ||
+        !raw.includes(`app.kubernetes.io/name: "${scalarCase.name}"`)
+      ) {
+        errors.push(`${chartDir} selector labels must be explicitly quoted YAML strings`);
+      }
     }
   }
   if (chartDir === 'organization-graph') {

@@ -11,7 +11,7 @@ metadata:
 spec:
   jobLabel: app.kubernetes.io/name
   namespaceSelector:
-    matchNames: [{{ .Release.Namespace }}]
+    matchNames: [{{ .Release.Namespace | quote }}]
   selector:
     matchLabels:
       {{- include "workflow-control.selectorLabels" . | nindent 6 }}

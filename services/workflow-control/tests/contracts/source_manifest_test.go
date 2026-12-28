@@ -405,7 +405,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunRoutingConfigSource": {
 			Path:   "packages/workflows/src/workflow-run-routing-config.ts",
-			SHA256: "664414200601e6bacd2ec19803a98b02b94941a42c6049c3250f1142a1670678",
+			SHA256: "4fb70114bdc11d8525860ccec29991a873b8c8bf5bd51229cc69f95e3cc7db2e",
 		},
 		"workflowControlRoutingIdentitySource": {
 			Path:   "packages/workflows/src/workflow-control-routing-identity.ts",
@@ -425,7 +425,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerControlClientSource": {
 			Path:   "packages/workflows/src/workflow-runner-control-client.ts",
-			SHA256: "06c4a20db1ac4e57a32d9cddfad9535ff0ce8b7bb7eb478f3f5cc5c80eed54ec",
+			SHA256: "9d424d16cfd33ad3a59fcaaab7bc930fb350c72e5330ed7128499ead9e9db2b8",
 		},
 		"workflowRunnerSourceInvariantTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-source-invariants.test.ts",
@@ -501,7 +501,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunRoutingTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-run-routing.test.ts",
-			SHA256: "93d52457d5e3e283ecbbce8982890a9feca537895a7adfcae95db33ad41818f0",
+			SHA256: "43c382ce0b8803abffd41eb5ae1b3269832f12058c78e914f805f63055cea023",
 		},
 		"workflowRunnerExecutionClientTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-execution-client.test.ts",
@@ -983,7 +983,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerControlHttpSource": {
 			Path:   "packages/workflows/src/workflow-runner-control-http.ts",
-			SHA256: "c20ac503266d9cc22ab8268ef3dbbdb5ff498637ac81ae5e60cc1b92266cab28",
+			SHA256: "84f68bc561ba7a9dc1e6552b5c19591494a3817885f76422971537a45f005084",
 		},
 		"workflowRunnerV2RuntimeAdmissionSource": {
 			Path:   "packages/workflows/src/workflow-runner-v2-runtime-admission.ts",
@@ -995,11 +995,11 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerOriginPolicyVectors": {
 			Path:   "tests/contracts/fixtures/workflow-runner-origin-policy.v1.json",
-			SHA256: "acbc10b635fced7f04432941977202d97c760a9e4f27279b91ed960606c131fb",
+			SHA256: "bb8937cfede54687bb8f98a376807b8ba1105286edf19d4a5d8684c27f48eea9",
 		},
 		"workflowRunnerOriginGuardTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-runner-origin-guard.test.ts",
-			SHA256: "3c400f2d4e7ae9d6e7e0a462a57c3233149d372ecdc956c5976b8d830fe2b756",
+			SHA256: "f70ed358024000a26f7c348b364046f772a0600513dfca46baf8de262bcfdf41",
 		},
 		"workflowControlOriginPolicySource": {
 			Path:   "services/workflow-control/internal/serviceorigin/origin.go",
@@ -1011,7 +1011,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowControlLocalShadowOriginSource": {
 			Path:   "services/workflow-control/internal/localshadowconfig/config.go",
-			SHA256: "c8e6d5c1263a6f57162402406438fd913ae30b36d6bffa8a25c342d2a620d248",
+			SHA256: "462dd1129b09b27cd0cb148ab17646e6eb615149843e77c585d21ba6110283d3",
 		},
 		"workflowControlNetbindSource": {
 			Path:   "services/workflow-control/internal/netbind/private.go",

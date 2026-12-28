@@ -16,8 +16,8 @@
 {{- end -}}
 
 {{- define "organization-graph.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "organization-graph.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "organization-graph.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
 {{- define "organization-graph.labels" -}}

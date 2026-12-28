@@ -26,11 +26,20 @@ async function main(): Promise<void> {
   ]);
   for (let index = 0; index < rawArgs.length; index += 1) {
     const argument = rawArgs[index]!;
-    const [flag, inline] = argument.startsWith('--') ? argument.slice(2).split('=', 2) : ['', ''];
-    if (!allowedFlags.has(flag!) || flags.has(flag!)) throw new Error(USAGE);
-    const value = inline ?? rawArgs[(index += 1)];
+    if (!argument.startsWith('--')) throw new Error(USAGE);
+    const body = argument.slice(2);
+    const separator = body.indexOf('=');
+    const flag = separator === -1 ? body : body.slice(0, separator);
+    if (!allowedFlags.has(flag) || flags.has(flag)) throw new Error(USAGE);
+    let value: string | undefined;
+    if (separator === -1) {
+      index += 1;
+      value = rawArgs[index];
+    } else {
+      value = body.slice(separator + 1);
+    }
     if (value === undefined || value === '') throw new Error(USAGE);
-    flags.set(flag!, value);
+    flags.set(flag, value);
   }
   const workspaceRootArg = flags.get('workspace-root');
   const descriptorRootArg = flags.get('descriptor-root');
@@ -40,8 +49,9 @@ async function main(): Promise<void> {
   const scenarioArg = flags.get('scenario') ?? 'checkpoint';
   const resumeArg = flags.get('resume-generation') ?? '0';
   const revisionArg = flags.get('revision') ?? '';
-  const resumeGeneration = Number(resumeArg);
-  const revisionOverride = revisionArg === '' ? NaN : Number(revisionArg);
+  const resumeGeneration = /^(?:0|[1-9][0-9]*)$/u.test(resumeArg) ? Number(resumeArg) : NaN;
+  const revisionOverride =
+    revisionArg === '' ? NaN : /^[1-9][0-9]*$/u.test(revisionArg) ? Number(revisionArg) : NaN;
   if (
     !workspaceRootArg ||
     !descriptorRootArg ||

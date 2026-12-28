@@ -14,8 +14,14 @@ the qualification procedure is documented in
   or accept plaintext passwords, tokens, or private keys in values.
 - Production PostgreSQL is external to application charts. Disposable
   qualification databases are test fixtures only.
-- Database migrations run from the same pinned image as a Helm
-  pre-install/pre-upgrade hook. Applications do not run migrations themselves.
+- Migration ownership is explicit per chart. `workflow-control`,
+  `organization-graph`, and `governance-control` run migrations from the same
+  pinned image in a Helm pre-install/pre-upgrade hook; their application Pods
+  do not migrate. The frozen `notification-delivery` service is the approved
+  single-replica exception: its Pod runs the migration chain on startup and
+  the chart has no migration hook or migrate-only/skip switch.
+  `workflow-runner` has no migration hook because its database schema is owned
+  by `workflow-control`.
 - Defaults use restricted Pod security, non-root UID `65534`, a read-only root
   filesystem, no privilege escalation, dropped capabilities, RuntimeDefault
   seccomp, resource requests/limits, and NetworkPolicy.

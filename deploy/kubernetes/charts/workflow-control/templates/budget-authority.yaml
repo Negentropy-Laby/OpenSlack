@@ -1,4 +1,5 @@
 {{- if .Values.budgetAuthority.enabled }}
+{{- $budgetActive := eq .Values.budgetAuthority.mode "local-qualification-v1" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -50,16 +51,20 @@ spec:
           ports:
             - { name: http, containerPort: {{ .Values.budgetAuthority.port }}, protocol: TCP }
           env:
+            {{- if $budgetActive }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.urlKey }} }
+            {{- end }}
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_MODE, value: {{ .Values.budgetAuthority.mode | quote }} }
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_HTTP_BIND, value: ":{{ .Values.budgetAuthority.port }}" }
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_NETWORK_MODE, value: internal }
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_SERVICE_BUILD_SHA, value: {{ .Values.budgetAuthority.serviceBuildSha | quote }} }
+            {{- if $budgetActive }}
             - name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_BEARER_TOKEN_SHA256
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: {{ .Values.budgetAuthority.bearerTokenHashKey }} }
+            {{- end }}
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_WORKSPACE_ID, value: {{ .Values.budgetAuthority.workspaceId | quote }} }
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_CALLER_ID, value: {{ .Values.budgetAuthority.callerId | quote }} }
             - { name: WORKFLOW_CONTROL_BUDGET_AUTHORITY_ROUTING_EPOCH, value: {{ .Values.budgetAuthority.routingEpoch | quote }} }
