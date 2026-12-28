@@ -7,6 +7,8 @@ export default tseslint.config(
       '**/dist/**',
       '**/*.d.ts',
       '**/*.d.ts.map',
+      // Vendored Cordis/cosmokit retains upstream source shape; see host-runtime README.
+      'packages/host-runtime/src/vendor/**',
       'node_modules/**',
       '.aby/**',
       '.openslack.local/**',

@@ -27,6 +27,7 @@ import { graphCommands } from './commands/graph.js';
 import {
   createOpenSlackCliContext,
   createWorkspacePluginOpenSlackCliContext,
+  isHostRuntimeSelectionError,
 } from './boot/context.js';
 import { PLUGIN_ACTION_WORKSPACE_LOAD_FAILED } from './boot/plugin-action-runner.js';
 import { getBuildInfo } from './release/build-info.js';
@@ -53,13 +54,25 @@ let applicationContext;
 if (workspacePluginRunRequested) {
   try {
     applicationContext = await createWorkspacePluginOpenSlackCliContext(contextOptions);
-  } catch {
+  } catch (error) {
+    if (isHostRuntimeSelectionError(error)) {
+      console.error('OPENSLACK_HOST_RUNTIME_INVALID: expected off or cordis.');
+      process.exit(1);
+    }
     // Loader findings may contain local paths or untrusted manifest details.
     console.error(`Plugin action failed: ${PLUGIN_ACTION_WORKSPACE_LOAD_FAILED}.`);
     process.exit(1);
   }
 } else {
-  applicationContext = createOpenSlackCliContext(contextOptions);
+  try {
+    applicationContext = createOpenSlackCliContext(contextOptions);
+  } catch (error) {
+    if (isHostRuntimeSelectionError(error)) {
+      console.error('OPENSLACK_HOST_RUNTIME_INVALID: expected off or cordis.');
+      process.exit(1);
+    }
+    throw error;
+  }
 }
 const program = new Command();
 

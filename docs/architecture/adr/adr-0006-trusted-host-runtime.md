@@ -66,12 +66,16 @@ DSH's full HMR and plugin-manager stack is intentionally not copied:
 
 ## Integration
 
-The CLI composition root selects the runtime only through the host-owned
-`OPENSLACK_HOST_RUNTIME` flag. `off` (the default) preserves the existing
-object graph exactly. `cordis` constructs the runtime after the declarative
-plugin host has been sealed and exposes `workspace`, `actionRegistry`,
-`llmProviderRegistry`, `conversationStore`, and `pluginHost` as services.
-Unknown non-empty values fail closed.
+The CLI composition root selects the runtime through the host-owned
+`OPENSLACK_HOST_RUNTIME` environment flag. `off` (the default) preserves the
+existing object graph exactly. A trusted programmatic caller may instead pass
+the host-owned `hostRuntime` option; when present it is authoritative and the
+environment value is not consulted. Without that option, the environment is
+validated before graph construction and plugin loading. `cordis` constructs
+the runtime after the declarative plugin host has been sealed and exposes
+`workspace`, `actionRegistry`, `llmProviderRegistry`, `conversationStore`, and
+`pluginHost` as services. Invalid selections fail closed with the typed
+`OPENSLACK_HOST_RUNTIME_INVALID` diagnostic.
 
 ## Consequences
 

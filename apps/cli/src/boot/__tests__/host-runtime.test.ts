@@ -1,5 +1,12 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createOpenSlackCliContext, createWorkspacePluginOpenSlackCliContext } from '../context.js';
+import {
+  createOpenSlackCliContext,
+  createWorkspacePluginOpenSlackCliContext,
+  HostRuntimeSelectionError,
+  resolveHostRuntimeMode,
+} from '../context.js';
 
 describe('OpenSlack CLI trusted host runtime', () => {
   it('keeps the default composition free of Cordis state', () => {
@@ -60,9 +67,17 @@ describe('OpenSlack CLI trusted host runtime', () => {
     const previous = process.env.OPENSLACK_HOST_RUNTIME;
     try {
       process.env.OPENSLACK_HOST_RUNTIME = 'invalid-runtime';
-      expect(() =>
-        createOpenSlackCliContext({ workspaceRoot: '.', openslackVersion: '0.2.0' }),
-      ).toThrow(/OPENSLACK_HOST_RUNTIME_INVALID/);
+      let invalid: unknown;
+      try {
+        createOpenSlackCliContext({ workspaceRoot: '.', openslackVersion: '0.2.0' });
+      } catch (error) {
+        invalid = error;
+      }
+      expect(invalid).toBeInstanceOf(HostRuntimeSelectionError);
+      expect(invalid).toMatchObject({
+        name: 'HostRuntimeSelectionError',
+        code: 'OPENSLACK_HOST_RUNTIME_INVALID',
+      });
       process.env.OPENSLACK_HOST_RUNTIME = 'cordis';
       const context = createOpenSlackCliContext({
         workspaceRoot: '.',
@@ -73,6 +88,65 @@ describe('OpenSlack CLI trusted host runtime', () => {
     } finally {
       if (previous === undefined) delete process.env.OPENSLACK_HOST_RUNTIME;
       else process.env.OPENSLACK_HOST_RUNTIME = previous;
+    }
+  });
+
+  it('lets an explicit host option win over the environment and rejects invalid explicit values', async () => {
+    const previous = process.env.OPENSLACK_HOST_RUNTIME;
+    try {
+      process.env.OPENSLACK_HOST_RUNTIME = 'invalid-runtime';
+      expect(resolveHostRuntimeMode({ hostRuntime: 'off' })).toBe('off');
+      expect(resolveHostRuntimeMode({ hostRuntime: 'cordis' })).toBe('cordis');
+      const offContext = createOpenSlackCliContext({
+        workspaceRoot: '.',
+        openslackVersion: '0.2.0',
+        hostRuntime: 'off',
+      });
+      expect(offContext.hostRuntime).toBeUndefined();
+      expect(offContext.pluginHost.snapshot()).toMatchObject({ bound: true, sealed: true });
+      const cordisContext = createOpenSlackCliContext({
+        workspaceRoot: '.',
+        openslackVersion: '0.2.0',
+        hostRuntime: 'cordis',
+      });
+      expect(cordisContext.hostRuntime).toBeDefined();
+      await cordisContext.hostRuntime!.dispose();
+      expect(() =>
+        createOpenSlackCliContext({
+          workspaceRoot: '.',
+          openslackVersion: '0.2.0',
+          hostRuntime: 'invalid-runtime' as never,
+        }),
+      ).toThrowError(HostRuntimeSelectionError);
+      await expect(
+        createWorkspacePluginOpenSlackCliContext({
+          workspaceRoot: '.',
+          openslackVersion: '0.2.0',
+          hostRuntime: 'invalid-runtime' as never,
+        }),
+      ).rejects.toBeInstanceOf(HostRuntimeSelectionError);
+    } finally {
+      if (previous === undefined) delete process.env.OPENSLACK_HOST_RUNTIME;
+      else process.env.OPENSLACK_HOST_RUNTIME = previous;
+    }
+  });
+
+  it('prints a clean invalid-runtime diagnostic for regular and self-plugin CLI entrypoints', () => {
+    const cli = fileURLToPath(new URL('../../../dist/index.js', import.meta.url));
+    const expected = 'OPENSLACK_HOST_RUNTIME_INVALID: expected off or cordis.';
+    const env = { ...process.env, OPENSLACK_HOST_RUNTIME: 'invalid-runtime' };
+    for (const args of [['--help'], ['self', 'plugin', 'run', 'a', 'b']]) {
+      const result = spawnSync(process.execPath, [cli, ...args], {
+        cwd: process.cwd(),
+        env,
+        encoding: 'utf8',
+      });
+      expect(result.error, args.join(' ')).toBeUndefined();
+      expect(result.status, args.join(' ')).toBe(1);
+      expect(result.stderr.trim(), args.join(' ')).toBe(expected);
+      expect(result.stderr, args.join(' ')).not.toContain('    at ');
+      expect(result.stderr, args.join(' ')).not.toContain('PLUGIN_ACTION_WORKSPACE_LOAD_FAILED');
+      expect(result.stdout, args.join(' ')).toBe('');
     }
   });
 });

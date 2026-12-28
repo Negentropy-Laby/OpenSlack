@@ -2,10 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist",
-    "rootDir": "./src",
-    "noImplicitAny": false,
-    "noImplicitThis": false,
-    "strictFunctionTypes": false
+    "rootDir": "./src"
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/vendor"],
+  "references": [{ "path": "./tsconfig.vendor.json" }]
 }
