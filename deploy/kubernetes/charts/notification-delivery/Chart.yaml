@@ -1,0 +1,7 @@
+apiVersion: v2
+name: notification-delivery
+description: OpenSlack Notification Delivery single-replica qualification deployment
+type: application
+version: 0.1.0
+appVersion: 'qualification'
+kubeVersion: '>=1.29.0-0'

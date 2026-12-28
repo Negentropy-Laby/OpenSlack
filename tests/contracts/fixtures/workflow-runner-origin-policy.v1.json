@@ -1,0 +1,57 @@
+{
+  "schema": "openslack.workflow_runner_origin_policy_vectors.v1",
+  "loopback": {
+    "valid": [
+      "http://127.0.0.1:1",
+      "http://127.0.0.1:8081",
+      "http://127.0.0.1:65535",
+      "http://[::1]:1",
+      "http://[::1]:8081",
+      "http://[::1]:65535"
+    ],
+    "invalid": [
+      "http://127.0.0.1:0",
+      "http://127.0.0.1:80",
+      "http://127.0.0.1:080",
+      "http://127.0.0.1:08081",
+      "http://127.0.0.1:65536",
+      "http://127.0.0.1:99999",
+      "http://127.0.0.1:+8081",
+      "http://127.0.0.1:-1",
+      "http://127.0.0.1: 8081",
+      "http://127.0.0.1:8081 ",
+      "http://127.0.0.1:8081/",
+      "http://127.0.0.1:8081/path",
+      "http://localhost:8081",
+      "http://127.0.0.2:8081",
+      "http://[0:0:0:0:0:0:0:1]:8081",
+      "http://[::1]:08081",
+      "http://[::1]:80",
+      "http://[::1]:65536",
+      "http://user@127.0.0.1:8081",
+      "https://127.0.0.1:8081",
+      "http://127.0.0.1:8081?query=1",
+      "http://127.0.0.1:8081#fragment",
+      "http://workflow-runner.openslack-qualification.svc.cluster.local:8081"
+    ]
+  },
+  "clusterServiceV1": {
+    "valid": [
+      "http://workflow-runner.openslack-qualification.svc.cluster.local:8081",
+      "http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085",
+      "http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082"
+    ],
+    "invalid": [
+      "http://kubernetes.default.svc.cluster.local:443",
+      "http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082/",
+      "http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082/v2",
+      "http://user@workflow-control-authority.openslack-qualification.svc.cluster.local:8082",
+      "http://workflow-control-authority.openslack-qualification.svc.cluster.local.:8082",
+      "http://WORKFLOW-CONTROL-AUTHORITY.openslack-qualification.svc.cluster.local:8082",
+      "https://workflow-control-authority.openslack-qualification.svc.cluster.local:8082",
+      "http://workflow-control-authority.openslack-qualification.svc.cluster.local:08082",
+      "http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082?next=x",
+      "http://10.0.0.4:8082"
+    ]
+  }
+}

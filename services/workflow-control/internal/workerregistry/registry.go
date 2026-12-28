@@ -19,9 +19,9 @@ import (
 	"strings"
 
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/authoritybinding"
-	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/localshadowconfig"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/processsupervisor"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/runnerconfig"
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/serviceorigin"
 )
 
 const (
@@ -60,6 +60,7 @@ type Runtime struct {
 	DescriptorRoot    string
 	V2RuntimeDelivery *runnerconfig.V2RuntimeDeliveryRuntime
 	V2RunAuthority    *runnerconfig.V2RunAuthorityRuntime
+	OriginPolicy      serviceorigin.Policy
 }
 
 type Registry struct {
@@ -207,6 +208,10 @@ func sealedEnvironment(base []string, runtimeConfig Runtime, workspaceRoot, buil
 		"OPENSLACK_WORKFLOW_RUNNER_BUILD_HASH":                        {},
 		"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED":         {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN":        {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY":                  {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN":    {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN":              {},
+		"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN":       {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN":  {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_SHA256": {},
 		"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_JOURNAL_ROOT":  {},
@@ -239,14 +244,57 @@ func sealedEnvironment(base []string, runtimeConfig Runtime, workspaceRoot, buil
 	if runtimeConfig.V2RuntimeDelivery == nil || runtimeConfig.V2RunAuthority == nil {
 		return nil, fmt.Errorf("trusted worker requires the complete Go-authority v2 runtime")
 	}
+	policy := runtimeConfig.OriginPolicy
+	if policy == "" {
+		policy = serviceorigin.PolicyLoopback
+	}
+	mode := serviceorigin.NetworkLoopback
+	if policy == serviceorigin.PolicyClusterServiceV1 {
+		mode = serviceorigin.NetworkInternal
+	}
+	originGuard, err := serviceorigin.NewGuard(mode, policy, serviceorigin.Pins{
+		RuntimeDelivery: runtimeConfig.V2RuntimeDelivery.Origin,
+		BudgetAuthority: runtimeConfig.V2RuntimeDelivery.BudgetOrigin,
+		RunAuthority:    runtimeConfig.V2RunAuthority.Origin,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker runtime origins: %w", err)
+	}
+	// Pins are role expectations, not copies made by the worker from whichever
+	// operation origins it receives. Serialize them independently so changing
+	// one operation origin cannot rewrite the role it is authorized to use.
+	runtimeDeliveryPin, err := originGuard.Resolve(serviceorigin.RoleRuntimeDelivery, runtimeConfig.V2RuntimeDelivery.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker runtime-delivery pin: %w", err)
+	}
+	budgetPin, err := originGuard.Resolve(serviceorigin.RoleBudgetAuthority, runtimeConfig.V2RuntimeDelivery.BudgetOrigin)
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker budget-authority pin: %w", err)
+	}
+	runAuthorityPin, err := originGuard.Resolve(serviceorigin.RoleRunAuthority, runtimeConfig.V2RunAuthority.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("trusted worker run-authority pin: %w", err)
+	}
 	if delivery := runtimeConfig.V2RuntimeDelivery; delivery != nil {
+		companionOrigin, originErr := originGuard.Resolve(serviceorigin.RoleRuntimeDelivery, delivery.Origin)
+		if originErr != nil {
+			return nil, fmt.Errorf("v2 runtime delivery origin: %w", originErr)
+		}
+		budgetOrigin, originErr := originGuard.Resolve(serviceorigin.RoleBudgetAuthority, delivery.BudgetOrigin)
+		if originErr != nil {
+			return nil, fmt.Errorf("v2 budget authority origin: %w", originErr)
+		}
 		result = append(result,
 			"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED=1",
-			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN="+delivery.Origin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_ORIGIN_POLICY="+string(policy),
+			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN_PIN="+runtimeDeliveryPin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN="+budgetPin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN="+runAuthorityPin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_ORIGIN="+companionOrigin,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN="+delivery.BearerToken,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_SHA256="+delivery.BearerSHA256,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_JOURNAL_ROOT="+delivery.JournalRoot,
-			"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN="+delivery.BudgetOrigin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN="+budgetOrigin,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_BEARER_TOKEN="+delivery.BudgetToken,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_CALLER_ID="+delivery.BudgetCallerID,
 		)
@@ -259,12 +307,13 @@ func sealedEnvironment(base []string, runtimeConfig Runtime, workspaceRoot, buil
 		if hex.EncodeToString(digest[:]) != authority.BearerSHA256 {
 			return nil, fmt.Errorf("v2 run authority bearer hash does not match its token")
 		}
-		if _, err := localshadowconfig.ExactLoopbackOrigin(authority.Origin); err != nil {
-			return nil, fmt.Errorf("v2 run authority origin is invalid")
+		authorityOrigin, originErr := originGuard.Resolve(serviceorigin.RoleRunAuthority, authority.Origin)
+		if originErr != nil {
+			return nil, fmt.Errorf("v2 run authority origin: %w", originErr)
 		}
 		result = append(result,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ENABLED=1",
-			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN="+authority.Origin,
+			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN="+authorityOrigin,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_BEARER_TOKEN="+authority.BearerToken,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_BEARER_SHA256="+authority.BearerSHA256,
 			"OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_CALLER_ID="+authority.CallerID,

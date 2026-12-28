@@ -124,7 +124,7 @@ func TestRunnerOpenAPIRuntimeAdmissionSealsDurableDisposition(t *testing.T) {
 	operation := document.Paths.Value("/v2/runner/runtime-admissions:seal").Post
 	if operation == nil || operation.Extensions["x-openslack-availability"] != "qualification-or-new-record-canary" ||
 		operation.Extensions["x-openslack-runtime-delivery-enable-required"] != true ||
-		operation.Extensions["x-openslack-loopback-only"] != true ||
+		fmt.Sprint(operation.Extensions["x-openslack-origin-policies"]) != "[loopback cluster-service-v1]" ||
 		operation.Extensions["x-openslack-canonical-json-lf"] != "required" ||
 		operation.Extensions["x-openslack-replay-response"] != "exact-original" ||
 		operation.Responses.Value("201") == nil || operation.Responses.Value("200") == nil ||
@@ -258,7 +258,7 @@ func TestRunnerOpenAPIAuthorityBindingCompanionIsExactDefaultOffQualificationOnl
 	} {
 		if operation == nil || operation.Extensions["x-openslack-availability"] != "qualification-or-new-record-canary" ||
 			operation.Extensions["x-openslack-runtime-delivery-enable-required"] != true ||
-			operation.Extensions["x-openslack-loopback-only"] != true {
+			fmt.Sprint(operation.Extensions["x-openslack-origin-policies"]) != "[loopback cluster-service-v1]" {
 			t.Fatalf("authority-binding route widened beyond explicit qualification: %+v", operation)
 		}
 	}

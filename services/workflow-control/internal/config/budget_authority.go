@@ -28,6 +28,7 @@ type BudgetAuthorityConfig struct {
 	QualificationMode bool
 	DatabaseURL       string
 	HTTPBind          string
+	NetworkMode       string
 	ServiceBuildSHA   string
 	BearerTokenSHA256 string
 	WorkspaceID       string
@@ -62,13 +63,20 @@ func LoadBudgetAuthorityEnvironment(environment []string) (BudgetAuthorityConfig
 	if bind == "" {
 		bind = defaultBudgetAuthorityHTTPBind
 	}
-	bind, err = netbind.Validate(bind, NetworkLoopback)
+	networkMode := strings.TrimSpace(values["WORKFLOW_CONTROL_BUDGET_AUTHORITY_NETWORK_MODE"])
+	if networkMode == "" {
+		networkMode = NetworkLoopback
+	}
+	if networkMode != NetworkLoopback && networkMode != NetworkInternal {
+		return BudgetAuthorityConfig{}, fmt.Errorf("budget authority network mode must be loopback or internal")
+	}
+	bind, err = netbind.Validate(bind, networkMode)
 	if err != nil {
 		return BudgetAuthorityConfig{}, fmt.Errorf("budget authority HTTP bind: %w", err)
 	}
 	configuration := BudgetAuthorityConfig{
 		Mode: mode, QualificationMode: mode == BudgetAuthorityModeLocalQualification,
-		HTTPBind: bind, ServiceBuildSHA: zeroBuildSHA, ShutdownDeadline: 30 * time.Second,
+		HTTPBind: bind, NetworkMode: networkMode, ServiceBuildSHA: zeroBuildSHA, ShutdownDeadline: 30 * time.Second,
 	}
 	if !configuration.QualificationMode {
 		return configuration, nil
@@ -128,6 +136,7 @@ func parseBudgetAuthorityEnvironment(environment []string) (map[string]string, e
 		"DATABASE_URL":                                          {},
 		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_MODE":                {},
 		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_HTTP_BIND":           {},
+		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_NETWORK_MODE":        {},
 		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_SERVICE_BUILD_SHA":   {},
 		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_BEARER_TOKEN_SHA256": {},
 		"WORKFLOW_CONTROL_BUDGET_AUTHORITY_WORKSPACE_ID":        {},

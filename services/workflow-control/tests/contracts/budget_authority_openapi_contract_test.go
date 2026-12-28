@@ -75,7 +75,7 @@ func TestBudgetAuthorityOpenAPIContract(t *testing.T) {
 		extensions["x-openslack-production-initial-budget-policy-source-delivered"] != false ||
 		extensions["x-openslack-runner-protocol-v2-delivered"] != false || extensions["x-openslack-routing-activated"] != false ||
 		extensions["x-openslack-canary-activated"] != false || extensions["x-openslack-cutover-activated"] != false ||
-		fmt.Sprint(extensions["x-openslack-network-modes"]) != "[loopback]" {
+		fmt.Sprint(extensions["x-openslack-network-modes"]) != "[loopback internal]" {
 		t.Fatalf("budget authority negative production declaration drifted: %+v", extensions)
 	}
 	for _, route := range []string{"/health/live", "/health/ready", "/health/version"} {

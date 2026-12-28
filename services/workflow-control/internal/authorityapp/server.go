@@ -25,6 +25,7 @@ import (
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/authoritycontract"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/authoritystore"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/config"
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/netbind"
 )
 
 const (
@@ -67,6 +68,7 @@ type Options struct {
 	CallerID          string
 	RoutingEpoch      int64
 	Logger            *slog.Logger
+	NetworkMode       string
 }
 
 type Service struct {
@@ -81,6 +83,7 @@ type Service struct {
 	routingEpoch     int64
 	tokenHash        [sha256.Size]byte
 	logger           *slog.Logger
+	networkMode      string
 	handler          http.Handler
 
 	requests       atomic.Int64
@@ -95,6 +98,13 @@ func New(options Options) (*Service, error) {
 	if !hashPattern.MatchString(options.BuildSHA) {
 		return nil, fmt.Errorf("authority service build SHA must be a lowercase SHA-256 value")
 	}
+	networkMode := options.NetworkMode
+	if networkMode == "" {
+		networkMode = "loopback"
+	}
+	if networkMode != "loopback" && networkMode != "internal" {
+		return nil, fmt.Errorf("authority service network mode must be loopback or internal")
+	}
 	if options.Logger == nil {
 		options.Logger = slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	}
@@ -103,6 +113,7 @@ func New(options Options) (*Service, error) {
 		acceptNewRecords: options.AcceptNewRecords,
 		buildSHA:         options.BuildSHA, workspaceID: options.WorkspaceID, callerID: options.CallerID,
 		routingEpoch: options.RoutingEpoch, logger: options.Logger, allowedEpochs: map[int64]struct{}{},
+		networkMode: networkMode,
 		drainEpochs: append([]int64(nil), options.DrainEpochs...),
 	}
 	if service.mode.Enabled() {
@@ -207,13 +218,17 @@ func (service *Service) requireIdentity(next http.Handler) http.Handler {
 }
 
 func (service *Service) Run(ctx context.Context, bind string, shutdownDeadline time.Duration) error {
-	listener, err := net.Listen("tcp", bind)
+	validatedBind, err := netbind.Validate(bind, service.networkMode)
+	if err != nil {
+		return fmt.Errorf("network bind: %w", err)
+	}
+	listener, err := net.Listen("tcp", validatedBind)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
 	defer listener.Close()
 	server := &http.Server{
-		Addr: bind, Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second,
+		Addr: validatedBind, Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: serverReadTimeout, WriteTimeout: serverWriteTimeout,
 		IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}

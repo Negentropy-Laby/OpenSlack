@@ -8,6 +8,9 @@ import (
 )
 
 func Validate(bind, mode string) (string, error) {
+	if mode != "loopback" && mode != "internal" {
+		return "", fmt.Errorf("network mode must be loopback or internal")
+	}
 	host, port, err := net.SplitHostPort(bind)
 	if err != nil || port == "" {
 		return "", fmt.Errorf("HTTP bind must contain an IP literal and port")

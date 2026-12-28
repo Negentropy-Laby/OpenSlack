@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/serviceorigin"
 )
 
 func validEnvironment(t *testing.T) []string {
@@ -99,6 +101,64 @@ func TestRetiredWorkerConfigurationIsRejected(t *testing.T) {
 		if _, err := LoadEnvironment(append(append([]string(nil), base...), entry)); err == nil {
 			t.Fatalf("retired or unknown runner configuration accepted: %s", entry)
 		}
+	}
+}
+
+func TestInternalClusterServiceProfileIsBoundedAndRoleSpecific(t *testing.T) {
+	environment := validEnvironment(t)
+	for name, value := range map[string]string{
+		"WORKFLOW_RUNNER_CONTROL_NETWORK_MODE":               "internal",
+		"WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY":              "cluster-service-v1",
+		"WORKFLOW_RUNNER_CONTROL_HTTP_BIND":                  ":8081",
+		"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN": "http://workflow-runner.openslack-qualification.svc.cluster.local:8081",
+		"WORKFLOW_RUNNER_CONTROL_V2_BUDGET_ORIGIN":           "http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085",
+		"WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN":    "http://workflow-control-authority.openslack-qualification.svc.cluster.local:8082",
+	} {
+		environment = replaceEnvironment(environment, name, value)
+	}
+	config, err := LoadEnvironment(environment)
+	if err != nil {
+		t.Fatalf("bounded cluster profile rejected: %v", err)
+	}
+	if config.NetworkMode != NetworkInternal || config.OriginPolicy != serviceorigin.PolicyClusterServiceV1 || config.HTTPBind != ":8081" {
+		t.Fatalf("unexpected cluster profile: %+v", config)
+	}
+	if got, err := config.OriginGuard.Resolve(serviceorigin.RoleRunAuthority, config.V2RunAuthorityOrigin); err != nil || got != config.V2RunAuthorityOrigin {
+		t.Fatalf("authority pin did not round trip: %q %v", got, err)
+	}
+	if _, err := config.OriginGuard.Resolve(serviceorigin.RoleRunAuthority, "http://kubernetes.default.svc.cluster.local:443"); err == nil {
+		t.Fatal("cluster mode guard accepted the Kubernetes API Service")
+	}
+	for _, candidate := range []string{
+		"http://workflow-control-authority.openslack-other.svc.cluster.local:8082",
+		"http://workflow-control-authority.openslack-qualification.svc.cluster.local:8083",
+		"http://workflow-control-budget.openslack-qualification.svc.cluster.local:8085",
+	} {
+		if _, err := config.OriginGuard.Resolve(serviceorigin.RoleRunAuthority, candidate); err == nil {
+			t.Fatalf("cluster mode role pin accepted %q", candidate)
+		}
+	}
+
+	for name, value := range map[string][2]string{
+		"invalid policy":        {"WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY", "cluster"},
+		"cluster with loopback": {"WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN", "http://127.0.0.1:8082"},
+		"kubernetes api origin": {"WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN", "http://kubernetes.default.svc.cluster.local:443"},
+		"userinfo":              {"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN", "http://user@workflow-runner.openslack-qualification.svc.cluster.local:8081"},
+		"path":                  {"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN", "http://workflow-runner.openslack-qualification.svc.cluster.local:8081/path"},
+		"trailing dot":          {"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN", "http://workflow-runner.openslack-qualification.svc.cluster.local.:8081"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := LoadEnvironment(replaceEnvironment(environment, value[0], value[1])); err == nil {
+				t.Fatalf("invalid cluster configuration accepted: %s=%s", value[0], value[1])
+			}
+		})
+	}
+	if _, err := LoadEnvironment(replaceEnvironment(environment, "WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY", "loopback")); err == nil {
+		t.Fatal("internal network mode accepted loopback origin policy")
+	}
+	loopback := replaceEnvironment(validEnvironment(t), "WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY", "cluster-service-v1")
+	if _, err := LoadEnvironment(loopback); err == nil {
+		t.Fatal("loopback network mode accepted cluster origin policy")
 	}
 }
 

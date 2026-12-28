@@ -15,7 +15,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "mcp-http.fullname" . }}
+  name: {{ include "mcp-http.fullname" . | quote }}
   labels:
     {{- include "mcp-http.labels" . | nindent 4 }}
 spec:
@@ -23,11 +23,13 @@ spec:
     matchLabels:
       {{- include "mcp-http.selectorLabels" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
+  {{- if .Values.networkPolicy.ingressPeers }}
   ingress:
     - from:
         {{- toYaml .Values.networkPolicy.ingressPeers | nindent 8 }}
       ports:
         - { protocol: TCP, port: https }
+  {{- end }}
   {{- if or .Values.networkPolicy.egressPeers .Values.oidc.issuer }}
   egress:
     - to:

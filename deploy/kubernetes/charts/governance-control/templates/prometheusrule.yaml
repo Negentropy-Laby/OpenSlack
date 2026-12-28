@@ -1,0 +1,21 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "governance-control.fullname" . | quote }}
+  labels:
+    {{- include "governance-control.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $jobName := include "governance-control.name" . }}
+  {{- $groups := deepCopy .Values.prometheusRule.groups }}
+  {{- range $group := $groups }}
+  {{- range $rule := $group.rules }}
+  {{- $_ := set $rule "expr" (replace "__OPENSLACK_JOB_NAME__" $jobName $rule.expr) }}
+  {{- end }}
+  {{- end }}
+  groups:
+    {{- toYaml $groups | nindent 4 }}
+{{- end }}

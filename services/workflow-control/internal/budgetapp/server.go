@@ -64,6 +64,7 @@ type Options struct {
 	RoutingEpoch      int64
 	Seed              budgetstore.QualificationSeed
 	Logger            *slog.Logger
+	NetworkMode       string
 }
 
 type Service struct {
@@ -78,6 +79,7 @@ type Service struct {
 	workspaceDigest   [sha256.Size]byte
 	callerDigest      [sha256.Size]byte
 	logger            *slog.Logger
+	networkMode       string
 	handler           http.Handler
 
 	requests                atomic.Int64
@@ -97,10 +99,18 @@ func New(options Options) (*Service, error) {
 	if options.Logger == nil {
 		options.Logger = slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	}
+	networkMode := options.NetworkMode
+	if networkMode == "" {
+		networkMode = "loopback"
+	}
+	if networkMode != "loopback" && networkMode != "internal" {
+		return nil, fmt.Errorf("budget authority network mode must be loopback or internal")
+	}
 	service := &Service{
 		repository: options.Repository, qualificationMode: options.QualificationMode,
 		buildSHA: options.BuildSHA, workspaceID: options.WorkspaceID, callerID: options.CallerID,
 		routingEpoch: options.RoutingEpoch, seed: options.Seed, logger: options.Logger,
+		networkMode: networkMode,
 	}
 	if options.QualificationMode {
 		if options.Repository == nil || !identityPattern.MatchString(options.WorkspaceID) ||
@@ -191,12 +201,23 @@ func constantTimeText(actual string, expected [sha256.Size]byte) bool {
 	return subtle.ConstantTimeCompare(digest[:], expected[:]) == 1
 }
 
+type bindValidator func(string, string) (string, error)
+
+type listenerFactory func(string, string) (net.Listener, error)
+
 func (service *Service) Run(ctx context.Context, bind string, shutdownDeadline time.Duration) error {
-	validated, err := netbind.Validate(bind, "loopback")
-	if err != nil || validated != bind {
-		return fmt.Errorf("budget authority bind must be an exact loopback address: %w", err)
+	return service.run(ctx, bind, shutdownDeadline, netbind.Validate, net.Listen)
+}
+
+func (service *Service) run(ctx context.Context, bind string, shutdownDeadline time.Duration, validate bindValidator, listen listenerFactory) error {
+	validated, err := validate(bind, service.networkMode)
+	if err != nil {
+		return fmt.Errorf("budget authority bind does not satisfy %s network mode: %w", service.networkMode, err)
 	}
-	listener, err := net.Listen("tcp", bind)
+	if validated != bind {
+		return fmt.Errorf("budget authority bind %q is not canonical for %s network mode; canonical address is %q", bind, service.networkMode, validated)
+	}
+	listener, err := listen("tcp", validated)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}

@@ -1,0 +1,227 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "nameOverride",
+    "fullnameOverride",
+    "replicaCount",
+    "revisionHistoryLimit",
+    "image",
+    "imagePullSecrets",
+    "serviceAccount",
+    "podAnnotations",
+    "podLabels",
+    "runtime",
+    "database",
+    "secrets",
+    "service",
+    "probes",
+    "resources",
+    "tmp",
+    "migration",
+    "networkPolicy",
+    "serviceMonitor",
+    "prometheusRule"
+  ],
+  "definitions": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "hex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": { "type": "string", "minLength": 1 },
+            "memory": { "type": "string", "minLength": 1 }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": { "type": "string", "minLength": 1 },
+            "memory": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["periodSeconds", "timeoutSeconds", "failureThreshold"],
+      "properties": {
+        "periodSeconds": { "type": "integer", "minimum": 1, "maximum": 120 },
+        "timeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "failureThreshold": { "type": "integer", "minimum": 1, "maximum": 60 }
+      }
+    }
+  },
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "replicaCount": { "type": "integer", "minimum": 1, "maximum": 20 },
+    "revisionHistoryLimit": { "type": "integer", "minimum": 0, "maximum": 20 },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "digest", "pullPolicy"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^@\\s]+$"
+        },
+        "digest": { "$ref": "#/definitions/digest" },
+        "pullPolicy": { "enum": ["IfNotPresent", "Always", "Never"] }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create", "name", "annotations"],
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "networkMode",
+        "serviceBuildSha",
+        "canaryRoutingEpoch",
+        "readAuthorityRoutingEpoch",
+        "readAuthorityTenantId"
+      ],
+      "properties": {
+        "networkMode": { "const": "internal" },
+        "serviceBuildSha": { "$ref": "#/definitions/hex64" },
+        "canaryRoutingEpoch": { "type": "string" },
+        "readAuthorityRoutingEpoch": { "type": "string" },
+        "readAuthorityTenantId": { "type": "string" }
+      }
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret", "urlKey", "migrationUrlKey", "port"],
+      "properties": {
+        "existingSecret": { "type": "string", "minLength": 1 },
+        "urlKey": { "type": "string", "minLength": 1 },
+        "migrationUrlKey": { "type": "string", "minLength": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret", "cursorSecretKey", "previousCursorSecretKey"],
+      "properties": {
+        "existingSecret": { "type": "string", "minLength": 1 },
+        "cursorSecretKey": { "type": "string", "minLength": 1 },
+        "previousCursorSecretKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "port"],
+      "properties": {
+        "type": { "const": "ClusterIP" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startup", "readiness", "liveness"],
+      "properties": {
+        "startup": { "$ref": "#/definitions/probe" },
+        "readiness": { "$ref": "#/definitions/probe" },
+        "liveness": { "$ref": "#/definitions/probe" }
+      }
+    },
+    "resources": { "$ref": "#/definitions/resources" },
+    "tmp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sizeLimit"],
+      "properties": { "sizeLimit": { "type": "string", "minLength": 1 } }
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "activeDeadlineSeconds",
+        "backoffLimit",
+        "ttlSecondsAfterFinished",
+        "resources"
+      ],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 30, "maximum": 3600 },
+        "backoffLimit": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0, "maximum": 86400 },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "ingressPeers", "egressPeers"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ingressPeers": { "type": "array", "items": { "type": "object" } },
+        "egressPeers": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "interval", "scrapeTimeout", "additionalLabels"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "interval": { "type": "string", "minLength": 1 },
+        "scrapeTimeout": { "type": "string", "minLength": 1 },
+        "additionalLabels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "prometheusRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "additionalLabels", "groups"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "additionalLabels": { "type": "object", "additionalProperties": { "type": "string" } },
+        "groups": { "type": "array", "minItems": 1, "items": { "type": "object" } }
+      }
+    }
+  }
+}

@@ -3,16 +3,19 @@ info:
   title: OpenSlack Workflow Budget Authority Qualification API
   version: 1.0.0-gs9e2
   description: >-
-    Private, loopback-only GS9-E2 qualification surface. The process is health-only by default.
+    Private GS9-E2 qualification surface for loopback and explicitly configured cluster-internal
+    listeners. Internal mode is bounded by private bind validation and role-pinned transport
+    origins, never a public ingress. The process is health-only by default.
     local-qualification-v1 writes Go-owned durable companion envelopes around the frozen
     TypeScript-owned GS9-E1 operational projections; it does not activate production budget
     authority, runner v2, production routing, canary traffic, or cutover.
 servers:
   - url: http://127.0.0.1:8085
+    description: Loopback example address; internal mode uses the configured private HTTP bind.
 security: []
 x-openslack-default-off: true
 x-openslack-mode: local-qualification-v1
-x-openslack-network-modes: [loopback]
+x-openslack-network-modes: [loopback, internal]
 x-openslack-schema-version: 6
 x-openslack-workflow-authority: typescript
 x-openslack-budget-authority: qualification-only

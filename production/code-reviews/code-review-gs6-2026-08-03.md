@@ -11,7 +11,7 @@ updated: 2026-08-03
 sources:
   - docs/architecture/ts-to-go-migration-roadmap.md
   - docs/architecture/contracts/governance-control.md
-  - docs/architecture/contracts/qoder-mcp.md
+  - docs/architecture/contracts/mcp-client.md
   - packages/operator/contracts/governed-plan-authority/v1/manifest.json
   - packages/operator/src/__tests__/governed-plan-authority-chain.test.ts
   - services/governance-control/docs/api/openapi.yaml

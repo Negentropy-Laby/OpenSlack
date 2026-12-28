@@ -17,3 +17,5 @@ sources:
 This section owns branch protection, automation, watch daemons, packaging,
 publication, rollback, and release runbooks. Dynamic release state remains in
 the Memory Bank rather than these procedures.
+
+- [Kubernetes qualification runbook](kubernetes-qualification.md)

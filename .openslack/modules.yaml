@@ -1,6 +1,6 @@
 schema: openslack.modules.v2
-vitest_tests: 9726
-vitest_files: 625
+vitest_tests: 9762
+vitest_files: 628
 # Collected Vitest cases; module counts cover their declared packages and may overlap.
 modules:
   - id: self_evolution
@@ -599,8 +599,8 @@ modules:
       - '@openslack/scenario-runtime'
       - github.com/Negentropy-Laby/OpenSlack/services/organization-graph
       - github.com/Negentropy-Laby/OpenSlack/services/workflow-control
-    tests: 5788
-    test_files: 356
+    tests: 5804
+    test_files: 357
     components:
       - id: agent_runtime
         name: Agent Runtime

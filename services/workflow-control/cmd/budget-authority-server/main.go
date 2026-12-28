@@ -40,7 +40,7 @@ func main() {
 				Tokens: configuration.LimitTokens, NanoUSD: configuration.LimitNanoUSD, Calls: configuration.LimitCalls,
 			},
 		},
-		Logger: logger,
+		Logger: logger, NetworkMode: configuration.NetworkMode,
 	}
 	var pool *pgxpool.Pool
 	if configuration.QualificationMode {

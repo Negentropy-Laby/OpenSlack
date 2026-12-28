@@ -16,10 +16,11 @@ import {
 } from './workflow-runner-authority-binding-contract.js';
 import {
   cancelWorkflowRunnerResponseBody,
-  exactWorkflowRunnerLoopbackOrigin,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
   WorkflowRunnerOperationCancelledError,
   throwIfWorkflowRunnerAborted,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 
 export const WORKFLOW_RUNNER_AUTHORITY_BINDING_STAGE_ROUTE =
@@ -55,6 +56,7 @@ export interface WorkflowRunnerAuthorityBindingClientConfig {
   readonly workspaceId: string;
   readonly bearerToken: string;
   readonly fetch?: typeof fetch;
+  readonly originGuard?: WorkflowRunnerOriginGuard;
 }
 
 export class WorkflowRunnerAuthorityBindingClientError extends Error {
@@ -86,14 +88,19 @@ function fail(
   throw new WorkflowRunnerAuthorityBindingClientError(code, message, options);
 }
 
-function exactOrigin(value: string): string {
-  return exactWorkflowRunnerLoopbackOrigin(
+function authorizedOrigin(value: string, guard?: WorkflowRunnerOriginGuard): string {
+  return resolveWorkflowRunnerOrigin(
     value,
+    guard,
+    'runtime-delivery',
     (message, options) =>
       fail('WORKFLOW_RUNNER_AUTHORITY_BINDING_CLIENT_CONFIG_INVALID', message, options),
     {
       invalid: 'Authority-binding origin is invalid.',
-      nonLoopback: 'Authority-binding origin must be an exact loopback HTTP origin.',
+      nonLoopback:
+        guard === undefined
+          ? 'Authority-binding origin must be an exact loopback HTTP origin.'
+          : 'Authority-binding origin is not authorized for its role.',
     },
   );
 }
@@ -175,26 +182,76 @@ export function createWorkflowRunRecoveryEvidenceClient(
   return Object.freeze({ readRecoveryEvidence: client.readRecoveryEvidence.bind(client) });
 }
 
-export function createWorkflowRunnerAuthorityBindingClient(
+/** @internal Single validated snapshot shared by authority and reconciliation clients. */
+export function createVerifiedWorkflowRunnerAuthorityTransport(
   config: WorkflowRunnerAuthorityBindingClientConfig,
-): WorkflowRunnerAuthorityBindingPort & WorkflowRunRecoveryEvidencePort {
-  const origin = exactOrigin(config.origin);
-  if (!SAFE_ID.test(config.workspaceId) || config.bearerToken.length < 32) {
+): {
+  readonly origin: string;
+  readonly workspaceId: string;
+  readonly bearerToken: string;
+  readonly fetch: typeof fetch;
+} {
+  let originValue: unknown;
+  let guardValue: unknown;
+  let workspaceValue: unknown;
+  let bearerValue: unknown;
+  let fetchValue: unknown;
+  try {
+    // Capture each capability exactly once. Callers may retain or mutate the
+    // original config object after construction, and accessors may change.
+    originValue = config.origin;
+    guardValue = config.originGuard;
+    workspaceValue = config.workspaceId;
+    bearerValue = config.bearerToken;
+    fetchValue = config.fetch;
+  } catch (cause) {
+    return fail(
+      'WORKFLOW_RUNNER_AUTHORITY_BINDING_CLIENT_CONFIG_INVALID',
+      'Authority-binding transport configuration could not be read.',
+      { cause },
+    );
+  }
+  const origin = authorizedOrigin(
+    originValue as string,
+    guardValue as WorkflowRunnerOriginGuard | undefined,
+  );
+  if (
+    typeof workspaceValue !== 'string' ||
+    !SAFE_ID.test(workspaceValue) ||
+    typeof bearerValue !== 'string' ||
+    bearerValue.length < 32
+  ) {
     return fail(
       'WORKFLOW_RUNNER_AUTHORITY_BINDING_CLIENT_CONFIG_INVALID',
       'Authority-binding workspace or bearer configuration is invalid.',
     );
   }
-  if (config.fetch !== undefined && typeof config.fetch !== 'function') {
+  if (fetchValue !== undefined && typeof fetchValue !== 'function') {
     return fail(
       'WORKFLOW_RUNNER_AUTHORITY_BINDING_CLIENT_CONFIG_INVALID',
       'Authority-binding fetch implementation is invalid.',
     );
   }
-  const request = config.fetch ?? globalThis.fetch;
+  return Object.freeze({
+    origin,
+    workspaceId: workspaceValue,
+    bearerToken: bearerValue,
+    fetch: (fetchValue ?? globalThis.fetch) as typeof fetch,
+  });
+}
+
+export function createWorkflowRunnerAuthorityBindingClient(
+  config: WorkflowRunnerAuthorityBindingClientConfig,
+): WorkflowRunnerAuthorityBindingPort & WorkflowRunRecoveryEvidencePort {
+  const {
+    origin,
+    workspaceId,
+    bearerToken,
+    fetch: request,
+  } = createVerifiedWorkflowRunnerAuthorityTransport(config);
   const commonHeaders = Object.freeze({
-    Authorization: `Bearer ${config.bearerToken}`,
-    'X-OpenSlack-Workspace-ID': config.workspaceId,
+    Authorization: `Bearer ${bearerToken}`,
+    'X-OpenSlack-Workspace-ID': workspaceId,
   });
 
   const post = async (
@@ -216,6 +273,7 @@ export function createWorkflowRunnerAuthorityBindingClient(
           'X-OpenSlack-Request-Fingerprint': prepared.requestFingerprint,
         },
         body: prepared.body,
+        redirect: 'error',
         signal,
       });
     } catch (error) {
@@ -456,7 +514,7 @@ export function createWorkflowRunnerAuthorityBindingClient(
       try {
         response = await request(
           `${origin}${WORKFLOW_RUNNER_AUTHORITY_BINDING_RECEIPT_ROUTE_PREFIX}${encodeURIComponent(idempotencyKey)}`,
-          { method: 'GET', headers: commonHeaders, signal },
+          { method: 'GET', headers: commonHeaders, redirect: 'error', signal },
         );
       } catch (error) {
         throwIfWorkflowRunnerAborted(signal);

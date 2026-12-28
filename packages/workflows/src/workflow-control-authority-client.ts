@@ -20,9 +20,10 @@ import { WorkflowRunReadError } from './workflow-run-read-errors.js';
 import type { WorkflowRunRouteReceipt } from './workflow-run-routing.js';
 import {
   cancelWorkflowRunnerResponseBody,
-  exactWorkflowRunnerLoopbackOrigin,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
   throwIfWorkflowRunnerAborted,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 
 export const WORKFLOW_CONTROL_AUTHORITY_ACCEPT_SCHEMA =
@@ -468,14 +469,19 @@ export function isWorkflowControlAuthorityHeadBoundToRoute(
   }
 }
 
-function exactOrigin(value: string): string {
-  return exactWorkflowRunnerLoopbackOrigin(
+function authorizedOrigin(value: string, guard?: WorkflowRunnerOriginGuard): string {
+  return resolveWorkflowRunnerOrigin(
     value,
+    guard,
+    'run-authority',
     (message, options) =>
       fail('WORKFLOW_CONTROL_AUTHORITY_CLIENT_CONFIG_INVALID', message, options),
     {
       invalid: 'Workflow authority origin is invalid.',
-      nonLoopback: 'Workflow authority origin must be an exact loopback HTTP origin.',
+      nonLoopback:
+        guard === undefined
+          ? 'Workflow authority origin must be an exact loopback HTTP origin.'
+          : 'Workflow authority origin is not authorized for its role.',
     },
   );
 }
@@ -574,8 +580,9 @@ export class WorkflowControlAuthorityHttpClient implements WorkflowControlAuthor
     readonly bearerToken: string;
     readonly expectedBuildHash: string;
     readonly fetch?: typeof fetch;
+    readonly originGuard?: WorkflowRunnerOriginGuard;
   }) {
-    this.#origin = exactOrigin(config.origin);
+    this.#origin = authorizedOrigin(config.origin, config.originGuard);
     this.#workspaceId = validateId(config.workspaceId, 'workspaceId');
     this.#callerId = validateId(config.callerId, 'callerId');
     this.#expectedBuildHash = validateHash(config.expectedBuildHash, 'expectedBuildHash');

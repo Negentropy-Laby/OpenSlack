@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -634,4 +635,36 @@ func perform(t *testing.T, handler http.Handler, method, path string, body []byt
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	return response
+}
+
+func TestRunReportsNonCanonicalBindWithoutWrappingNil(t *testing.T) {
+	service := &Service{networkMode: "loopback"}
+	listenCalls := 0
+	errorValue := service.run(context.Background(), "http://127.0.0.1:8080", time.Second,
+		func(bind, mode string) (string, error) { return "127.0.0.1:8080", nil },
+		func(network, address string) (net.Listener, error) {
+			listenCalls++
+			return nil, errors.New("listener must not be called")
+		})
+	if errorValue == nil || !strings.Contains(errorValue.Error(), "not canonical") ||
+		!strings.Contains(errorValue.Error(), "127.0.0.1:8080") ||
+		strings.Contains(errorValue.Error(), "%!w") || strings.Contains(errorValue.Error(), "<nil>") {
+		t.Fatalf("non-canonical bind did not produce its own error: %v", errorValue)
+	}
+	if listenCalls != 0 {
+		t.Fatalf("listener called %d times after rejected bind", listenCalls)
+	}
+	sentinel := errors.New("invalid bind")
+	errorValue = service.run(context.Background(), "http://127.0.0.1:8080", time.Second,
+		func(bind, mode string) (string, error) { return "", sentinel },
+		func(network, address string) (net.Listener, error) {
+			listenCalls++
+			return nil, errors.New("listener must not be called")
+		})
+	if !errors.Is(errorValue, sentinel) || !strings.Contains(errorValue.Error(), "loopback network mode") {
+		t.Fatalf("validator error identity was not preserved: %v", errorValue)
+	}
+	if listenCalls != 0 {
+		t.Fatalf("listener called %d times after validator failure", listenCalls)
+	}
 }

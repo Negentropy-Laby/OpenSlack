@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/authoritybinding"
-	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/localshadowconfig"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/netbind"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/runnerstore"
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/serviceorigin"
 )
 
 const (
@@ -40,6 +40,8 @@ type Config struct {
 	DatabaseURL                  string
 	HTTPBind                     string
 	NetworkMode                  string
+	OriginPolicy                 serviceorigin.Policy
+	OriginGuard                  serviceorigin.Guard
 	ServiceBuildSHA              string
 	BearerTokenSHA256            string
 	WorkspaceID                  string
@@ -138,6 +140,17 @@ func LoadEnvironment(environment []string) (Config, error) {
 	if mode != NetworkLoopback && mode != NetworkInternal {
 		return Config{}, fmt.Errorf("WORKFLOW_RUNNER_CONTROL_NETWORK_MODE must be loopback or internal")
 	}
+	policyValue := strings.TrimSpace(values["WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY"])
+	if policyValue == "" {
+		policyValue = string(serviceorigin.PolicyLoopback)
+	}
+	policy, err := serviceorigin.ParsePolicy(policyValue)
+	if err != nil {
+		return Config{}, fmt.Errorf("WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY: %w", err)
+	}
+	if err := serviceorigin.ValidateMatrix(mode, policy); err != nil {
+		return Config{}, fmt.Errorf("WORKFLOW_RUNNER_CONTROL_NETWORK_MODE/ORIGIN_POLICY: %w", err)
+	}
 	bind := strings.TrimSpace(values["WORKFLOW_RUNNER_CONTROL_HTTP_BIND"])
 	if bind == "" {
 		bind = defaultHTTPBind
@@ -179,10 +192,7 @@ func LoadEnvironment(environment []string) (Config, error) {
 	if v2RuntimeDelivery != EnabledValue {
 		return Config{}, fmt.Errorf("WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED must be exactly 1")
 	}
-	if mode != NetworkLoopback {
-		return Config{}, fmt.Errorf("WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ENABLED requires loopback network mode")
-	}
-	runtimeOrigin, runtimeToken, runtimeJournal, budgetOrigin, budgetToken, budgetCaller, err := v2RuntimeDeliveryConfig(values, workspaceRoot, tokenHash, true)
+	runtimeOrigin, runtimeToken, runtimeJournal, budgetOrigin, budgetToken, budgetCaller, err := v2RuntimeDeliveryConfig(values, workspaceRoot, tokenHash, true, policy)
 	if err != nil {
 		return Config{}, err
 	}
@@ -190,7 +200,13 @@ func LoadEnvironment(environment []string) (Config, error) {
 	if v2RunAuthority != EnabledValue {
 		return Config{}, fmt.Errorf("WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ENABLED must be exactly 1")
 	}
-	runAuthorityOrigin, runAuthorityToken, runAuthorityTokenHash, runAuthorityCaller, runAuthorityBuild, err := v2RunAuthorityConfig(values, true)
+	runAuthorityOrigin, runAuthorityToken, runAuthorityTokenHash, runAuthorityCaller, runAuthorityBuild, err := v2RunAuthorityConfig(values, true, policy)
+	if err != nil {
+		return Config{}, err
+	}
+	originGuard, err := serviceorigin.NewGuard(mode, policy, serviceorigin.Pins{
+		RuntimeDelivery: runtimeOrigin, BudgetAuthority: budgetOrigin, RunAuthority: runAuthorityOrigin,
+	})
 	if err != nil {
 		return Config{}, err
 	}
@@ -214,6 +230,7 @@ func LoadEnvironment(environment []string) (Config, error) {
 	}
 	return Config{
 		DatabaseURL: databaseURL, HTTPBind: bind, NetworkMode: mode,
+		OriginPolicy: policy, OriginGuard: originGuard,
 		ServiceBuildSHA: build, BearerTokenSHA256: tokenHash,
 		WorkspaceID: workspaceID, SupervisorInstanceID: instanceID,
 		BundleRoot: bundleRoot, BundleManifestSHA256: bundleManifestHash,
@@ -242,6 +259,7 @@ func parse(environment []string) (map[string]string, error) {
 		"WORKFLOW_RUNNER_CONTROL_ENABLED":                          {},
 		"WORKFLOW_RUNNER_CONTROL_HTTP_BIND":                        {},
 		"WORKFLOW_RUNNER_CONTROL_NETWORK_MODE":                     {},
+		"WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY":                    {},
 		"WORKFLOW_RUNNER_CONTROL_SERVICE_BUILD_SHA":                {},
 		"WORKFLOW_RUNNER_CONTROL_BEARER_TOKEN_SHA256":              {},
 		"WORKFLOW_RUNNER_CONTROL_WORKSPACE_ID":                     {},
@@ -285,7 +303,7 @@ func parse(environment []string) (map[string]string, error) {
 	return values, nil
 }
 
-func v2RunAuthorityConfig(values map[string]string, enabled bool) (string, string, string, string, string, error) {
+func v2RunAuthorityConfig(values map[string]string, enabled bool, policy serviceorigin.Policy) (string, string, string, string, string, error) {
 	names := []string{
 		"WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_ORIGIN",
 		"WORKFLOW_RUNNER_CONTROL_V2_RUN_AUTHORITY_BEARER_TOKEN",
@@ -301,7 +319,7 @@ func v2RunAuthorityConfig(values map[string]string, enabled bool) (string, strin
 		}
 		return "", "", "", "", "", nil
 	}
-	origin, err := exactLoopbackOrigin(values[names[0]], names[0])
+	origin, err := canonicalOrigin(values[names[0]], names[0], policy)
 	if err != nil {
 		return "", "", "", "", "", err
 	}
@@ -322,7 +340,7 @@ func v2RunAuthorityConfig(values map[string]string, enabled bool) (string, strin
 	return origin, token, tokenHash, caller, build, nil
 }
 
-func v2RuntimeDeliveryConfig(values map[string]string, workspaceRoot, expectedTokenHash string, enabled bool) (string, string, string, string, string, string, error) {
+func v2RuntimeDeliveryConfig(values map[string]string, workspaceRoot, expectedTokenHash string, enabled bool, policy serviceorigin.Policy) (string, string, string, string, string, string, error) {
 	names := []string{
 		"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_ORIGIN",
 		"WORKFLOW_RUNNER_CONTROL_V2_RUNTIME_DELIVERY_BEARER_TOKEN",
@@ -339,7 +357,7 @@ func v2RuntimeDeliveryConfig(values map[string]string, workspaceRoot, expectedTo
 		}
 		return "", "", "", "", "", "", nil
 	}
-	origin, err := exactLoopbackOrigin(values[names[0]], names[0])
+	origin, err := canonicalOrigin(values[names[0]], names[0], policy)
 	if err != nil {
 		return "", "", "", "", "", "", err
 	}
@@ -360,7 +378,7 @@ func v2RuntimeDeliveryConfig(values map[string]string, workspaceRoot, expectedTo
 	if relErr != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
 		return "", "", "", "", "", "", fmt.Errorf("%s must be beneath the workspace-local state root", names[2])
 	}
-	budgetOrigin, err := exactLoopbackOrigin(values[names[3]], names[3])
+	budgetOrigin, err := canonicalOrigin(values[names[3]], names[3], policy)
 	if err != nil {
 		return "", "", "", "", "", "", err
 	}
@@ -375,10 +393,10 @@ func v2RuntimeDeliveryConfig(values map[string]string, workspaceRoot, expectedTo
 	return origin, token, journal, budgetOrigin, budgetToken, budgetCaller, nil
 }
 
-func exactLoopbackOrigin(value, name string) (string, error) {
-	canonical, err := localshadowconfig.ExactLoopbackOrigin(value)
+func canonicalOrigin(value, name string, policy serviceorigin.Policy) (string, error) {
+	canonical, err := serviceorigin.Canonical(value, policy)
 	if err != nil {
-		return "", fmt.Errorf("%s must be an exact loopback HTTP origin", name)
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	return canonical, nil
 }

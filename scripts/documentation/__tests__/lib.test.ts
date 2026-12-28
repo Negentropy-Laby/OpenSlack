@@ -22,6 +22,7 @@ import {
   generateDocumentation,
   renderGeneratedDocuments,
   validateDocumentMetadata,
+  validateDocumentSources,
   validateProjectStateObject,
   validateReleaseStateObject,
   validateRepositoryPath,
@@ -744,6 +745,47 @@ describe('documentation governance validation', () => {
 
   test('rejects path traversal', () => {
     expect(() => validateRepositoryPath('../outside.md')).toThrow(/escapes/);
+  });
+
+  test('validates active document sources as repository files and JSON pointers', () => {
+    const root = mkdtempSync(join(tmpdir(), 'openslack-doc-sources-'));
+    try {
+      mkdirSync(join(root, 'docs'));
+      writeFileSync(join(root, 'docs/source.md'), '# Source\n');
+      writeFileSync(join(root, 'facts.json'), '{"facts":{"value":"present"}}\n');
+      writeFileSync(join(root, 'plain.txt'), 'not json\n');
+      symlinkSync(join(root, 'docs/source.md'), join(root, 'docs/link.md'));
+      const metadata = (sources: unknown) => ({ sources });
+      const valid = metadata(['docs/source.md', 'facts.json', 'facts.json#/facts/value']);
+      expect(() => validateDocumentSources(root, valid, 'docs/guide.md')).not.toThrow();
+      for (const source of [
+        'docs/missing.md',
+        '/etc/passwd',
+        'C:/outside.md',
+        '../outside.md',
+        'docs/../outside.md',
+        './docs/source.md',
+        'docs\\source.md',
+        'docs/source.md\0',
+        'docs',
+        'docs/link.md',
+        'facts.json#/facts/missing',
+        'facts.json#not-a-pointer',
+        'plain.txt#/facts',
+      ]) {
+        expect(
+          () => validateDocumentSources(root, metadata([source]), 'docs/guide.md'),
+          source,
+        ).toThrow(/sources\[0\]/u);
+      }
+      for (const sources of [null, {}, 'docs/source.md', [17], ['']]) {
+        expect(() => validateDocumentSources(root, metadata(sources), 'docs/guide.md')).toThrow(
+          /sources/u,
+        );
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('rejects unknown modules', () => {

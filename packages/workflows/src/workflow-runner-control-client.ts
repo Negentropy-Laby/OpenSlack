@@ -10,9 +10,11 @@ import { isWorkflowControlBearerToken } from './workflow-control-routing-identit
 import { canonicalWorkflowEffectJson } from './workflow-effect-json.js';
 import { WORKFLOW_RUNNER_TERMINAL_STATES } from './workflow-runner-contract.js';
 import {
-  exactWorkflowRunnerLoopbackOrigin,
+  createWorkflowRunnerOriginGuard,
   isWorkflowRunnerTransportConfigShape,
   readWorkflowRunnerResponseBytes,
+  resolveWorkflowRunnerOrigin,
+  type WorkflowRunnerOriginGuard,
 } from './workflow-runner-control-http.js';
 
 export const WORKFLOW_RUNNER_JOB_SPEC_SCHEMA = 'openslack.workflow_runner_job_spec.v1' as const;
@@ -55,6 +57,7 @@ export interface WorkflowRunnerControlConfig {
   readonly bearerToken: string;
   readonly descriptorRoot: string;
   readonly expectedBuildHash?: string;
+  readonly originGuard?: WorkflowRunnerOriginGuard;
 }
 
 export interface WorkflowRunnerJobSpec {
@@ -257,13 +260,18 @@ function enumValue<const T extends string>(
   return value as T;
 }
 
-function validateOrigin(value: string): string {
-  return exactWorkflowRunnerLoopbackOrigin(
+function validateOrigin(value: string, guard?: WorkflowRunnerOriginGuard): string {
+  return resolveWorkflowRunnerOrigin(
     value,
+    guard,
+    'runner-control',
     (message, options) => fail('WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID', message, options),
     {
       invalid: 'Runner control origin is invalid.',
-      nonLoopback: 'Runner control origin must be an exact loopback HTTP origin.',
+      nonLoopback:
+        guard === undefined
+          ? 'Runner control origin must be an exact loopback HTTP origin.'
+          : 'Runner control origin is not authorized for its role.',
     },
   );
 }
@@ -306,12 +314,45 @@ export function loadWorkflowRunnerControlConfig(
       'Runner control expected build hash is invalid.',
     );
   }
+  const requestedPolicy = environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN_POLICY;
+  const pinnedOrigin = environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_PINNED_ORIGIN;
+  if ((requestedPolicy === undefined) !== (pinnedOrigin === undefined)) {
+    return fail(
+      'WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID',
+      'Runner control origin policy and pinned origin must be provided together.',
+    );
+  }
+  let originGuard: WorkflowRunnerOriginGuard | undefined;
+  if (requestedPolicy !== undefined) {
+    try {
+      const policy =
+        requestedPolicy === 'loopback' || requestedPolicy === 'cluster-service-v1'
+          ? requestedPolicy
+          : undefined;
+      if (policy === undefined || pinnedOrigin === undefined) {
+        throw new TypeError('invalid origin policy or missing pinned origin');
+      }
+      originGuard = createWorkflowRunnerOriginGuard(policy, {
+        'runner-control': pinnedOrigin,
+        // The same pinned runner endpoint also serves binding recovery and
+        // reconciliation reads used by repair-checkpoints/reconcile-bindings.
+        'runtime-delivery': pinnedOrigin,
+      });
+    } catch (error) {
+      return fail(
+        'WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID',
+        'Runner control origin policy or role pin is invalid.',
+        { cause: error },
+      );
+    }
+  }
   return Object.freeze({
-    origin: validateOrigin(environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN!),
+    origin: validateOrigin(environment.OPENSLACK_WORKFLOW_RUNNER_CONTROL_ORIGIN ?? '', originGuard),
     workspaceId,
     bearerToken,
     descriptorRoot,
     ...(expectedBuildHash === undefined ? {} : { expectedBuildHash }),
+    ...(originGuard === undefined ? {} : { originGuard }),
   });
 }
 
@@ -629,10 +670,11 @@ export class WorkflowRunnerStatusClient implements WorkflowRunnerStatusPort {
       fail('WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID', 'Runner control configuration is invalid.');
     }
     this.#config = Object.freeze({
-      origin: validateOrigin(config.origin),
+      origin: validateOrigin(config.origin, config.originGuard),
       workspaceId: config.workspaceId,
       bearerToken: config.bearerToken,
       descriptorRoot: config.descriptorRoot,
+      ...(config.originGuard === undefined ? {} : { originGuard: config.originGuard }),
     });
     this.#fetch = options.fetch ?? fetch;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
