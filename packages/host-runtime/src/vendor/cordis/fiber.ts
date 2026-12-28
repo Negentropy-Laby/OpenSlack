@@ -405,8 +405,8 @@ export class Fiber {
         const iter = effect[Symbol.iterator]()
         while (true) {
           const result = iter.next()
-          safeCollect(result.value)
           if (result.done) return
+          safeCollect(result.value)
         }
       } else if (Symbol.asyncIterator in effect) {
         const iter = effect[Symbol.asyncIterator]()
@@ -417,8 +417,8 @@ export class Fiber {
           while (true) {
             if (runner.epoch !== oldEpoch) return
             const result = await iter.next()
-            safeCollect(result.value)
             if (result.done) return
+            safeCollect(result.value)
           }
         })()
       } else {
@@ -451,22 +451,23 @@ export class Fiber {
 
     const disposables: Disposable[] = []
     let disposing = false
-    let disposalTask: void | Promise<void>
+    let disposalTask: Promise<void> | undefined
     const dispose = () => {
-      if (disposing) return disposalTask
+      if (disposing) return disposalTask!
       disposing = true
-      let task!: void | Promise<void>
-      for (const disposable of disposables.splice(0).reverse()) {
-        if (task) {
-          task = task.then(() => runDisposable(disposable))
-        } else {
-          const result = runDisposable(disposable)
-          if (isObject(result) && 'then' in result) {
-            task = result as any
+      disposalTask = (async () => {
+        const failures: unknown[] = []
+        for (const disposable of disposables.splice(0).reverse()) {
+          try {
+            await runDisposable(disposable)
+          } catch (error) {
+            failures.push(error)
           }
         }
-      }
-      return disposalTask = task
+        if (failures.length === 1) throw failures[0]
+        if (failures.length > 1) throw new AggregateError(failures, 'Effect disposal failed')
+      })()
+      return disposalTask
     }
 
     const meta: EffectMeta = { label, children: [] }
@@ -533,7 +534,7 @@ export class Fiber {
       // A synchronous setup failure can race an owner unload that already
       // captured this wrapper but has not invoked it yet. The failed effect is
       // never returned publicly, so let that internal caller await rollback.
-      if (!runner.epoch) return setupFailed ? inFlight : undefined
+      if (!runner.epoch) return inFlight
       runner.epoch = false
       return finalizeDisposal(() => {
         if (executing) return disposeAfter(waitForSetup())
@@ -732,6 +733,10 @@ export class Fiber {
   }
 
   private async _unload() {
+    // Always leave the caller's state transition before unloading. Even an
+    // empty sequential loop previously completed synchronously here and then
+    // re-entered _updateState while the outer transition was still running.
+    await Promise.resolve()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -739,7 +744,7 @@ export class Fiber {
       await new Promise<void>((resolve) => this._release = resolve)
     }
     this._release = undefined
-    await Promise.all(this._disposables.clear().map(async (dispose) => {
+    for (const dispose of this._disposables.clear()) {
       try {
         await composeError(async (info) => {
           await Promise.resolve()
@@ -749,7 +754,7 @@ export class Fiber {
       } catch (reason) {
         this.ctx.logger.error(reason)
       }
-    }))
+    }
     // release the providers waiting for this fiber to unload
     for (const impl of Object.values(this.committed ?? {})) {
       if (!impl.dependents.delete(this) || impl.dependents.size) continue

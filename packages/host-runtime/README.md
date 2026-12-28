@@ -21,10 +21,13 @@ Local adaptations:
 - replaced the type-only `@standard-schema/spec` import with a local
   `src/vendor/standard-schema.ts` shim;
 - omitted DSH Loader, Include, Group, HMR, plugin-manager, and dynamic
-  execution packages.
+  execution packages;
+- bounded local correctness fixes for prepend registration, reverse-order
+  sequential disposal, per-effect disposer failure isolation, iterator
+  completion, event option ownership, and boolean event unregister results.
 
-The vendored Cordis core retains the DSH lifecycle hardening for reentrant
-disposal and effect cleanup. No OpenSlack source imports `@deepseek-ai/*`.
+These adaptations are covered by host-runtime regression tests. No OpenSlack
+source imports `@deepseek-ai/*`.
 
 ## Trust boundary
 
@@ -49,9 +52,16 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
   rolled back.
 - `snapshot()` returns stable module/service metadata without raw configuration
   or credentials.
-- `dispose()` releases module fibers and provided services; repeated calls are
-  idempotent.
+- `provide(name, value)` registers one host-owned service and returns an
+  idempotent boolean disposer. Reserved Cordis and language property names are
+  rejected with `HostRuntimeError('HOST_RUNTIME_SERVICE_INVALID')`.
+- `dispose()` releases module fibers and provided services; every caller shares
+  the same teardown promise and resolves only after cleanup finishes.
+- `context` is a restricted `HostRuntimeContext` facade with the tracked
+  `provide` capability only. It is not the raw Cordis root context. Modules
+  receive their own Cordis child contexts through normal plugin injection.
 
-The runtime exposes the underlying Cordis `Context` only to trusted in-process
-callers. It is never exposed through MCP, Operator actions, or the CLI to an
-agent or user-supplied configuration.
+The runtime is never exposed through MCP, Operator actions, or the CLI to an
+agent or user-supplied configuration. Lifecycle mutation is serialized;
+pending module ids reject concurrent duplicates, and disposal wins over an
+in-flight activation or replacement.

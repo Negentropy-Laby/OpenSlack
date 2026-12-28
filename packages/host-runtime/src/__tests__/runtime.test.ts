@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HostRuntime, HostRuntimeError } from '../runtime.js';
+import { HostRuntime } from '../runtime.js';
 
 describe('HostRuntime Cordis core', () => {
   it('provides services to injected trusted modules', async () => {
@@ -37,9 +37,8 @@ describe('HostRuntime Cordis core', () => {
     const snapshot = await runtime.activate(module);
     expect(snapshot.state).toBe('pending');
     expect(calls).toBe(0);
-    runtime.context.provide('lateService', { ready: true });
-    await Promise.resolve();
-    await Promise.resolve();
+    runtime.provide('lateService', { ready: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toBe(1);
     expect(runtime.snapshot().modules[0]?.state).toBe('active');
     await runtime.dispose();
@@ -65,18 +64,25 @@ describe('HostRuntime Cordis core', () => {
   it('supports event serial and bail dispatch', async () => {
     const runtime = new HostRuntime();
     const calls: string[] = [];
-    const context = runtime.context as unknown as {
+    let context!: {
       on(name: string, listener: (...args: any[]) => any): () => boolean;
       serial(name: string, value: string): Promise<string | undefined>;
       bail(name: string, value: string): string | undefined;
     };
-    context.on('test/serial', async (value: string) => {
-      calls.push(`first:${value}`);
-      return undefined;
-    });
-    context.on('test/serial', async (value: string) => {
-      calls.push(`second:${value}`);
-      return value;
+    await runtime.activate({
+      id: 'test.events',
+      version: '1.0.0',
+      definition: (ctx: any) => {
+        context = ctx;
+        ctx.on('test/serial', async (value: string) => {
+          calls.push(`first:${value}`);
+          return undefined;
+        });
+        ctx.on('test/serial', async (value: string) => {
+          calls.push(`second:${value}`);
+          return value;
+        });
+      },
     });
     await context.serial('test/serial', 'x');
     expect(calls).toEqual(['first:x', 'second:x']);

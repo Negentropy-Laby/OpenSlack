@@ -315,14 +315,28 @@ export class EventsService {
     return dispatch()
   }
 
-  private register(label: string, name: string | symbol, callback: any, options: EventOptions): () => void {
+  private register(label: string, name: string | symbol, callback: any, options: EventOptions): () => boolean {
     const method = options.prepend ? 'unshift' : 'push'
-    return this.ctx.fiber.effect(() => {
+    let hook: Hook | undefined
+    const disposeEffect = this.ctx.fiber.effect(() => {
       const hooks = this._hooks[name] ??= []
-      const hook = { ctx: this.ctx, callback, ...options }
-      hooks[method](hook)
-      return () => this.unregister(name, hook)
+      const registered: Hook = {
+        ctx: this.ctx,
+        callback,
+        prepend: options.prepend === true,
+        global: options.global === true,
+      }
+      hook = registered
+      hooks[method](registered)
+      return () => this.unregister(name, registered)
     }, label)
+    return () => {
+      if (!hook) return false
+      const removed = this.unregister(name, hook)
+      hook = undefined
+      void disposeEffect()
+      return removed === true
+    }
   }
 
   private unregister(name: string | symbol, hook: Hook) {
@@ -418,7 +432,7 @@ export interface Events {
   /** Waterfall: a service is being written through the context proxy. */
   'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
   /** Bail: a listener is being registered; a non-null result replaces registration. */
-  'internal/listener'(this: Context, name: string, listener: any, prepend: boolean): void
+  'internal/listener'(this: Context, name: string, listener: any, options: EventOptions): void
   /** An event is being dispatched to listeners (fired for non-internal events only). */
   'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: any[], thisArg: any): void
 }
