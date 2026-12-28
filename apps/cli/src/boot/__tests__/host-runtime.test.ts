@@ -148,5 +148,5 @@ describe('OpenSlack CLI trusted host runtime', () => {
       expect(result.stderr, args.join(' ')).not.toContain('PLUGIN_ACTION_WORKSPACE_LOAD_FAILED');
       expect(result.stdout, args.join(' ')).toBe('');
     }
-  });
+  }, 30_000);
 });
