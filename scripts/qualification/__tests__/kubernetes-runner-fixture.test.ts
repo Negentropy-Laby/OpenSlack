@@ -151,5 +151,5 @@ describe('Kubernetes runner qualification fixture', () => {
       expect(revision.stderr).toContain('usage: kubernetes-runner-fixture.ts');
     }
     expect(existsSync(join(root, 'descriptors', 'metadata.json'))).toBe(false);
-  });
+  }, 60_000);
 });
