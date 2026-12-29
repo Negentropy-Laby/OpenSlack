@@ -66,6 +66,9 @@ recursive frozen snapshot before asynchronous mounting; mutable built-ins,
 class instances, and function-valued config are rejected with
 `HOST_RUNTIME_MODULE_INVALID`. Captured plugin callbacks and config-validator
 functions remain trusted executable code.
+Cordis decorator-inherited `inject` metadata and `Config: null` are accepted;
+invalid metadata shapes and overlong definition names fail with
+`HOST_RUNTIME_MODULE_INVALID` before registry insertion.
 
 `HostRuntime.replace()` is allowed only for a module whose current definition
 set `replaceable: true`. It releases the current fiber, starts the next
@@ -73,23 +76,32 @@ definition with a new generation, and remounts the previous definition when
 the replacement fails to start. If rollback also fails, the module is
 reported as `failed`; successful replacement is never reported in that case.
 Replacement cannot undo external side effects performed before disposal.
+Snapshots retain the module id as `unloading` throughout an in-flight
+replacement; the replacement generation is published atomically on success.
 
 `snapshot()` returns only ids, versions, generations, lifecycle states,
 replaceability, bounded error codes, and live Cordis service names (including
 services provided by trusted modules). It does not return raw config,
 credentials, stack traces, or module source. Manually removed host services
 disappear immediately while their asynchronous cleanup remains owned by the
-runtime until `dispose()` finishes.
+runtime until `dispose()` finishes. Failures reached after activation through
+dependency reloads include a bounded error code without exposing raw Error
+objects.
 
 ## Security Properties
 
 - Only host-owned composition code may construct or call `HostRuntime`.
+- `packages/host-runtime/**` is covered by Red Zone classification, CODEOWNERS,
+  and constitutional path policy; changes require human approval.
 - There is no filesystem watcher, package manager, `pnpm`, `node:vm`, or
   dynamic module import in the runtime.
 - Cordis is not a sandbox. Trusted modules share process authority, so module
   admission is a repository review and host composition decision.
 - `openslack.plugin.v1`, provider kinds, declarative contribution kinds, MCP
   tool catalogs, and Go service boundaries are not changed.
+- Disposal preempts pending plugin activation, awaits ordinary asynchronous
+  effect setup cleanup, and supports re-entrant disposal requests from a
+  disposer without releasing external callers before teardown finishes.
 
 ## Out of Scope
 

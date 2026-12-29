@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clone } from '../vendor/cosmokit/index.js';
+import { clone, hyphenate } from '../vendor/cosmokit/index.js';
 import { Context, Service } from '../vendor/cordis/index.js';
 import { withProps } from '../vendor/cordis/utils.js';
 
@@ -260,7 +260,9 @@ describe('Cordis lifecycle resilience', () => {
     expect(finished).toBe(false);
     expect(deletionFinished).toBe(false);
     gate.resolve();
-    expect(await deletion).toBeDefined();
+    const deletedRuntime = await deletion;
+    expect(deletedRuntime).toBeDefined();
+    expect(deletedRuntime?.fibers.length).toBe(0);
     expect(finished).toBe(true);
 
     const failingPlugin = (pluginCtx: any) => {
@@ -371,5 +373,11 @@ describe('Cordis lifecycle resilience', () => {
     expect(copiedData.getUint8(0)).toBe(data.getUint8(0));
     copiedData.setUint8(0, 200);
     expect(data.getUint8(0)).not.toBe(200);
+  });
+
+  it('formats very long logger-compatible names without argument spreading', () => {
+    const name = 'A'.repeat(130_000);
+    expect(() => hyphenate(name)).not.toThrow();
+    expect(hyphenate(name)).toHaveLength(name.length);
   });
 });

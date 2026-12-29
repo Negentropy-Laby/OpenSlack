@@ -5,6 +5,7 @@ import {
   createOpenSlackCliContext,
   createWorkspacePluginOpenSlackCliContext,
   HostRuntimeSelectionError,
+  isHostRuntimeSelectionError,
   resolveHostRuntimeMode,
 } from '../context.js';
 
@@ -153,4 +154,34 @@ describe('OpenSlack CLI trusted host runtime', () => {
       expect(result.stdout, args.join(' ')).toBe('');
     }
   }, 60_000);
+
+  it('classifies hostile caught values without invoking throwing property checks', () => {
+    const hostile = new Proxy(
+      {},
+      {
+        has() {
+          throw new Error('has trap exploded');
+        },
+        getOwnPropertyDescriptor() {
+          throw new Error('descriptor trap exploded');
+        },
+      },
+    );
+    const getter = Object.defineProperty({}, 'code', {
+      get() {
+        throw new Error('code getter exploded');
+      },
+    });
+    expect(isHostRuntimeSelectionError(hostile)).toBe(false);
+    expect(isHostRuntimeSelectionError(getter)).toBe(false);
+    expect(isHostRuntimeSelectionError(new HostRuntimeSelectionError())).toBe(true);
+    expect(
+      isHostRuntimeSelectionError(
+        Object.defineProperty({}, 'code', {
+          value: 'OPENSLACK_HOST_RUNTIME_INVALID',
+          enumerable: true,
+        }),
+      ),
+    ).toBe(true);
+  });
 });

@@ -50,7 +50,11 @@ function tokenize(source: string, delimiters: number[], delimiter: number) {
       output.push(code);
     }
   }
-  return String.fromCharCode(...output);
+  const chunks: string[] = [];
+  for (let i = 0; i < output.length; i += 8192) {
+    chunks.push(String.fromCharCode.apply(null, output.slice(i, i + 8192)));
+  }
+  return chunks.join('');
 }
 
 /** Convert text to dash-delimited parameter case. */

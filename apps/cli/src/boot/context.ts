@@ -64,13 +64,16 @@ export class HostRuntimeSelectionError extends Error {
 }
 
 export function isHostRuntimeSelectionError(error: unknown): error is HostRuntimeSelectionError {
-  return (
-    error instanceof HostRuntimeSelectionError ||
-    (typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      (error as { code?: unknown }).code === 'OPENSLACK_HOST_RUNTIME_INVALID')
-  );
+  if (error instanceof HostRuntimeSelectionError) return true;
+  try {
+    if (typeof error !== 'object' || error === null) return false;
+    if (!('code' in error)) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
+    if (!descriptor || !('value' in descriptor)) return false;
+    return descriptor.value === 'OPENSLACK_HOST_RUNTIME_INVALID';
+  } catch {
+    return false;
+  }
 }
 
 /** Explicit host-owned option wins; the environment is consulted only without it. */

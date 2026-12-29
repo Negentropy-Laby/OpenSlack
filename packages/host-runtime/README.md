@@ -58,15 +58,21 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
   built-ins such as Date, Map, Set, RegExp, and typed arrays are rejected with
   `HOST_RUNTIME_MODULE_INVALID`; callers must pass plain data. Validator
   closures and plugin callbacks remain trusted code, not cloned state.
+  Decorator-style inherited `inject` metadata and `Config: null` follow
+  Cordis semantics. Invalid metadata shapes and definition names longer than
+  256 characters are rejected before a registry entry is created.
 - `replace(id, next)` performs a controlled hot replacement of a module whose
   current definition set `replaceable: true`. If the replacement fails to
   start, the previous in-memory definition is mounted again; if rollback also
   fails, the module remains `failed` and the result is never reported as
   successful. External side effects already performed by a module are not
-  rolled back.
+  rolled back. During an in-flight replacement the existing id remains in
+  snapshots with state `unloading`; a new generation appears only after the
+  replacement commits.
 - `snapshot()` returns stable module/service metadata without raw configuration
   or credentials. Service names come from the live Cordis store, so both
-  host-provided and module-provided services appear while available.
+  host-provided and module-provided services appear while available. A later
+  dependency-triggered fiber failure records a bounded `lastErrorCode`.
 - `provide(name, value)` registers one host-owned service and returns an
   idempotent boolean disposer. Reserved Cordis and language property names are
   rejected with `HostRuntimeError('HOST_RUNTIME_SERVICE_INVALID')`. The first
@@ -74,7 +80,12 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
   `false`; cleanup errors are logged and pending manual cleanup is awaited by
   `dispose()`.
 - `dispose()` releases module fibers and provided services; every caller shares
-  the same teardown promise and resolves only after cleanup finishes.
+  the same teardown promise and resolves only after cleanup finishes. It
+  preempts pending plugin setup instead of queuing behind an unresolved
+  `apply`; ordinary Promise-shaped effects still join their setup so returned
+  disposers are awaited. A disposer may call `dispose()` re-entrantly without
+  waiting on itself, while external concurrent callers still await full
+  cleanup.
 - `context` is a restricted `HostRuntimeContext` facade with the tracked
   `provide` capability only. It is not the raw Cordis root context. Modules
   receive their own Cordis child contexts through normal plugin injection.
@@ -83,3 +94,6 @@ The runtime is never exposed through MCP, Operator actions, or the CLI to an
 agent or user-supplied configuration. Lifecycle mutation is serialized;
 pending module ids reject concurrent duplicates, and disposal wins over an
 in-flight activation or replacement.
+
+`packages/host-runtime/**` is a Red governance path: changes require human
+approval and CODEOWNER review.
