@@ -117,11 +117,23 @@ export function clone(source: any, refs = new Map<any, any>()) {
   const cached = refs.get(source);
   if (cached) return cached;
   if (Array.isArray(source)) {
-    const result: any[] = [];
+    const result: any[] = new Array(source.length);
+    if (Object.getPrototypeOf(source) !== Array.prototype) {
+      Object.setPrototypeOf(result, Object.getPrototypeOf(source));
+    }
     refs.set(source, result);
-    source.forEach((value, index) => {
-      result[index] = Reflect.apply(clone, null, [value, refs]);
-    });
+    for (const key of Reflect.ownKeys(source)) {
+      if (key === 'length') continue;
+      const descriptor = { ...Reflect.getOwnPropertyDescriptor(source, key) };
+      if ('value' in descriptor) {
+        descriptor.value = Reflect.apply(clone, null, [descriptor.value, refs]);
+      }
+      Reflect.defineProperty(result, key, descriptor);
+    }
+    const lengthDescriptor = Reflect.getOwnPropertyDescriptor(source, 'length');
+    if (lengthDescriptor && lengthDescriptor.writable === false) {
+      Reflect.defineProperty(result, 'length', { writable: false });
+    }
     return result;
   }
   const result = Object.create(Object.getPrototypeOf(source));

@@ -159,6 +159,9 @@ describe('OpenSlack CLI trusted host runtime', () => {
     const hostile = new Proxy(
       {},
       {
+        getPrototypeOf() {
+          throw new Error('prototype trap exploded');
+        },
         has() {
           throw new Error('has trap exploded');
         },
@@ -173,6 +176,9 @@ describe('OpenSlack CLI trusted host runtime', () => {
       },
     });
     expect(isHostRuntimeSelectionError(hostile)).toBe(false);
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    expect(isHostRuntimeSelectionError(revocable.proxy)).toBe(false);
     expect(isHostRuntimeSelectionError(getter)).toBe(false);
     expect(isHostRuntimeSelectionError(new HostRuntimeSelectionError())).toBe(true);
     expect(

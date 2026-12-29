@@ -380,4 +380,39 @@ describe('Cordis lifecycle resilience', () => {
     expect(() => hyphenate(name)).not.toThrow();
     expect(hyphenate(name)).toHaveLength(name.length);
   });
+
+  it('clones sparse arrays with extra keys, descriptors and cycles intact', () => {
+    const source = new Array(5);
+    source[2] = { value: 1 };
+    source[4] = source;
+    const marker = Symbol('marker');
+    (source as any).extra = 'kept';
+    (source as any)[marker] = 'symbol';
+    Object.defineProperty(source, 'hidden', {
+      value: 'non-enumerable',
+      enumerable: false,
+      writable: false,
+      configurable: true,
+    });
+    const copied = clone(source);
+    expect(copied).not.toBe(source);
+    expect(copied).toBeInstanceOf(Array);
+    expect(copied).toHaveLength(5);
+    expect(0 in copied).toBe(false);
+    expect(1 in copied).toBe(false);
+    expect(2 in copied).toBe(true);
+    expect(3 in copied).toBe(false);
+    expect(copied[2]).not.toBe(source[2]);
+    expect(copied[2]).toEqual({ value: 1 });
+    expect(copied[4]).toBe(copied);
+    expect((copied as any).extra).toBe('kept');
+    expect((copied as any)[marker]).toBe('symbol');
+    const hidden = Reflect.getOwnPropertyDescriptor(copied, 'hidden');
+    expect(hidden).toMatchObject({
+      value: 'non-enumerable',
+      enumerable: false,
+      writable: false,
+      configurable: true,
+    });
+  });
 });

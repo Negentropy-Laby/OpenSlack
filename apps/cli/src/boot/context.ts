@@ -64,8 +64,8 @@ export class HostRuntimeSelectionError extends Error {
 }
 
 export function isHostRuntimeSelectionError(error: unknown): error is HostRuntimeSelectionError {
-  if (error instanceof HostRuntimeSelectionError) return true;
   try {
+    if (error instanceof HostRuntimeSelectionError) return true;
     if (typeof error !== 'object' || error === null) return false;
     if (!('code' in error)) return false;
     const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
