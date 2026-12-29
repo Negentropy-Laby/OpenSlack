@@ -38,11 +38,13 @@ export class ValidationError extends TypeError {
       `invalid config:\n` +
         issues
           .map((issue) => {
-            if (issue.path?.length) {
-              return `  - ${issue.message} (at ${ValidationError.formatPath(issue.path)})`;
-            } else {
-              return `  - ${issue.message}`;
-            }
+            if (!issue || typeof issue !== 'object') return `  - ${String(issue)}`;
+            const message =
+              typeof issue.message === 'string' ? issue.message : 'malformed schema issue';
+            const path = ValidationError.normalizePath(issue.path);
+            return path.length
+              ? `  - ${message} (at ${ValidationError.formatPath(path)})`
+              : `  - ${message}`;
           })
           .join('\n'),
     );
@@ -65,7 +67,16 @@ export class ValidationError extends TypeError {
    * @returns the property keys, or an empty array when the issue has no path.
    */
   static normalizePath(path: StandardSchemaIssue['path'] = []) {
-    return path.map((segment) => (typeof segment === 'object' ? segment.key : segment));
+    if (!Array.isArray(path)) return [];
+    return path.map((segment) => {
+      if (!segment || typeof segment !== 'object') return segment;
+      try {
+        const descriptor = Object.getOwnPropertyDescriptor(segment, 'key');
+        return descriptor && 'value' in descriptor ? descriptor.value : segment;
+      } catch {
+        return segment;
+      }
+    });
   }
 
   /**
@@ -103,11 +114,16 @@ export function resolveConfig(
     Promise.resolve(result).then(undefined, (reason) => onAsyncRejected?.(reason));
     throw new TypeError('Async config validation is not supported');
   }
-  if (result.issues) {
-    throw new ValidationError(result.issues);
-  } else {
-    return result.value;
+  if (!result || typeof result !== 'object') {
+    throw new TypeError('malformed schema result');
   }
+  if (Array.isArray(result.issues)) {
+    throw new ValidationError(result.issues);
+  }
+  if (result.issues !== undefined) {
+    throw new TypeError('malformed schema issues');
+  }
+  return result.value;
 }
 
 interface AsyncDisposable<T extends Awaitable<void> = Awaitable<void>> extends PromiseLike<
@@ -273,6 +289,8 @@ export class Fiber {
   private _release: (() => void) | undefined;
   private _cancelLoad: (() => void) | undefined;
   private _loading = false;
+  private _loadSettled: Promise<void> | undefined;
+  private _wakeUnload: (() => void) | undefined;
 
   /**
    * Create a fiber. Plugin authors normally obtain fibers from `ctx.plugin()`
@@ -292,6 +310,7 @@ export class Fiber {
     getOuterStack: () => string[],
     public readonly configSchema?: StandardSchemaV1,
     public readonly pluginName?: string,
+    onConstruct?: (fiber: Fiber) => void,
   ) {
     this.config = config;
     const collect = (dispose: Disposable) => {
@@ -357,13 +376,18 @@ export class Fiber {
       }, 'ctx.plugin()');
 
       try {
+        onConstruct?.(this);
         // Publish only after the parent owns a fully assigned disposer. A
         // synchronous observer may dispose either this fiber or its parent.
         this.context.emit('internal/plugin', this);
       } catch (error) {
         // Publication failed synchronously. The disposer removes the child
         // from both the parent and runtime before control escapes.
-        void Promise.resolve(this.dispose()).catch((reason) => this.ctx.logger.error(reason));
+        void Promise.resolve(this.dispose()).catch((reason) => {
+          try {
+            this.ctx.logger.error(reason);
+          } catch {}
+        });
         throw error;
       }
 
@@ -378,7 +402,11 @@ export class Fiber {
           }
           this._refresh();
         } catch (error) {
-          void Promise.resolve(this.dispose()).catch((reason) => this.ctx.logger.error(reason));
+          void Promise.resolve(this.dispose()).catch((reason) => {
+            try {
+              this.ctx.logger.error(reason);
+            } catch {}
+          });
           throw error;
         }
       }
@@ -616,11 +644,17 @@ export class Fiber {
       return setupBarrier;
     };
 
+    const beforeDispose = () => {
+      runner.epoch = false;
+      runner.cancel?.();
+      return dispose();
+    };
+
     const disposeAfter = (setup: PromiseLike<void>) => {
       return Promise.resolve(setup).then(
-        () => dispose(),
+        () => beforeDispose(),
         async (reason) => {
-          await dispose();
+          await beforeDispose();
           throw reason;
         },
       );
@@ -656,19 +690,11 @@ export class Fiber {
           if (executing) return disposeAfter(waitForSetup());
           if (runner.setupKind === 'promise' && task) {
             return Promise.resolve(task).then(
-              () => {
-                runner.epoch = false;
-                return dispose();
-              },
-              () => {
-                runner.epoch = false;
-                return dispose();
-              },
+              () => beforeDispose(),
+              () => beforeDispose(),
             );
           }
-          runner.epoch = false;
-          runner.cancel?.();
-          return dispose();
+          return beforeDispose();
         });
       },
       symbols.effect,
@@ -684,8 +710,12 @@ export class Fiber {
       task = this._execute(runner);
     } catch (reason) {
       executing = false;
-      requested = true;
       runner.epoch = false;
+      if (requested) {
+        rejectSetup?.(reason);
+        throw reason;
+      }
+      requested = true;
       let cleanup: void | Promise<void>;
       try {
         cleanup = finalizeDisposal(dispose);
@@ -698,7 +728,18 @@ export class Fiber {
       throw reason;
     }
     executing = false;
-    resolveSetup?.();
+    if (setupBarrier) {
+      if (runner.setupKind === 'promise' && task) {
+        Promise.resolve(task).then(
+          () => resolveSetup?.(),
+          (reason) => rejectSetup?.(reason),
+        );
+      } else {
+        runner.epoch = false;
+        runner.cancel?.();
+        resolveSetup?.();
+      }
+    }
 
     if (task) {
       Promise.resolve(task).then(undefined, (reason) => {
@@ -824,6 +865,7 @@ export class Fiber {
     }
     if (this.inertia) {
       if (this._loading) this._cancelLoad?.();
+      else if (this.uid === null) this._wakeUnload?.();
       return;
     }
     this._updateState(() => {
@@ -878,6 +920,7 @@ export class Fiber {
       impl.dependents.add(this);
     }
     const oldEpoch = this._runner.epoch;
+    this._loadSettled = undefined;
     let cancelled = false;
     let resolveCancel!: () => void;
     const cancelSignal = new Promise<void>((resolve) => {
@@ -912,6 +955,10 @@ export class Fiber {
             return { kind: 'error' as const, reason };
           },
         );
+        this._loadSettled = observed.then(
+          () => undefined,
+          () => undefined,
+        );
         const outcome = await Promise.race([observed, cancelSignal.then(() => null)]);
         if (outcome?.kind === 'error' && !cancelled && this._runner.epoch === oldEpoch) {
           throw outcome.reason;
@@ -929,6 +976,7 @@ export class Fiber {
     } finally {
       if (this._cancelLoad === cancel) this._cancelLoad = undefined;
       this._loading = false;
+      if (this._runner.epoch === oldEpoch) this._loadSettled = undefined;
     }
     this._updateState(() => {
       if (this._runner.epoch === oldEpoch) {
@@ -971,6 +1019,16 @@ export class Fiber {
       impl.ctx.fiber._release?.();
     }
     this.committed = undefined;
+    if (this.uid !== null && this._loadSettled) {
+      await Promise.race([
+        this._loadSettled,
+        new Promise<void>((resolve) => {
+          this._wakeUnload = resolve;
+        }),
+      ]);
+      this._wakeUnload = undefined;
+    }
+    this._loadSettled = undefined;
     this._updateState(() => {
       if (this._runner.epoch === INACTIVE) {
         this._loading = false;

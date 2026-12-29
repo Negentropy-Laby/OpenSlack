@@ -104,7 +104,7 @@ export interface PluginBase<T = any> {
   /** Standard-schema validator applied to config before the plugin starts. */
   Config?: StandardSchemaV1<any, T>;
   /** Services the plugin requires; it only loads while all are available. */
-  inject?: Inject;
+  inject?: Inject | null;
   /** Service name(s) the plugin provides (read by `Service` and by loaders). */
   provide?: string | string[];
   /** Service names whose intercept config the plugin declares it consumes. */
@@ -335,7 +335,12 @@ export class RegistryService {
    * @param getOuterStack — captures the caller stack for effect diagnostics.
    * @returns the fiber; awaiting it settles once loading finished.
    */
-  plugin(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
+  plugin(
+    plugin: Plugin,
+    config?: any,
+    getOuterStack = buildOuterStack(),
+    onConstruct?: (fiber: Fiber) => void,
+  ) {
     // check if it's a valid plugin
     const resolved = this._resolvePlugin(plugin);
     if (!resolved)
@@ -369,6 +374,7 @@ export class RegistryService {
         getOuterStack,
         resolved.Config,
         resolved.name,
+        onConstruct,
       );
       const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>;
       wrapped.then = (onFulfilled, onRejected) => {

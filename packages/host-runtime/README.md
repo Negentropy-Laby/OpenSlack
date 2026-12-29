@@ -57,10 +57,13 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
   (including symbol keys and cycles). Functions, class instances, and mutable
   built-ins such as Date, Map, Set, RegExp, and typed arrays are rejected with
   `HOST_RUNTIME_MODULE_INVALID`; callers must pass plain data. Validator
-  closures and plugin callbacks remain trusted code, not cloned state.
-  Decorator-style inherited `inject` metadata and `Config: null` follow
-  Cordis semantics. Invalid metadata shapes and definition names longer than
-  256 characters are rejected before a registry entry is created.
+  closures and plugin callbacks remain trusted code, not cloned state. A
+  plain `~standard` validator receiver is snapshotted so later mutations of
+  its data fields do not alter rollback validation; non-plain receivers are
+  rejected. Decorator-style inherited `inject` metadata (including array and
+  plain-object parents), `inject: null`, and `Config: null` follow Cordis
+  semantics. Invalid metadata shapes, overlong names and oversized version
+  metadata are rejected before a registry entry is created.
 - `replace(id, next)` performs a controlled hot replacement of a module whose
   current definition set `replaceable: true`. If the replacement fails to
   start, the previous in-memory definition is mounted again; if rollback also
@@ -91,9 +94,14 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
   receive their own Cordis child contexts through normal plugin injection.
 
 The runtime is never exposed through MCP, Operator actions, or the CLI to an
-agent or user-supplied configuration. Lifecycle mutation is serialized;
-pending module ids reject concurrent duplicates, and disposal wins over an
-in-flight activation or replacement.
+agent or user-supplied configuration. `activate()` and `replace()` requests
+are serialized; pending module ids reject concurrent duplicates. `dispose()`
+preempts an in-flight activation or replacement and starts teardown of all
+owned fibers concurrently, so independent module disposers may overlap, while
+each individual fiber still runs its own effects in reverse registration
+order. Nested lifecycle mutations from an active runtime operation are
+rejected as `HOST_RUNTIME_LIFECYCLE_REENTRANT`; disposal remains allowed as a
+preempting request.
 
 `packages/host-runtime/**` is a Red governance path: changes require human
 approval and CODEOWNER review.

@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   Context,
-  Inject,
   type Fiber,
+  type Inject,
   type Plugin as CordisPlugin,
   symbols,
 } from './vendor/cordis/index.js';
@@ -14,7 +14,19 @@ const SERVICE_NAME_PATTERN = /^[a-z][a-zA-Z0-9]*$/;
 const SAFE_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,95}$/;
 const MAX_DEFINITION_NAME_LENGTH = 256;
 const MAX_METADATA_SERVICE_NAME_LENGTH = 128;
-const teardownContext = new AsyncLocalStorage<HostRuntime>();
+const MAX_VERSION_LENGTH = 128;
+const teardownContext = new AsyncLocalStorage<ReadonlySet<HostRuntime>>();
+const operationContext = new AsyncLocalStorage<ReadonlySet<HostRuntime>>();
+
+function withRuntimeSet<T>(
+  storage: AsyncLocalStorage<ReadonlySet<HostRuntime>>,
+  runtime: HostRuntime,
+  callback: () => T,
+): T {
+  const next = new Set(storage.getStore() ?? []);
+  next.add(runtime);
+  return storage.run(next, callback);
+}
 
 export type HostRuntimeMode = 'off' | 'cordis';
 export type RuntimeModuleState =
@@ -164,9 +176,29 @@ function snapshotSchema(value: unknown): StandardSchemaV1 | undefined {
   if ((typeof standard !== 'object' && typeof standard !== 'function') || standard === null) {
     return invalidModule();
   }
-  const validate = Reflect.get(standard as object, 'validate') as unknown;
-  const version = Reflect.get(standard as object, 'version') as unknown;
-  const vendor = Reflect.get(standard as object, 'vendor') as unknown;
+  if (typeof standard === 'function') return invalidModule();
+  const receiverPrototype = Object.getPrototypeOf(standard) as object | null;
+  if (receiverPrototype !== Object.prototype && receiverPrototype !== null) {
+    return invalidModule();
+  }
+  const receiver: Record<PropertyKey, unknown> = Object.create(receiverPrototype);
+  const seen = new WeakMap<object, unknown>([[standard, receiver]]);
+  for (const key of Reflect.ownKeys(standard)) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(standard, key);
+    if (!descriptor) continue;
+    const captured = 'value' in descriptor ? descriptor.value : Reflect.get(standard, key);
+    const snap = typeof captured === 'function' ? captured : snapshotData(captured, seen);
+    Object.defineProperty(receiver, key, {
+      value: snap,
+      enumerable: descriptor.enumerable === true,
+      configurable: false,
+      writable: false,
+    });
+  }
+  Object.freeze(receiver);
+  const validate = receiver['validate'] as unknown;
+  const version = receiver['version'] as unknown;
+  const vendor = receiver['vendor'] as unknown;
   if (typeof validate !== 'function' || version !== 1 || typeof vendor !== 'string') {
     return invalidModule();
   }
@@ -175,7 +207,7 @@ function snapshotSchema(value: unknown): StandardSchemaV1 | undefined {
       version: 1 as const,
       vendor,
       validate: (input: unknown) =>
-        Reflect.apply(validate as (...args: unknown[]) => unknown, standard, [input]) as ReturnType<
+        Reflect.apply(validate as (...args: unknown[]) => unknown, receiver, [input]) as ReturnType<
           StandardSchemaV1['~standard']['validate']
         >,
     }),
@@ -186,47 +218,64 @@ function validMetadataServiceName(name: string): boolean {
   return name.length > 0 && name.length <= MAX_METADATA_SERVICE_NAME_LENGTH && !/\s/.test(name);
 }
 
-function isDecoratedInjectChain(value: object): boolean {
-  let current: object | null = value;
-  while (current !== null && current !== Object.prototype) {
-    if (Array.isArray(current)) return false;
-    const marker = Reflect.getOwnPropertyDescriptor(current, symbols.checkProto);
-    if (!marker || marker.value !== true) return false;
-    current = Object.getPrototypeOf(current) as object | null;
+function normalizeInjectLayer(
+  value: unknown,
+  result: Record<string, unknown>,
+  seen: Set<object>,
+  depth: number,
+): void {
+  if (value === undefined || value === null) return;
+  if (depth > 32) return invalidModule();
+  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) {
+    return invalidModule();
   }
-  return true;
+  if (seen.has(value)) return invalidModule();
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return invalidModule();
+    const length = Reflect.getOwnPropertyDescriptor(value, 'length')?.value;
+    if (typeof length !== 'number') return invalidModule();
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(value, index);
+      if (!descriptor) return invalidModule();
+      const name = 'value' in descriptor ? descriptor.value : Reflect.get(value, index);
+      if (typeof name !== 'string') return invalidModule();
+      const normalizedName = normalizeMetadataServiceName(name);
+      if (!validMetadataServiceName(normalizedName)) return invalidModule();
+      result[normalizedName] = null;
+    }
+    return;
+  }
+
+  if (typeof value === 'function') return invalidModule();
+  const prototype = Object.getPrototypeOf(value) as object | null;
+  const decorated = Reflect.getOwnPropertyDescriptor(value, symbols.checkProto)?.value === true;
+  if (prototype !== Object.prototype && prototype !== null && !decorated) {
+    return invalidModule();
+  }
+  if (decorated && prototype !== null && prototype !== Object.prototype) {
+    normalizeInjectLayer(prototype, result, seen, depth + 1);
+  }
+  for (const key of Object.keys(value)) {
+    const normalizedName = normalizeMetadataServiceName(key);
+    if (!validMetadataServiceName(normalizedName)) return invalidModule();
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+    if (!descriptor) continue;
+    const entry = 'value' in descriptor ? descriptor.value : Reflect.get(value, key);
+    result[normalizedName] = entry ?? null;
+  }
+}
+
+function normalizeMetadataServiceName(name: string): string {
+  return name.includes('.') ? name.replaceAll('.', ':') : name;
 }
 
 function snapshotInject(value: unknown): Inject | undefined {
-  if (value === undefined) return undefined;
-  let normalized: Record<string, unknown>;
-  if (Array.isArray(value)) {
-    const copied = snapshotValue(value);
-    if (!Array.isArray(copied) || Object.getPrototypeOf(copied) !== Array.prototype) {
-      return invalidModule();
-    }
-    for (let index = 0; index < copied.length; index += 1) {
-      if (!(index in copied) || typeof copied[index] !== 'string') return invalidModule();
-    }
-    normalized = (Inject.resolve as (value: unknown, result: object) => Record<string, unknown>)(
-      copied,
-      Object.create(null),
-    );
-  } else if (typeof value === 'object' && value !== null) {
-    const prototype = Object.getPrototypeOf(value) as object | null;
-    if (prototype !== Object.prototype && prototype !== null && !isDecoratedInjectChain(value)) {
-      return invalidModule();
-    }
-    normalized = (Inject.resolve as (value: unknown, result: object) => Record<string, unknown>)(
-      value,
-      Object.create(null),
-    );
-  } else {
-    return invalidModule();
-  }
-  for (const key of Reflect.ownKeys(normalized)) {
-    if (typeof key !== 'string' || !validMetadataServiceName(key)) return invalidModule();
-  }
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' && typeof value !== 'function') return invalidModule();
+  const normalized = Object.create(null) as Record<string, unknown>;
+  normalizeInjectLayer(value, normalized, new Set<object>(), 0);
   return snapshotValue(normalized) as Inject;
 }
 
@@ -308,9 +357,12 @@ function snapshotModule(input: TrustedRuntimeModule): RuntimeModuleSpec {
     const replaceable: unknown = input.replaceable;
     if (
       typeof id !== 'string' ||
-      !MODULE_ID_PATTERN.test(id) ||
+      id.length === 0 ||
       id.length > 96 ||
+      !MODULE_ID_PATTERN.test(id) ||
       typeof version !== 'string' ||
+      version.length === 0 ||
+      version.length > MAX_VERSION_LENGTH ||
       !MODULE_VERSION_PATTERN.test(version) ||
       (replaceable !== undefined && typeof replaceable !== 'boolean')
     ) {
@@ -447,8 +499,19 @@ export class HostRuntime {
     if (this.#disposed) throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
   }
 
+  #assertLifecycleAvailable(): void {
+    if (operationContext.getStore()?.has(this)) {
+      throw new HostRuntimeError(
+        'HOST_RUNTIME_LIFECYCLE_REENTRANT',
+        'Lifecycle mutation cannot be started from inside a runtime operation.',
+      );
+    }
+  }
+
   #enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#tail.catch(() => undefined).then(operation);
+    const result = this.#tail
+      .catch(() => undefined)
+      .then(() => withRuntimeSet(operationContext, this, operation));
     this.#tail = result.catch(() => undefined);
     this.#operations.add(result);
     const remove = () => {
@@ -463,11 +526,15 @@ export class HostRuntime {
     entry.state = 'closing';
     let result: unknown;
     try {
-      result = entry.dispose();
+      result = withRuntimeSet(teardownContext, this, () => entry.dispose());
     } catch (error) {
       entry.state = 'disposed';
       this.#services = this.#services.filter((candidate) => candidate !== entry);
-      this.#context.logger.error(error);
+      try {
+        this.#context.logger.error(error);
+      } catch {
+        // A logging failure must not prevent service ownership cleanup.
+      }
       return false;
     }
     if (result === false) {
@@ -483,7 +550,11 @@ export class HostRuntime {
           },
           (error: unknown) => {
             entry.state = 'disposed';
-            this.#context.logger.error(error);
+            try {
+              this.#context.logger.error(error);
+            } catch {
+              // Logging is best-effort during service retirement.
+            }
           },
         )
         .finally(() => {
@@ -501,8 +572,9 @@ export class HostRuntime {
     this.#assertNotDisposed();
     if (
       typeof name !== 'string' ||
-      !SERVICE_NAME_PATTERN.test(name) ||
+      name.length === 0 ||
       name.length > 96 ||
+      !SERVICE_NAME_PATTERN.test(name) ||
       this.#reservedServiceNames.has(name) ||
       this.#services.some((entry) => entry.name === name)
     ) {
@@ -526,6 +598,10 @@ export class HostRuntime {
       state: 'active',
     };
     this.#services.push(entry);
+    if (this.#disposed) {
+      this.#beginServiceRemoval(entry);
+      throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
+    }
     return () => this.#beginServiceRemoval(entry);
   }
 
@@ -543,7 +619,7 @@ export class HostRuntime {
   async #disposeFiber(fiber: DisposableFiber | undefined): Promise<void> {
     if (!fiber) return;
     try {
-      await fiber.dispose();
+      await withRuntimeSet(teardownContext, this, () => fiber.dispose());
     } catch (error) {
       try {
         this.#context.logger.error(error);
@@ -557,11 +633,17 @@ export class HostRuntime {
     let pending: Fiber | PromiseLike<Fiber>;
     let handle: DisposableFiber | undefined;
     try {
-      pending = this.#context.plugin(spec.definition, spec.config) as Fiber | PromiseLike<Fiber>;
-      handle = pending as unknown as DisposableFiber;
-      this.#mountHandles.add(handle);
+      pending = this.#context.registry.plugin(
+        spec.definition,
+        spec.config,
+        undefined,
+        (fiber: Fiber) => {
+          handle = fiber;
+          this.#mountHandles.add(fiber);
+        },
+      ) as Fiber | PromiseLike<Fiber>;
       const fiber = await pending;
-      this.#mountHandles.delete(handle);
+      if (handle) this.#mountHandles.delete(handle);
       const state = fiberStateName(Number(fiber.state));
       if (state === 'failed' || state === 'disposed') {
         await this.#disposeFiber(fiber);
@@ -577,6 +659,7 @@ export class HostRuntime {
 
   async activate(input: TrustedRuntimeModule): Promise<RuntimeModuleSnapshot> {
     this.#assertNotDisposed();
+    this.#assertLifecycleAvailable();
     const spec = snapshotModule(input);
     this.#assertNotDisposed();
     if (this.#records.has(spec.id) || this.#pending.has(spec.id)) {
@@ -617,7 +700,9 @@ export class HostRuntime {
 
   async replace(id: string, next: TrustedRuntimeModule): Promise<RuntimeReplaceResult> {
     this.#assertNotDisposed();
+    this.#assertLifecycleAvailable();
     const spec = snapshotModule(next);
+    this.#assertNotDisposed();
     if (spec.id !== id) throw new HostRuntimeError('HOST_RUNTIME_MODULE_ID_MISMATCH');
     const previous = this.#records.get(id);
     if (!previous) throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
@@ -739,14 +824,16 @@ export class HostRuntime {
 
   dispose(): Promise<void> {
     this.#disposed = true;
-    if (teardownContext.getStore() === this) return Promise.resolve();
+    const internalRequest =
+      teardownContext.getStore()?.has(this) === true ||
+      operationContext.getStore()?.has(this) === true;
     if (!this.#disposePromise) {
       this.#disposePromise = new Promise<void>((resolve, reject) => {
-        teardownContext.run(this, () => {
+        withRuntimeSet(teardownContext, this, () => {
           void this.#runDispose().then(resolve, reject);
         });
       });
     }
-    return this.#disposePromise;
+    return internalRequest ? Promise.resolve() : this.#disposePromise;
   }
 }

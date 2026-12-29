@@ -52,8 +52,11 @@ enables the runtime. Any other non-empty value fails closed with
 A trusted programmatic caller may supply the host-owned `hostRuntime` option;
 it takes precedence over the environment value. The runtime's `context` is a
 restricted facade with tracked `provide` only, and `runtime.provide()` is the
-host-level service registration path. All lifecycle operations share one
-serialized state machine with idempotent, awaited disposal.
+host-level service registration path. `activate()`/`replace()` requests are
+serialized with synchronous id reservation. Disposal is preemptive and
+idempotent: it starts teardown for all owned fibers concurrently, so unrelated
+module disposers can overlap while effects within one fiber remain ordered in
+reverse registration order.
 
 ## API Summary
 
