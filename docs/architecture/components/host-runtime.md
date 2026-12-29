@@ -61,7 +61,11 @@ serialized state machine with idempotent, awaited disposal.
 `id`, semver `version`, in-process Cordis `definition`, optional `config`, and
 optional `replaceable` flag. Activation returns a lifecycle snapshot. A module
 waiting for an injected service stays `pending` until that service is
-available.
+available. Definition metadata and plain config data are captured once as a
+recursive frozen snapshot before asynchronous mounting; mutable built-ins,
+class instances, and function-valued config are rejected with
+`HOST_RUNTIME_MODULE_INVALID`. Captured plugin callbacks and config-validator
+functions remain trusted executable code.
 
 `HostRuntime.replace()` is allowed only for a module whose current definition
 set `replaceable: true`. It releases the current fiber, starts the next
@@ -71,8 +75,11 @@ reported as `failed`; successful replacement is never reported in that case.
 Replacement cannot undo external side effects performed before disposal.
 
 `snapshot()` returns only ids, versions, generations, lifecycle states,
-replaceability, bounded error codes, and provided service names. It does not
-return raw config, credentials, stack traces, or module source.
+replaceability, bounded error codes, and live Cordis service names (including
+services provided by trusted modules). It does not return raw config,
+credentials, stack traces, or module source. Manually removed host services
+disappear immediately while their asynchronous cleanup remains owned by the
+runtime until `dispose()` finishes.
 
 ## Security Properties
 
