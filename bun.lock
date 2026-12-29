@@ -500,6 +500,8 @@
 
     "@openslack/github": ["@openslack/github@workspace:packages/github"],
 
+    "@openslack/host-runtime": ["@openslack/host-runtime@workspace:packages/host-runtime"],
+
     "@openslack/integration-negentropy": ["@openslack/integration-negentropy@workspace:packages/integration-negentropy"],
 
     "@openslack/kernel": ["@openslack/kernel@workspace:packages/kernel"],

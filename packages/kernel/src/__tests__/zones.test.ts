@@ -26,6 +26,10 @@ const CONSTITUTIONAL_PATHS_POLICY = new URL(
   import.meta.url,
 );
 const CODEOWNERS_PATH = new URL('../../../../.github/CODEOWNERS', import.meta.url);
+const AGENT_GUIDE_MIRRORS = [
+  new URL('../../../../AGENTS.md', import.meta.url),
+  new URL('../../../../CLAUDE.md', import.meta.url),
+] as const;
 const PLUGIN_TRUST_MIRROR_DOCS = [
   new URL('../../../../docs/security/self-evolution-guardrails.md', import.meta.url),
   new URL('../../../../docs/operations/branch-protection.md', import.meta.url),
@@ -231,6 +235,12 @@ describe('risk zone policy synchronization', () => {
     expect(codeownerPatterns).toEqual(expect.arrayContaining([...PLUGIN_TRUST_RED_PATHS]));
 
     for (const docPath of PLUGIN_TRUST_MIRROR_DOCS) {
+      const content = readFileSync(docPath, 'utf8');
+      for (const pluginPath of PLUGIN_TRUST_RED_PATHS) {
+        expect(content, `${docPath.pathname}: ${pluginPath}`).toContain(pluginPath);
+      }
+    }
+    for (const docPath of AGENT_GUIDE_MIRRORS) {
       const content = readFileSync(docPath, 'utf8');
       for (const pluginPath of PLUGIN_TRUST_RED_PATHS) {
         expect(content, `${docPath.pathname}: ${pluginPath}`).toContain(pluginPath);
