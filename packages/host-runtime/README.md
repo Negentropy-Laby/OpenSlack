@@ -24,7 +24,14 @@ Local adaptations:
   execution packages;
 - bounded local correctness fixes for prepend registration, reverse-order
   sequential disposal, per-effect disposer failure isolation, iterator
-  completion, event option ownership, and boolean event unregister results.
+  completion and cancellation, event option ownership, boolean event unregister
+  results, service-registration rollback, per-fiber config schemas, and
+  exception-safe reflection and logging;
+- formatted with the repository Prettier configuration, linted under the root
+  ESLint configuration, and typechecked with the same strict TypeScript flags
+  as first-party code. There is no vendor lint, format, or strictness
+  exemption; type-only upstream declaration merges use exported interfaces and
+  explicit value types without changing runtime behavior.
 
 These adaptations are covered by host-runtime regression tests. No OpenSlack
 source imports `@deepseek-ai/*`.
@@ -43,7 +50,14 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
 ## API
 
 - `activate({ id, version, definition, config?, replaceable? })` mounts one
-  trusted module through Cordis and returns its lifecycle snapshot.
+  trusted module through Cordis and returns its lifecycle snapshot. The
+  executable `apply` callback and config validator function are captured once;
+  declarative definition metadata is recursively copied and frozen. Config is
+  an immutable snapshot of primitive, plain-object, and ordinary-array data
+  (including symbol keys and cycles). Functions, class instances, and mutable
+  built-ins such as Date, Map, Set, RegExp, and typed arrays are rejected with
+  `HOST_RUNTIME_MODULE_INVALID`; callers must pass plain data. Validator
+  closures and plugin callbacks remain trusted code, not cloned state.
 - `replace(id, next)` performs a controlled hot replacement of a module whose
   current definition set `replaceable: true`. If the replacement fails to
   start, the previous in-memory definition is mounted again; if rollback also
@@ -51,10 +65,14 @@ providers cannot call `HostRuntime.activate()` or `replace()`.
   successful. External side effects already performed by a module are not
   rolled back.
 - `snapshot()` returns stable module/service metadata without raw configuration
-  or credentials.
+  or credentials. Service names come from the live Cordis store, so both
+  host-provided and module-provided services appear while available.
 - `provide(name, value)` registers one host-owned service and returns an
   idempotent boolean disposer. Reserved Cordis and language property names are
-  rejected with `HostRuntimeError('HOST_RUNTIME_SERVICE_INVALID')`.
+  rejected with `HostRuntimeError('HOST_RUNTIME_SERVICE_INVALID')`. The first
+  removal starts asynchronous cleanup and returns `true`, later calls return
+  `false`; cleanup errors are logged and pending manual cleanup is awaited by
+  `dispose()`.
 - `dispose()` releases module fibers and provided services; every caller shares
   the same teardown promise and resolves only after cleanup finishes.
 - `context` is a restricted `HostRuntimeContext` facade with the tracked

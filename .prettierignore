@@ -3,5 +3,3 @@ services/notification-delivery/docs/testing/acceptance-report.json
 
 # Helm Go templates are not plain YAML; Helm/chart checks validate them.
 deploy/kubernetes/charts/**/templates/*.yaml
-# Pinned Cordis/cosmokit vendored source is kept byte-compatible with its upstream provenance.
-packages/host-runtime/src/vendor/

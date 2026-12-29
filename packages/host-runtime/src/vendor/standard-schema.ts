@@ -8,19 +8,17 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
     readonly vendor: string;
     readonly validate: (
       value: unknown,
-    ) =>
-      | StandardSchemaV1.Result<Output>
-      | Promise<StandardSchemaV1.Result<Output>>;
+    ) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
   };
 }
 
-export namespace StandardSchemaV1 {
-  export interface Issue {
-    readonly message: string;
-    readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>;
-  }
-
-  export type Result<Output = unknown> =
-    | { readonly value: Output; readonly issues?: undefined }
-    | { readonly issues: ReadonlyArray<Issue> };
+/** One schema validation problem. */
+export interface StandardSchemaIssue {
+  readonly message: string;
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>;
 }
+
+/** Standard-schema synchronous or awaited validation result. */
+export type StandardSchemaResult<Output = unknown> =
+  | { readonly value: Output; readonly issues?: undefined }
+  | { readonly issues: ReadonlyArray<StandardSchemaIssue> };

@@ -4,7 +4,5 @@
     "outDir": "./dist",
     "rootDir": "./src"
   },
-  "include": ["src"],
-  "exclude": ["src/vendor"],
-  "references": [{ "path": "./tsconfig.vendor.json" }]
+  "include": ["src"]
 }
