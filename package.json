@@ -54,7 +54,7 @@
     "k8s:verify": "node scripts/kubernetes/verify.mjs",
     "k8s:qualify": "bash scripts/kubernetes/qualify.sh",
     "openslack": "node --import tsx apps/cli/src/index.ts",
-    "clean": "rimraf packages/*/dist apps/*/dist packages/*/tsconfig.tsbuildinfo apps/*/tsconfig.tsbuildinfo"
+    "clean": "rimraf packages/*/dist apps/*/dist packages/*/tsconfig*.tsbuildinfo apps/*/tsconfig*.tsbuildinfo"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",

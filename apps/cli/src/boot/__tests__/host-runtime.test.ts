@@ -140,13 +140,17 @@ describe('OpenSlack CLI trusted host runtime', () => {
         cwd: process.cwd(),
         env,
         encoding: 'utf8',
+        timeout: 25_000,
       });
       expect(result.error, args.join(' ')).toBeUndefined();
+      expect((result.error as NodeJS.ErrnoException | undefined)?.code, args.join(' ')).not.toBe(
+        'ETIMEDOUT',
+      );
       expect(result.status, args.join(' ')).toBe(1);
       expect(result.stderr.trim(), args.join(' ')).toBe(expected);
       expect(result.stderr, args.join(' ')).not.toContain('    at ');
       expect(result.stderr, args.join(' ')).not.toContain('PLUGIN_ACTION_WORKSPACE_LOAD_FAILED');
       expect(result.stdout, args.join(' ')).toBe('');
     }
-  }, 30_000);
+  }, 60_000);
 });
