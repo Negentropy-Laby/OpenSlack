@@ -277,8 +277,10 @@ export class RegistryService {
     const runtime = key && this._internal.get(key);
     if (!runtime) return;
     this._internal.delete(key);
+    const fibers = [...runtime.fibers];
+    runtime.fibers.clear();
     const results = await Promise.allSettled(
-      [...runtime.fibers].map((fiber) => Promise.resolve(fiber.dispose())),
+      fibers.map((fiber) => Promise.resolve(fiber.dispose())),
     );
     for (const result of results) {
       if (result.status === 'rejected') this.ctx.logger.error(result.reason);
@@ -344,6 +346,7 @@ export class RegistryService {
     this.ctx.fiber.assertActive();
 
     let runtime = this._internal.get(resolved.callback);
+    let created = false;
     if (!runtime) {
       let name = resolved.name;
       if (name === 'apply') name = undefined;
@@ -354,21 +357,29 @@ export class RegistryService {
         Config: resolved.Config,
       };
       this._internal.set(resolved.callback, runtime);
+      created = true;
     }
 
-    const fiber = new Fiber(
-      this.ctx,
-      config,
-      Inject.resolve(resolved.inject),
-      runtime,
-      getOuterStack,
-      resolved.Config,
-      resolved.name,
-    );
-    const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>;
-    wrapped.then = (onFulfilled, onRejected) => {
-      return fiber.await().then(onFulfilled, onRejected);
-    };
-    return wrapped;
+    try {
+      const fiber = new Fiber(
+        this.ctx,
+        config,
+        Inject.resolve(resolved.inject),
+        runtime,
+        getOuterStack,
+        resolved.Config,
+        resolved.name,
+      );
+      const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>;
+      wrapped.then = (onFulfilled, onRejected) => {
+        return fiber.await().then(onFulfilled, onRejected);
+      };
+      return wrapped;
+    } catch (error) {
+      if (created && this._internal.get(resolved.callback) === runtime) {
+        this._internal.delete(resolved.callback);
+      }
+      throw error;
+    }
   }
 }

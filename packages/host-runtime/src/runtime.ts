@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   Context,
+  Inject,
   type Fiber,
-  type Inject,
   type Plugin as CordisPlugin,
+  symbols,
 } from './vendor/cordis/index.js';
 import type { StandardSchemaV1 } from './vendor/standard-schema.js';
 
@@ -10,6 +12,9 @@ const MODULE_ID_PATTERN = /^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$/;
 const MODULE_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const SERVICE_NAME_PATTERN = /^[a-z][a-zA-Z0-9]*$/;
 const SAFE_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,95}$/;
+const MAX_DEFINITION_NAME_LENGTH = 256;
+const MAX_METADATA_SERVICE_NAME_LENGTH = 128;
+const teardownContext = new AsyncLocalStorage<HostRuntime>();
 
 export type HostRuntimeMode = 'off' | 'cordis';
 export type RuntimeModuleState =
@@ -78,7 +83,10 @@ interface RuntimeModuleRecord {
   generation: number;
   state: RuntimeModuleState;
   lastErrorCode?: string;
+  transitioning?: boolean;
 }
+
+type DisposableFiber = Pick<Fiber, 'dispose'>;
 
 interface ServiceEntry {
   readonly name: string;
@@ -148,7 +156,7 @@ function snapshotValue(value: unknown): unknown {
 }
 
 function snapshotSchema(value: unknown): StandardSchemaV1 | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if ((typeof value !== 'object' && typeof value !== 'function') || value === null) {
     return invalidModule();
   }
@@ -174,6 +182,82 @@ function snapshotSchema(value: unknown): StandardSchemaV1 | undefined {
   });
 }
 
+function validMetadataServiceName(name: string): boolean {
+  return name.length > 0 && name.length <= MAX_METADATA_SERVICE_NAME_LENGTH && !/\s/.test(name);
+}
+
+function isDecoratedInjectChain(value: object): boolean {
+  let current: object | null = value;
+  while (current !== null && current !== Object.prototype) {
+    if (Array.isArray(current)) return false;
+    const marker = Reflect.getOwnPropertyDescriptor(current, symbols.checkProto);
+    if (!marker || marker.value !== true) return false;
+    current = Object.getPrototypeOf(current) as object | null;
+  }
+  return true;
+}
+
+function snapshotInject(value: unknown): Inject | undefined {
+  if (value === undefined) return undefined;
+  let normalized: Record<string, unknown>;
+  if (Array.isArray(value)) {
+    const copied = snapshotValue(value);
+    if (!Array.isArray(copied) || Object.getPrototypeOf(copied) !== Array.prototype) {
+      return invalidModule();
+    }
+    for (let index = 0; index < copied.length; index += 1) {
+      if (!(index in copied) || typeof copied[index] !== 'string') return invalidModule();
+    }
+    normalized = (Inject.resolve as (value: unknown, result: object) => Record<string, unknown>)(
+      copied,
+      Object.create(null),
+    );
+  } else if (typeof value === 'object' && value !== null) {
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (prototype !== Object.prototype && prototype !== null && !isDecoratedInjectChain(value)) {
+      return invalidModule();
+    }
+    normalized = (Inject.resolve as (value: unknown, result: object) => Record<string, unknown>)(
+      value,
+      Object.create(null),
+    );
+  } else {
+    return invalidModule();
+  }
+  for (const key of Reflect.ownKeys(normalized)) {
+    if (typeof key !== 'string' || !validMetadataServiceName(key)) return invalidModule();
+  }
+  return snapshotValue(normalized) as Inject;
+}
+
+function snapshotProvide(value: unknown): string | readonly string[] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string') {
+    return validMetadataServiceName(value) ? value : invalidModule();
+  }
+  const copied = snapshotValue(value);
+  if (!Array.isArray(copied)) return invalidModule();
+  for (let index = 0; index < copied.length; index += 1) {
+    if (!(index in copied) || typeof copied[index] !== 'string') return invalidModule();
+    if (!validMetadataServiceName(copied[index])) return invalidModule();
+  }
+  return copied as readonly string[];
+}
+
+function snapshotIntercept(value: unknown): Record<string, boolean> | undefined {
+  if (value === undefined) return undefined;
+  const copied = snapshotValue(value);
+  if (typeof copied !== 'object' || copied === null || Array.isArray(copied)) {
+    return invalidModule();
+  }
+  for (const key of Reflect.ownKeys(copied)) {
+    if (typeof key !== 'string' || typeof (copied as Record<string, unknown>)[key] !== 'boolean') {
+      return invalidModule();
+    }
+  }
+  return copied as Record<string, boolean>;
+}
+
 function snapshotDefinition(value: unknown): CordisPlugin {
   try {
     const source = value as Record<PropertyKey, unknown>;
@@ -186,17 +270,25 @@ function snapshotDefinition(value: unknown): CordisPlugin {
     if (typeof apply !== 'function') return invalidModule();
 
     const name = Reflect.get(source, 'name') as unknown;
-    if (name !== undefined && typeof name !== 'string') return invalidModule();
+    if (
+      name !== undefined &&
+      (typeof name !== 'string' || name.length > MAX_DEFINITION_NAME_LENGTH)
+    ) {
+      return invalidModule();
+    }
     const inject = Reflect.get(source, 'inject') as unknown;
     const provide = Reflect.get(source, 'provide') as unknown;
     const intercept = Reflect.get(source, 'intercept') as unknown;
     const configSchema = snapshotSchema(Reflect.get(source, 'Config'));
+    const copiedInject = snapshotInject(inject);
+    const copiedProvide = snapshotProvide(provide);
+    const copiedIntercept = snapshotIntercept(intercept);
     const canonical: Record<PropertyKey, unknown> = {
       apply,
       ...(name === undefined ? {} : { name }),
-      ...(inject === undefined ? {} : { inject: snapshotValue(inject) as Inject }),
-      ...(provide === undefined ? {} : { provide: snapshotValue(provide) }),
-      ...(intercept === undefined ? {} : { intercept: snapshotValue(intercept) }),
+      ...(copiedInject === undefined ? {} : { inject: copiedInject }),
+      ...(copiedProvide === undefined ? {} : { provide: copiedProvide }),
+      ...(copiedIntercept === undefined ? {} : { intercept: copiedIntercept }),
       ...(configSchema === undefined ? {} : { Config: configSchema }),
     };
     return Object.freeze(canonical) as unknown as CordisPlugin;
@@ -271,7 +363,7 @@ function errorCodeOf(error: unknown, fallback: string): string {
 
 function diagnosticCodeOf(error: unknown, fallback: string): string {
   const code = errorCodeOf(error, fallback);
-  return code === 'HOST_RUNTIME_DISPOSED' ? fallback : code;
+  return code.startsWith('HOST_RUNTIME_') ? fallback : code;
 }
 
 function reservedServiceNames(context: Context): ReadonlySet<string> {
@@ -303,6 +395,9 @@ export class HostRuntime {
   #records = new Map<string, RuntimeModuleRecord>();
   #services: ServiceEntry[] = [];
   readonly #retiredServices = new Set<Promise<void>>();
+  readonly #operations = new Set<Promise<unknown>>();
+  readonly #mountHandles = new Set<DisposableFiber>();
+  readonly #fiberIds = new WeakMap<Fiber, string>();
   readonly #reservedServiceNames: ReadonlySet<string>;
   #disposed = false;
   #disposePromise: Promise<void> | undefined;
@@ -313,6 +408,26 @@ export class HostRuntime {
   constructor(options: { readonly services?: Readonly<Record<string, unknown>> } = {}) {
     this.#context = new Context();
     this.#reservedServiceNames = reservedServiceNames(this.#context);
+    this.#context.on(
+      'internal/status',
+      (fiber: Fiber) => {
+        const id = this.#fiberIds.get(fiber);
+        if (!id) return;
+        const record = this.#records.get(id);
+        if (!record || record.fiber !== fiber || record.transitioning) return;
+        const state = fiberStateName(Number(fiber.state));
+        record.state = state;
+        if (state === 'failed') {
+          record.lastErrorCode = diagnosticCodeOf(
+            fiber.failureReason,
+            'HOST_RUNTIME_MODULE_ACTIVATION_FAILED',
+          );
+        } else {
+          record.lastErrorCode = undefined;
+        }
+      },
+      { global: true },
+    );
     this.#facade = Object.freeze({
       provide: (name: string, value: unknown) => this.provide(name, value),
     });
@@ -335,6 +450,11 @@ export class HostRuntime {
   #enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.#tail.catch(() => undefined).then(operation);
     this.#tail = result.catch(() => undefined);
+    this.#operations.add(result);
+    const remove = () => {
+      this.#operations.delete(result);
+    };
+    result.then(remove, remove);
     return result;
   }
 
@@ -410,31 +530,38 @@ export class HostRuntime {
   }
 
   #toSnapshot(record: RuntimeModuleRecord): RuntimeModuleSnapshot {
-    const state = record.fiber ? fiberStateName(Number(record.fiber.state)) : record.state;
     return Object.freeze({
       id: record.input.id,
       version: record.input.version,
       generation: record.generation,
-      state,
+      state: record.state,
       replaceable: record.input.replaceable,
       ...(record.lastErrorCode ? { lastErrorCode: record.lastErrorCode } : {}),
     });
   }
 
-  async #disposeFiber(fiber: Pick<Fiber, 'dispose'> | undefined): Promise<void> {
+  async #disposeFiber(fiber: DisposableFiber | undefined): Promise<void> {
     if (!fiber) return;
     try {
       await fiber.dispose();
     } catch (error) {
-      this.#context.logger.error(error);
+      try {
+        this.#context.logger.error(error);
+      } catch {
+        // Cleanup cannot be interrupted by a logging sink.
+      }
     }
   }
 
   async #mount(spec: RuntimeModuleSpec): Promise<Fiber> {
     let pending: Fiber | PromiseLike<Fiber>;
+    let handle: DisposableFiber | undefined;
     try {
       pending = this.#context.plugin(spec.definition, spec.config) as Fiber | PromiseLike<Fiber>;
+      handle = pending as unknown as DisposableFiber;
+      this.#mountHandles.add(handle);
       const fiber = await pending;
+      this.#mountHandles.delete(handle);
       const state = fiberStateName(Number(fiber.state));
       if (state === 'failed' || state === 'disposed') {
         await this.#disposeFiber(fiber);
@@ -442,7 +569,8 @@ export class HostRuntime {
       }
       return fiber;
     } catch (error) {
-      await this.#disposeFiber(pending! as unknown as Pick<Fiber, 'dispose'>);
+      if (handle) this.#mountHandles.delete(handle);
+      await this.#disposeFiber(handle);
       throw error;
     }
   }
@@ -479,6 +607,7 @@ export class HostRuntime {
           state: fiberStateName(Number(fiber.state)),
         };
         this.#records.set(spec.id, record);
+        this.#fiberIds.set(fiber, spec.id);
         return this.#toSnapshot(record);
       });
     } finally {
@@ -502,9 +631,11 @@ export class HostRuntime {
         if (this.#records.get(id) !== previous) {
           throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
         }
+        const previousFiber = previous.fiber;
+        previous.transitioning = true;
         previous.state = 'unloading';
-        await this.#disposeFiber(previous.fiber);
-        this.#records.delete(id);
+        previous.lastErrorCode = undefined;
+        await this.#disposeFiber(previousFiber);
         this.#assertNotDisposed();
 
         let nextFiber: Fiber;
@@ -519,16 +650,15 @@ export class HostRuntime {
           } catch (rollbackError) {
             this.#assertNotDisposed();
             const rollbackCode = diagnosticCodeOf(rollbackError, 'HOST_RUNTIME_ROLLBACK_FAILED');
-            const failedRecord: RuntimeModuleRecord = {
-              input: previous.input,
-              generation: previous.generation,
-              state: 'failed',
-              lastErrorCode: rollbackCode,
-            };
-            this.#records.set(id, failedRecord);
+            if (previousFiber) this.#fiberIds.delete(previousFiber);
+            previous.fiber = undefined;
+            previous.state = 'failed';
+            previous.transitioning = false;
+            previous.lastErrorCode = rollbackCode;
+            this.#records.set(id, previous);
             return Object.freeze({
               outcome: 'failed' as const,
-              module: this.#toSnapshot(failedRecord),
+              module: this.#toSnapshot(previous),
               errorCode: rollbackCode,
             });
           }
@@ -536,16 +666,16 @@ export class HostRuntime {
             await this.#disposeFiber(rollbackFiber);
             throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
           }
-          const restored: RuntimeModuleRecord = {
-            input: previous.input,
-            fiber: rollbackFiber,
-            generation: previous.generation,
-            state: fiberStateName(Number(rollbackFiber.state)),
-          };
-          this.#records.set(id, restored);
+          if (previousFiber) this.#fiberIds.delete(previousFiber);
+          previous.fiber = rollbackFiber;
+          previous.state = fiberStateName(Number(rollbackFiber.state));
+          previous.transitioning = false;
+          previous.lastErrorCode = undefined;
+          this.#fiberIds.set(rollbackFiber, id);
+          this.#records.set(id, previous);
           return Object.freeze({
             outcome: 'rolled_back' as const,
-            module: this.#toSnapshot(restored),
+            module: this.#toSnapshot(previous),
             errorCode: nextErrorCode,
           });
         }
@@ -559,6 +689,8 @@ export class HostRuntime {
           generation: previous.generation + 1,
           state: fiberStateName(Number(nextFiber.state)),
         };
+        if (previousFiber) this.#fiberIds.delete(previousFiber);
+        this.#fiberIds.set(nextFiber, id);
         this.#records.set(id, replaced);
         return Object.freeze({ outcome: 'replaced' as const, module: this.#toSnapshot(replaced) });
       });
@@ -585,19 +717,36 @@ export class HostRuntime {
     });
   }
 
+  async #runDispose(): Promise<void> {
+    const records = [...this.#records.values()].reverse();
+    this.#records.clear();
+    const handles = [...this.#mountHandles];
+    this.#mountHandles.clear();
+    const tasks: Promise<void>[] = [];
+    for (const record of records) tasks.push(this.#disposeFiber(record.fiber));
+    for (const handle of handles) tasks.push(this.#disposeFiber(handle));
+    await Promise.allSettled(tasks);
+    while (this.#operations.size) {
+      await Promise.allSettled([...this.#operations]);
+    }
+    for (const entry of [...this.#services].reverse()) {
+      this.#beginServiceRemoval(entry);
+    }
+    while (this.#retiredServices.size) {
+      await Promise.all([...this.#retiredServices]);
+    }
+  }
+
   dispose(): Promise<void> {
     this.#disposed = true;
-    this.#disposePromise ??= this.#enqueue(async () => {
-      const records = [...this.#records.values()].reverse();
-      this.#records.clear();
-      for (const record of records) await this.#disposeFiber(record.fiber);
-      for (const entry of [...this.#services].reverse()) {
-        this.#beginServiceRemoval(entry);
-      }
-      while (this.#retiredServices.size) {
-        await Promise.all([...this.#retiredServices]);
-      }
-    });
+    if (teardownContext.getStore() === this) return Promise.resolve();
+    if (!this.#disposePromise) {
+      this.#disposePromise = new Promise<void>((resolve, reject) => {
+        teardownContext.run(this, () => {
+          void this.#runDispose().then(resolve, reject);
+        });
+      });
+    }
     return this.#disposePromise;
   }
 }

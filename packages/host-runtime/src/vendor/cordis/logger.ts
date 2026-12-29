@@ -72,6 +72,34 @@ function isAggregateError(error: unknown): error is Error & { errors: Error[] } 
   return error instanceof Error && 'errors' in error && Array.isArray(error.errors);
 }
 
+function readErrorCause(error: Error): unknown {
+  try {
+    return error.cause;
+  } catch {
+    return undefined;
+  }
+}
+
+function readAggregateMembers(error: Error): unknown[] | undefined {
+  try {
+    if (!isAggregateError(error)) return undefined;
+    const errors = error.errors;
+    const result: unknown[] = [];
+    for (let index = 0; index < errors.length; index += 1) {
+      try {
+        const descriptor = Reflect.getOwnPropertyDescriptor(errors, index);
+        if (descriptor && 'value' in descriptor) result.push(descriptor.value);
+        else if (descriptor) result.push(Reflect.get(errors, index));
+      } catch {
+        // A hostile indexed getter is skipped; the aggregate itself remains loggable.
+      }
+    }
+    return result;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Logger facade for one named subsystem. */
 class LoggerImpl implements Logger {
   declare error: LoggerMethod;
@@ -153,34 +181,49 @@ class LoggerImpl implements Logger {
 
   private _log(type: LoggerType, level: number, args: any[], seen: WeakSet<object>, depth: number) {
     const maxDepth = 32;
-    if (args.length === 1 && args[0] instanceof Error) {
-      const error = args[0];
-      if (seen.has(error)) return;
-      seen.add(error);
-      if (depth < maxDepth) {
-        if (error.cause) {
-          this._log(type, level, [error.cause], seen, depth + 1);
-        } else if (isAggregateError(error) && error.errors.length) {
-          let expanded = false;
-          for (const nested of error.errors) {
-            if (nested instanceof Error && seen.has(nested)) continue;
-            expanded = true;
-            this._log(type, level, [nested], seen, depth + 1);
+    try {
+      if (args.length === 1 && args[0] instanceof Error) {
+        const error = args[0];
+        if (seen.has(error)) return;
+        seen.add(error);
+        if (depth < maxDepth) {
+          const cause = readErrorCause(error);
+          if (cause) {
+            this._log(type, level, [cause], seen, depth + 1);
+          } else {
+            const members = readAggregateMembers(error);
+            if (members?.length) {
+              let expanded = false;
+              for (const nested of members) {
+                if (nested instanceof Error && seen.has(nested)) continue;
+                expanded = true;
+                this._log(type, level, [nested], seen, depth + 1);
+              }
+              if (expanded) return;
+              // A self-referential aggregate has no distinct member left to log.
+            }
           }
-          if (expanded) return;
-          // A self-referential aggregate has no distinct member left to log.
         }
       }
+    } catch {
+      // Hostile error proxies remain ordinary log arguments.
     }
 
     const sn = ++this.service._snMessage;
     const ts = Date.now();
     for (const exporter of this.service.exporters.values()) {
-      const targetLevel =
-        exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO;
-      if (targetLevel < level) continue;
-      const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args };
-      exporter.export(message);
+      try {
+        const targetLevel =
+          exporter.levels?.[this.name] ??
+          exporter.levels?.default ??
+          this.level ??
+          LoggerLevel.INFO;
+        if (targetLevel < level) continue;
+        const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args };
+        exporter.export(message);
+      } catch {
+        // Logging must not abort cleanup or application control flow.
+      }
     }
   }
 }

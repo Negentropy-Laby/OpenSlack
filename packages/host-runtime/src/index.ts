@@ -1,6 +1,7 @@
 export { HostRuntime, HostRuntimeError } from './runtime.js';
 export type {
   HostRuntimeMode,
+  HostRuntimeContext,
   HostRuntimeSnapshot,
   RuntimeModuleSnapshot,
   RuntimeModuleState,

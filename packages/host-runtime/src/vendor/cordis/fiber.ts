@@ -151,6 +151,7 @@ interface EffectRunner<T> {
   collect: (dispose: Disposable) => void;
   getOuterStack: () => string[];
   cancel?: () => void;
+  setupKind?: 'sync' | 'promise' | 'iterator';
 }
 
 // Public effect disposers remain single-shot, but structural owners and outer
@@ -270,6 +271,8 @@ export class Fiber {
   private _runner: EffectRunner<string>;
   private _store: Dict<Impl> = Object.create(null);
   private _release: (() => void) | undefined;
+  private _cancelLoad: (() => void) | undefined;
+  private _loading = false;
 
   /**
    * Create a fiber. Plugin authors normally obtain fibers from `ctx.plugin()`
@@ -399,6 +402,11 @@ export class Fiber {
     return fiberDisplayName(this);
   }
 
+  /** Last startup failure retained for bounded host diagnostics. */
+  get failureReason(): unknown {
+    return this._error;
+  }
+
   /**
    * Throw if the fiber has already been disposed.
    *
@@ -421,15 +429,34 @@ export class Fiber {
         }
       };
       const effect: Effect = runner.execute.call(this);
+      const lateCleanup = (value: unknown) => {
+        if (typeof value === 'function') {
+          void Promise.resolve()
+            .then(() => runDisposable(value as Disposable))
+            .catch((error) => this.ctx.logger.error(error));
+        } else if (!isNullable(value)) {
+          this.ctx.logger.error(new TypeError('Invalid effect'));
+        }
+      };
       if (typeof effect === 'function') {
+        runner.setupKind = 'sync';
         return runner.collect(effect);
       } else if (isNullable(effect)) {
+        runner.setupKind = 'sync';
         // return
       } else if (!isObject(effect)) {
         throw new TypeError('Invalid effect');
       } else if ('then' in effect) {
-        return effect.then(safeCollect);
+        runner.setupKind = 'promise';
+        return effect.then((value: unknown) => {
+          if (runner.epoch !== oldEpoch) {
+            lateCleanup(value);
+            return;
+          }
+          safeCollect(value as void | Disposable);
+        });
       } else if (Symbol.iterator in effect) {
+        runner.setupKind = 'iterator';
         info.error = new Error();
         const iter = effect[Symbol.iterator]();
         let completed = false;
@@ -456,6 +483,7 @@ export class Fiber {
           }
         }
       } else if (Symbol.asyncIterator in effect) {
+        runner.setupKind = 'iterator';
         const iter = effect[Symbol.asyncIterator]();
         let closing = false;
         const close = () => {
@@ -578,6 +606,7 @@ export class Fiber {
     let setupBarrier: Promise<void> | undefined;
     let inFlight: void | Promise<void>;
     let removeWrapper = () => false;
+    let requested = false;
 
     const waitForSetup = () => {
       setupBarrier ??= new Promise<void>((resolve, reject) => {
@@ -621,10 +650,23 @@ export class Fiber {
         // A synchronous setup failure can race an owner unload that already
         // captured this wrapper but has not invoked it yet. The failed effect is
         // never returned publicly, so let that internal caller await rollback.
-        if (!runner.epoch) return inFlight;
-        runner.epoch = false;
+        if (requested || !runner.epoch) return inFlight;
+        requested = true;
         return finalizeDisposal(() => {
           if (executing) return disposeAfter(waitForSetup());
+          if (runner.setupKind === 'promise' && task) {
+            return Promise.resolve(task).then(
+              () => {
+                runner.epoch = false;
+                return dispose();
+              },
+              () => {
+                runner.epoch = false;
+                return dispose();
+              },
+            );
+          }
+          runner.epoch = false;
           runner.cancel?.();
           return dispose();
         });
@@ -642,6 +684,7 @@ export class Fiber {
       task = this._execute(runner);
     } catch (reason) {
       executing = false;
+      requested = true;
       runner.epoch = false;
       let cleanup: void | Promise<void>;
       try {
@@ -657,19 +700,39 @@ export class Fiber {
     executing = false;
     resolveSetup?.();
 
-    // prevent unhandled rejection — both from `task` itself and from the
-    // disposer chain if it fails to settle cleanly.
-    task
-      ?.catch(() => {
-        if (!runner.epoch) return dispose();
+    if (task) {
+      Promise.resolve(task).then(undefined, (reason) => {
+        try {
+          this.ctx.logger.error(reason);
+        } catch {
+          // Logging is best-effort and cannot change effect failure state.
+        }
+        if (requested) return;
+        requested = true;
         runner.epoch = false;
         runner.cancel?.();
-        return finalizeDisposal(dispose);
-      })
-      .catch((error) => this.ctx.logger.error(error));
+        let cleanup: void | Promise<void>;
+        try {
+          cleanup = finalizeDisposal(dispose);
+        } catch (error) {
+          try {
+            this.ctx.logger.error(error);
+          } catch {}
+          return;
+        }
+        if (isObject(cleanup) && 'then' in cleanup) {
+          Promise.resolve(cleanup).catch((error) => {
+            try {
+              this.ctx.logger.error(error);
+            } catch {}
+          });
+        }
+      });
+    }
 
     const disposeAsync = () => {
-      if (!runner.epoch) return inFlight;
+      if (requested || !runner.epoch) return inFlight;
+      requested = true;
       runner.epoch = false;
       return finalizeDisposal(dispose);
     };
@@ -753,12 +816,19 @@ export class Fiber {
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch;
     if (epoch === oldEpoch) return;
-    // a failed fiber only recovers through update(), which clears _error
-    if (this._error) return;
     this._runner.epoch = epoch;
-    if (this.inertia) return;
+    if (this._error) {
+      if (epoch === INACTIVE) return;
+      // A dependency change starts a genuinely new load attempt.
+      this._error = undefined;
+    }
+    if (this.inertia) {
+      if (this._loading) this._cancelLoad?.();
+      return;
+    }
     this._updateState(() => {
       if (epoch !== INACTIVE && oldEpoch === INACTIVE) {
+        this._loading = true;
         this.inertia = this._reload();
         return FiberState.LOADING;
       } else {
@@ -808,24 +878,63 @@ export class Fiber {
       impl.dependents.add(this);
     }
     const oldEpoch = this._runner.epoch;
+    let cancelled = false;
+    let resolveCancel!: () => void;
+    const cancelSignal = new Promise<void>((resolve) => {
+      resolveCancel = resolve;
+    });
+    const cancel = () => {
+      if (cancelled) return;
+      cancelled = true;
+      try {
+        this._runner.cancel?.();
+      } catch (error) {
+        try {
+          this.ctx.logger.error(error);
+        } catch {}
+      }
+      resolveCancel();
+    };
+    this._cancelLoad = cancel;
     try {
       await Promise.resolve();
-      if (this._runner.epoch === oldEpoch) {
-        await this._execute(this._runner);
+      if (!cancelled && this._runner.epoch === oldEpoch) {
+        const task = this._execute(this._runner);
+        const observed = Promise.resolve(task).then(
+          () => ({ kind: 'done' as const }),
+          (reason: unknown) => {
+            if (cancelled || this._runner.epoch !== oldEpoch) {
+              try {
+                this.ctx.logger.error(reason);
+              } catch {}
+              return { kind: 'late-error' as const };
+            }
+            return { kind: 'error' as const, reason };
+          },
+        );
+        const outcome = await Promise.race([observed, cancelSignal.then(() => null)]);
+        if (outcome?.kind === 'error' && !cancelled && this._runner.epoch === oldEpoch) {
+          throw outcome.reason;
+        }
       }
     } catch (reason) {
-      // impl guarantees that the error is non-null (?)
-      this.ctx.logger.error(reason);
+      try {
+        this.ctx.logger.error(reason);
+      } catch {}
       // A superseded load still needs cleanup, but cannot fail the new target.
       if (this._runner.epoch === oldEpoch) {
         this._error = reason;
         this._runner.epoch = INACTIVE;
       }
+    } finally {
+      if (this._cancelLoad === cancel) this._cancelLoad = undefined;
+      this._loading = false;
     }
     this._updateState(() => {
       if (this._runner.epoch === oldEpoch) {
         this.inertia = undefined;
       } else {
+        this._loading = false;
         this.inertia = this._unload();
         return FiberState.UNLOADING;
       }
@@ -864,8 +973,10 @@ export class Fiber {
     this.committed = undefined;
     this._updateState(() => {
       if (this._runner.epoch === INACTIVE) {
+        this._loading = false;
         this.inertia = undefined;
       } else {
+        this._loading = true;
         this.inertia = this._reload();
         return FiberState.LOADING;
       }
