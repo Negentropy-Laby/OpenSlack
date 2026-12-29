@@ -52,6 +52,7 @@ zones:
       - .openslack/self/invariants.yaml
       - packages/kernel/src/**
       - packages/plugin-host/**
+      - packages/host-runtime/**
 
   black:
     push_allowed: false
