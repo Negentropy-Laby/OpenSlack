@@ -1,9 +1,9 @@
 import type { Dict } from '../cosmokit/index.js';
 import { EventsService } from './events.js';
 import { LoggerService } from './logger.js';
-import { ReflectService } from './reflect.js';
+import { contextReflect, createContextProxy, ReflectService } from './reflect.js';
 import { RegistryService, type InjectKey } from './registry.js';
-import { getTraceable, normalizeServiceName, symbols } from './utils.js';
+import { normalizeServiceName, symbols } from './utils.js';
 import { Fiber } from './fiber.js';
 
 /**
@@ -67,11 +67,15 @@ class ContextImpl {
     const target = this as unknown as Context;
     target[symbols.isolate] = Object.create(null);
     target[symbols.intercept] = Object.create(null);
-    const self = new Proxy<Context>(target, ReflectService.handler);
+    const state: { reflect?: ReflectService } = {};
+    const self = createContextProxy(target, () => state.reflect);
     target[symbols.root] = self;
     target.baseUrl = undefined;
     target.fiber = new Fiber(self, {}, Object.create(null), null, () => []);
-    target.reflect = new ReflectService(self);
+    state.reflect = new ReflectService(self);
+    target.reflect = state.reflect;
+    contextReflect.set(target, state.reflect);
+    contextReflect.set(self, state.reflect);
     target.registry = new RegistryService(self);
     target.events = new EventsService(self);
     target.logger = new LoggerService(self);
@@ -94,14 +98,18 @@ class ContextImpl {
    */
   extend(meta = {}): this {
     const shadow = Reflect.getOwnPropertyDescriptor(this, symbols.shadow)?.value;
-    const self = Object.create(
-      getTraceable(this as unknown as Context, this as unknown as Context),
-    );
+    const reflect = contextReflect.get(this);
+    let self: object = Object.create(this);
     for (const prop of Reflect.ownKeys(meta)) {
       Object.defineProperty(self, prop, Reflect.getOwnPropertyDescriptor(meta, prop)!);
     }
-    if (!shadow) return self;
-    return Object.assign(Object.create(self), { [symbols.shadow]: shadow });
+    if (shadow) {
+      self = Object.assign(Object.create(self), {
+        [symbols.shadow]: shadow,
+        ...(Object.hasOwn(meta, symbols.isolate) ? { [symbols.shadowScope]: true } : {}),
+      });
+    }
+    return createContextProxy(self, () => reflect) as this;
   }
 
   /**

@@ -2,10 +2,11 @@ import { defineProperty, isNullable } from '../cosmokit/index.js';
 import type { Dict } from '../cosmokit/index.js';
 import type { Context } from './context.js';
 import {
+  getDefSite,
+  getPropertyDescriptor,
   getTraceable,
   normalizeServiceName,
   symbols,
-  withProps,
   type AnyCallable,
 } from './utils.js';
 import { FiberState, type Fiber } from './fiber.js';
@@ -163,9 +164,18 @@ export interface Impl {
  * @param name — the service name being accessed.
  * @returns the fiber whose `inject` admits the access and the impl the access reaches, or `undefined`.
  */
-export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl } | undefined {
+export function locate(
+  ctx: Context,
+  name: string,
+  scope: Context = ctx,
+): { fiber?: Fiber; impl?: Impl } | undefined {
   name = normalizeServiceName(name);
-  const key = ctx[symbols.isolate][name];
+  const key = scope[symbols.isolate][name];
+  if (key !== ctx[symbols.isolate][name]) {
+    if (!(name in ctx.fiber.inject)) return;
+    const impl = scope.reflect.store[key];
+    return impl ? { impl } : undefined;
+  }
   let table = ctx[symbols.isolate];
   let fiber = ctx.fiber;
   while (true) {
@@ -185,6 +195,9 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   }
 }
 
+/** Raw reflection service associated with each context view. */
+export const contextReflect = new WeakMap<object, ReflectService>();
+
 /**
  * Reflection and service-resolution layer installed as `ctx.reflect`.
  *
@@ -195,70 +208,15 @@ export class ReflectService {
   /** Proxy traps implementing service resolution for every context object. */
   static handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
-      if (isSpecialProperty(prop)) {
-        return Reflect.get(target, prop, ctx);
-      }
-      if (Reflect.has(target, prop)) {
-        return getTraceable(ctx, Reflect.get(target, prop, ctx));
-      }
-
-      const name = normalizeServiceName(prop);
-      const error = createAccessError(`cannot get property "${name}" without inject`);
-
-      try {
-        const def = target.reflect.props[name];
-        if (def?.type === 'accessor') {
-          return def.get.call(ctx, (ctx as any)[symbols.receiver], error);
-        }
-
-        // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
-        const defSite = ((ctx as any)[symbols.shadow] as Context | undefined) ?? ctx;
-        if (!defSite.fiber.runtime) return ctx.reflect.get(name, false);
-        return ctx.events.waterfall('internal/get', ctx, name, error, () => {
-          const result = locate(defSite, name);
-          if (!result) throw error;
-          if (result.impl) return getTraceable(ctx, result.impl.value);
-          error.message = `cannot get required service "${name}" in inactive context`;
-          throw error;
-        });
-      } catch (e: any) {
-        throw e === error ? enhanceAccessError(e) : e;
-      }
+      const reflect = contextReflect.get(ctx);
+      if (!reflect) return Reflect.get(target, prop, ctx);
+      return reflect.getProperty(target, prop, ctx, ctx);
     },
 
     set: (target, prop, value, ctx: Context) => {
-      if (isSpecialProperty(prop)) {
-        return Reflect.set(target, prop, value, ctx);
-      }
-
-      const name = normalizeServiceName(prop);
-      const error = createAccessError(`cannot set property "${name}" without provide`);
-      const def = target.reflect.props[name];
-      if (!def) {
-        if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx);
-        throw enhanceAccessError(error);
-      }
-
-      try {
-        if (def.type === 'accessor') {
-          if (!def.set) return false;
-          return def.set.call(ctx, value, (ctx as any)[symbols.receiver], error);
-        }
-
-        return ctx.events.waterfall('internal/set', ctx, name, value, error, () => {
-          return ctx.reflect.set(name, value, error);
-        });
-      } catch (e: any) {
-        throw e === error ? enhanceAccessError(e) : e;
-      }
-    },
-
-    has: (target, prop) => {
-      if (isSpecialProperty(prop)) {
-        return Reflect.has(target, prop);
-      }
-      if (Reflect.has(target, prop)) return true;
-      return !!target.reflect.props[normalizeServiceName(prop)];
+      const reflect = contextReflect.get(ctx);
+      if (!reflect) return Reflect.set(target, prop, value, ctx);
+      return reflect.setProperty(target, prop, value, ctx, ctx);
     },
   };
 
@@ -269,6 +227,7 @@ export class ReflectService {
   private _implCounter = 0;
 
   constructor(public ctx: Context) {
+    contextReflect.set(ctx, this);
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
       noShadow: true,
@@ -278,6 +237,124 @@ export class ReflectService {
     this.mixin('fiber', ['runtime', 'effect']);
     this.mixin('registry', ['inject', 'plugin']);
     this.mixin('events', ['on', 'once', 'parallel', 'emit', 'serial', 'bail', 'waterfall']);
+  }
+
+  getProperty(target: Context, prop: string | symbol, accessCtx: Context, receiver: unknown) {
+    if (isSpecialProperty(prop)) {
+      return Reflect.get(target, prop, receiver);
+    }
+    if (getPropertyDescriptor(target, prop)) {
+      return getTraceable(accessCtx, Reflect.get(target, prop, receiver));
+    }
+    const name = normalizeServiceName(prop as string);
+    const error = createAccessError(`cannot get property "${name}" without inject`);
+    try {
+      return this.resolveService(accessCtx, name, receiver, error);
+    } catch (e: any) {
+      throw e === error ? enhanceAccessError(e) : e;
+    }
+  }
+
+  private resolveService(accessCtx: Context, name: string, receiver: unknown, error: Error) {
+    const def = this.props[name];
+    if (def?.type === 'accessor') {
+      const value = def.get.call(accessCtx, receiver, error);
+      return isNullable(value) ? value : getTraceable(accessCtx, value);
+    }
+    const defSite = getDefSite(accessCtx);
+    if (!defSite.fiber.runtime) {
+      const explicitScope = (accessCtx as any)[symbols.shadowScope] === true;
+      const scope = explicitScope ? accessCtx : defSite;
+      const key = scope[symbols.isolate][name];
+      const impl = this.store[key];
+      if (!impl) {
+        if (this.props[name]?.type === 'service') throw error;
+        return undefined;
+      }
+      return getTraceable(accessCtx, impl.value);
+    }
+    return accessCtx.events.waterfall('internal/get', accessCtx, name, error, () => {
+      const result = locate(defSite, name, accessCtx);
+      if (!result) throw error;
+      if (result.impl) return getTraceable(accessCtx, result.impl.value);
+      error.message = `cannot get required service "${name}" in inactive context`;
+      throw error;
+    });
+  }
+
+  getAssociated(accessCtx: Context, name: string, receiver: unknown) {
+    const error = createAccessError(`cannot get property "${name}" without inject`);
+    try {
+      return this.resolveService(accessCtx, name, receiver, error);
+    } catch (e: any) {
+      throw e === error ? enhanceAccessError(e) : e;
+    }
+  }
+
+  private setService(
+    accessCtx: Context,
+    name: string,
+    value: unknown,
+    receiver: unknown,
+    error: Error,
+  ) {
+    return accessCtx.events.waterfall('internal/set', accessCtx, name, value, error, () => {
+      return this.set(name, value, error, accessCtx);
+    });
+  }
+
+  setProperty(
+    target: Context,
+    prop: string | symbol,
+    value: unknown,
+    accessCtx: Context,
+    receiver: unknown,
+  ) {
+    if (isSpecialProperty(prop)) {
+      return Reflect.set(target, prop, value, receiver);
+    }
+    const name = normalizeServiceName(prop as string);
+    const error = createAccessError(`cannot set property "${name}" without provide`);
+    const def = this.props[name];
+    if (!def) {
+      if (!accessCtx.fiber.runtime) return Reflect.set(target, prop, value, receiver);
+      throw enhanceAccessError(error);
+    }
+    try {
+      if (def.type === 'accessor') {
+        if (!def.set) return false;
+        return def.set.call(accessCtx, value, receiver, error);
+      }
+      return this.setService(accessCtx, name, value, receiver, error);
+    } catch (e: any) {
+      throw e === error ? enhanceAccessError(e) : e;
+    }
+  }
+
+  setAssociated(accessCtx: Context, name: string, value: unknown, receiver: unknown) {
+    const error = createAccessError(`cannot set property "${name}" without provide`);
+    try {
+      return this.setService(accessCtx, name, value, receiver, error);
+    } catch (e: any) {
+      throw e === error ? enhanceAccessError(e) : e;
+    }
+  }
+
+  hasService(ctx: Context, prop: string | symbol): boolean {
+    const name = normalizeServiceName(prop as string);
+    const def = this.props[name];
+    if (!def) return false;
+    if (def.type === 'accessor') return true;
+    const defSite = getDefSite(ctx);
+    let impl: Impl | undefined;
+    if (!defSite.fiber.runtime) {
+      const explicitScope = (ctx as any)[symbols.shadowScope] === true;
+      const scope = explicitScope ? ctx : defSite;
+      impl = this.store[scope[symbols.isolate][name]];
+    } else {
+      impl = locate(defSite, name, ctx)?.impl;
+    }
+    return !!impl && impl.ctx.fiber.state === FiberState.ACTIVE;
   }
 
   /**
@@ -310,14 +387,17 @@ export class ReflectService {
    * @returns `true` on success.
    * @throws when `name` was never provided, or was provided by another fiber.
    */
-  set(name: string, value: any, error?: Error) {
+  set(name: string, value: any, error?: Error, origin: Context = this.ctx) {
     name = normalizeServiceName(name);
-    const key = this.ctx[symbols.isolate][name];
+    const defSite = getDefSite(origin);
+    const explicitScope = (origin as any)[symbols.shadowScope] === true;
+    const scope = explicitScope ? origin : defSite;
+    const key = scope[symbols.isolate][name];
     const impl = this.store[key];
     if (!impl) {
       throw new Error(`cannot set property "${name}" without provide`);
     }
-    if (impl.ctx.fiber !== this.ctx.fiber) {
+    if (impl.ctx.fiber !== (explicitScope ? origin.fiber : defSite.fiber)) {
       throw new Error(`cannot set property "${name}" in multiple fibers`);
     }
     impl.value = value;
@@ -379,6 +459,12 @@ export class ReflectService {
           impl.release = undefined;
           // ensure self access before dependencies cleanup
           this.ctx.fiber.provisions.delete(impl);
+          const stillProvided = Reflect.ownKeys(this.store).some(
+            (key) => this.store[key as symbol]?.name === name,
+          );
+          if (!stillProvided && this.props[name]?.type === 'service') {
+            delete this.props[name];
+          }
         };
         try {
           if (this.ctx.fiber.state === FiberState.ACTIVE) {
@@ -477,7 +563,7 @@ export class ReflectService {
         const entries = Array.isArray(mixins)
           ? mixins.map((key) => [key, key])
           : Object.entries(mixins);
-        const getTarget = (ctx: Context, error: Error) => {
+        const getTarget = (ctx: Context, _error: Error) => {
           // TODO enhance error message
           if (typeof source === 'string' || typeof source === 'symbol') {
             return (ctx as any)[source];
@@ -489,15 +575,13 @@ export class ReflectService {
             get(receiver, error) {
               const service = getTarget(this, error);
               if (isNullable(service)) return service;
-              const mixin = receiver ? withProps(receiver, service) : service;
-              const value = Reflect.get(service, key, mixin);
+              const value = Reflect.get(service, key, service);
               if (typeof value !== 'function') return value;
-              return value.bind(mixin ?? service);
+              return value.bind(service);
             },
             set(value, receiver, error) {
               const service = getTarget(this, error);
-              const mixin = receiver ? withProps(receiver, service) : service;
-              return Reflect.set(service, key, value, mixin);
+              return Reflect.set(service, key, value, service);
             },
           });
         }
@@ -540,4 +624,35 @@ export class ReflectService {
       },
     });
   }
+}
+
+/**
+ * Wrap one concrete context target with scope-aware property traps.
+ *
+ * Each child view owns a proxy so the `has` trap can inspect the same
+ * isolation and shadow state as reads and writes.
+ */
+export function createContextProxy<T extends object>(
+  target: T,
+  getReflect: () => ReflectService | undefined,
+): T {
+  const holder: { proxy?: T } = {};
+  const proxy = new Proxy(target, {
+    get: (t, prop, receiver) => ReflectService.handler.get!(t as any, prop, receiver as any),
+    set: (t, prop, value, receiver) =>
+      ReflectService.handler.set!(t as any, prop, value, receiver as any),
+    has: (t, prop) => {
+      if (isSpecialProperty(prop)) return Reflect.has(t, prop);
+      if (getPropertyDescriptor(t, prop)) return true;
+      const reflect = getReflect();
+      return reflect ? reflect.hasService(holder.proxy as unknown as Context, prop) : false;
+    },
+  });
+  holder.proxy = proxy;
+  const reflect = getReflect();
+  if (reflect) {
+    contextReflect.set(target, reflect);
+    contextReflect.set(proxy, reflect);
+  }
+  return proxy;
 }

@@ -63,6 +63,7 @@ export interface Tracker {
 export const symbols = {
   // internal symbols
   shadow: Symbol.for('cordis.shadow'),
+  shadowScope: Symbol.for('cordis.shadowScope'),
   caller: Symbol.for('cordis.caller'),
   receiver: Symbol.for('cordis.receiver'),
   original: Symbol.for('cordis.original'),
@@ -182,12 +183,22 @@ function createShadowMethod(ctx: Context, value: any, outer: any, shadow: object
   });
 }
 
+/** Return the definition-side context represented by a traceable access view. */
+export function getDefSite(ctx: Context): Context {
+  return ((ctx as any)[symbols.shadow] as Context | undefined) ?? ctx;
+}
+
+/** Return the consuming context that owns effects and intercepts. */
+export function getUseSite(ctx: Context): Context {
+  return (ctx as any)[symbols.shadow] ? (Object.getPrototypeOf(ctx) as Context) : ctx;
+}
+
 // `ctx` may be a shadow, i.e. a pair of:
 // - def site: where the accessing code was defined, governs service resolution
 // - use site: where the service is consumed, governs intercept, isolate and effects
 function createTraceable(ctx: Context, value: any, tracker: Tracker) {
-  const defSite = ((ctx as any)[symbols.shadow] as Context | undefined) ?? ctx;
-  const useSite = (ctx as any)[symbols.shadow] ? (Object.getPrototypeOf(ctx) as Context) : ctx;
+  const defSite = getDefSite(ctx);
+  const useSite = getUseSite(ctx);
   const proxy = new Proxy(value, {
     get: (target, prop, receiver) => {
       if (prop === symbols.original) return target;
@@ -202,7 +213,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       // contains `.` reaches the entry `provide()` stored under `:` (P19).
       const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`);
       if (associated && useSite.reflect.props[associated]) {
-        return Reflect.get(ctx, associated, withProp(ctx, symbols.receiver, receiver));
+        return (ctx.reflect as any).getAssociated(ctx, associated, receiver);
       }
       let shadow: any, innerValue: any;
       const desc = getPropertyDescriptor(target, prop);
@@ -214,10 +225,10 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       const innerTracker = innerValue?.[symbols.tracker];
       if (innerTracker) {
-        return createTraceable(useSite, innerValue, innerTracker);
+        return createTraceable(ctx, innerValue, innerTracker);
       } else if (!tracker.noShadow && typeof innerValue === 'function') {
         shadow ??= createShadow(useSite, target, tracker.property, receiver);
-        return createShadowMethod(useSite, innerValue, receiver, shadow);
+        return createShadowMethod(ctx, innerValue, receiver, shadow);
       } else {
         return innerValue;
       }
@@ -231,7 +242,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`);
       if (associated && useSite.reflect.props[associated]) {
-        return Reflect.set(ctx, associated, value, withProp(ctx, symbols.receiver, receiver));
+        return (ctx.reflect as any).setAssociated(ctx, associated, value, receiver);
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver);
       return Reflect.set(target, prop, value, shadow);
