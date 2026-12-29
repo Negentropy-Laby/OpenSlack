@@ -170,10 +170,13 @@ export function locate(
   scope: Context = ctx,
 ): { fiber?: Fiber; impl?: Impl } | undefined {
   name = normalizeServiceName(name);
-  const key = scope[symbols.isolate][name];
-  if (key !== ctx[symbols.isolate][name]) {
+  const defKey = ctx[symbols.isolate][name];
+  const scopeKey = scope[symbols.isolate][name];
+  const explicitScope = (scope as any)[symbols.shadowScope] === true;
+  const key = explicitScope ? scopeKey : defKey;
+  if (explicitScope && scopeKey !== defKey) {
     if (!(name in ctx.fiber.inject)) return;
-    const impl = scope.reflect.store[key];
+    const impl = scope.reflect.store[scopeKey];
     return impl ? { impl } : undefined;
   }
   let table = ctx[symbols.isolate];
@@ -345,15 +348,7 @@ export class ReflectService {
     const def = this.props[name];
     if (!def) return false;
     if (def.type === 'accessor') return true;
-    const defSite = getDefSite(ctx);
-    let impl: Impl | undefined;
-    if (!defSite.fiber.runtime) {
-      const explicitScope = (ctx as any)[symbols.shadowScope] === true;
-      const scope = explicitScope ? ctx : defSite;
-      impl = this.store[scope[symbols.isolate][name]];
-    } else {
-      impl = locate(defSite, name, ctx)?.impl;
-    }
+    const impl = this._lookupImpl(name, false, ctx);
     return !!impl && impl.ctx.fiber.state === FiberState.ACTIVE;
   }
 
@@ -365,17 +360,24 @@ export class ReflectService {
    * fiber is currently active.
    * @returns the service value, or `undefined` when not (yet) provided.
    */
-  get(name: string, strict = true) {
-    return getTraceable(this.ctx, this._getImpl(name, strict)?.value);
+  get(name: string, strict = true, origin: Context = this.ctx) {
+    return getTraceable(origin, this._lookupImpl(name, strict, origin)?.value);
   }
 
-  _getImpl(name: string, strict = true) {
+  private _lookupImpl(name: string, strict: boolean, origin: Context): Impl | undefined {
     name = normalizeServiceName(name);
-    const key = this.ctx[symbols.isolate][name];
-    const impl = key && this.store[key];
+    const defSite = getDefSite(origin);
+    const explicitScope = (origin as any)[symbols.shadowScope] === true;
+    const scope = explicitScope ? origin : defSite;
+    const key = scope[symbols.isolate][name];
+    const impl = key ? this.store[key] : undefined;
     if (!impl) return;
     if (strict && impl.ctx.fiber.state !== FiberState.ACTIVE) return;
     return impl;
+  }
+
+  _getImpl(name: string, strict = true, origin: Context = this.ctx) {
+    return this._lookupImpl(name, strict, origin);
   }
 
   /**
@@ -416,7 +418,11 @@ export class ReflectService {
    */
   provide(name: string, value?: any, check?: () => boolean) {
     name = normalizeServiceName(name);
-    return this.ctx.fiber.effect(
+    const owner = (this.ctx as any)[symbols.shadowScope] === true ? this.ctx : getDefSite(this.ctx);
+    if (getPropertyDescriptor(owner, name)) {
+      throw new Error(`property "${name}" already exists on the context`);
+    }
+    return owner.fiber.effect(
       () => {
         const previousProp = this.props[name];
         if (previousProp && previousProp.type !== 'service') {
@@ -424,15 +430,15 @@ export class ReflectService {
         }
         this.props[name] = { type: 'service' };
 
-        const root = this.ctx[symbols.root];
+        const root = owner[symbols.root];
         const previousIsolate = root[symbols.isolate][name];
         root[symbols.isolate][name] ??= Symbol(name);
-        const key = this.ctx[symbols.isolate][name];
+        const key = owner[symbols.isolate][name];
         const impl: Impl = {
           uid: ++this._implCounter,
           name,
           value,
-          ctx: this.ctx,
+          ctx: owner,
           check,
           isolate: key,
           dependents: new Set(),
@@ -444,10 +450,10 @@ export class ReflectService {
           );
         }
         this.store[key] = impl;
-        this.ctx.fiber.provisions.add(impl);
+        owner.fiber.provisions.add(impl);
         const dispose = async () => {
           if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
-          this.ctx.isolate(name, impl.isolate).reflect.notify([name]);
+          owner.isolate(name, impl.isolate).reflect.notify([name]);
           // Retired bindings cannot gain new dependents. Wait only for their
           // cleanup, even if a fiber has left the registry or starts a new load.
           // Yield even without direct dependents so child cleanup can still
@@ -458,7 +464,7 @@ export class ReflectService {
           });
           impl.release = undefined;
           // ensure self access before dependencies cleanup
-          this.ctx.fiber.provisions.delete(impl);
+          owner.fiber.provisions.delete(impl);
           const stillProvided = Reflect.ownKeys(this.store).some(
             (key) => this.store[key as symbol]?.name === name,
           );
@@ -467,12 +473,12 @@ export class ReflectService {
           }
         };
         try {
-          if (this.ctx.fiber.state === FiberState.ACTIVE) {
+          if (owner.fiber.state === FiberState.ACTIVE) {
             this.notify([name]);
           }
         } catch (error) {
           if (this.store[key] === impl) delete this.store[key];
-          this.ctx.fiber.provisions.delete(impl);
+          owner.fiber.provisions.delete(impl);
           if (previousImpl) this.store[key] = previousImpl;
           if (previousIsolate === undefined) delete root[symbols.isolate][name];
           else root[symbols.isolate][name] = previousIsolate;
@@ -650,6 +656,12 @@ export function createContextProxy<T extends object>(
   });
   holder.proxy = proxy;
   const reflect = getReflect();
+  Object.defineProperty(target, symbols.scope, {
+    value: proxy,
+    enumerable: false,
+    configurable: true,
+    writable: false,
+  });
   if (reflect) {
     contextReflect.set(target, reflect);
     contextReflect.set(proxy, reflect);

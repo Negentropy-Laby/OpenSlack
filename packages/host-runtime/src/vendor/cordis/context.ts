@@ -99,14 +99,28 @@ class ContextImpl {
   extend(meta = {}): this {
     const shadow = Reflect.getOwnPropertyDescriptor(this, symbols.shadow)?.value;
     const reflect = contextReflect.get(this);
-    let self: object = Object.create(this);
+    const self: object = Object.create(this);
     for (const prop of Reflect.ownKeys(meta)) {
       Object.defineProperty(self, prop, Reflect.getOwnPropertyDescriptor(meta, prop)!);
     }
     if (shadow) {
-      self = Object.assign(Object.create(self), {
-        [symbols.shadow]: shadow,
-        ...(Object.hasOwn(meta, symbols.isolate) ? { [symbols.shadowScope]: true } : {}),
+      Object.defineProperties(self, {
+        [symbols.shadow]: {
+          value: shadow,
+          enumerable: false,
+          configurable: true,
+          writable: true,
+        },
+        ...(Object.hasOwn(meta, symbols.isolate)
+          ? {
+              [symbols.shadowScope]: {
+                value: true,
+                enumerable: false,
+                configurable: true,
+                writable: true,
+              },
+            }
+          : {}),
       });
     }
     return createContextProxy(self, () => reflect) as this;

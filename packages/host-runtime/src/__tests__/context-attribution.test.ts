@@ -186,4 +186,114 @@ describe('Cordis context attribution boundaries', () => {
     expect(() => iso.isolatedOnly).toThrow();
     expect('isolatedOnly' in root).toBe(true);
   });
+
+  it('keeps a non-root provider dependency in its definition scope for isolated consumers', async () => {
+    const root = new Context() as any;
+    root.provide('dep', { which: 'root' });
+    class ProviderFoo extends Service {
+      constructor(ctx: any) {
+        super(ctx, 'foo');
+      }
+      read() {
+        return {
+          property: (this.ctx as any).dep.which,
+          explicit: (this.ctx as any).get('dep').which,
+        };
+      }
+    }
+    await root.plugin({
+      name: 'provider',
+      inject: ['dep'],
+      apply(ctx: any) {
+        new ProviderFoo(ctx);
+      },
+    });
+    const iso = root.isolate('dep');
+    iso.provide('dep', { which: 'isolated' });
+    let result: unknown;
+    await iso.plugin({
+      inject: ['foo'],
+      apply(ctx: any) {
+        result = ctx.foo.read();
+      },
+    });
+    expect(result).toEqual({ property: 'root', explicit: 'root' });
+  });
+
+  it('keeps effect and reflect services on a scope derived from a service shadow', async () => {
+    const root = new Context() as any;
+    let derivedOn: unknown;
+    let cleanupCount = 0;
+    class Outer extends Service {
+      constructor(ctx: any) {
+        super(ctx, 'outer');
+      }
+      derive() {
+        const derived = this.ctx.extend({ marker: true }) as any;
+        derived.effect(() => () => {
+          cleanupCount += 1;
+        });
+        derivedOn = typeof derived.on;
+        return derived.marker;
+      }
+      getDep() {
+        return this.ctx.get('available');
+      }
+    }
+    root.provide('available', { ok: true });
+    new Outer(root);
+    let marker: unknown;
+    const consumer = await root.plugin({
+      inject: ['outer'],
+      apply(ctx: any) {
+        marker = ctx.outer.derive();
+      },
+    });
+    expect(marker).toBe(true);
+    expect(derivedOn).toBe('function');
+    expect(root.outer.getDep()).toEqual({ ok: true });
+    await consumer.dispose();
+    expect(cleanupCount).toBe(1);
+  });
+
+  it('registers a Service constructed from a shadow context on the provider fiber', async () => {
+    const root = new Context() as any;
+    class Inner extends Service {
+      constructor(ctx: any) {
+        super(ctx, 'innerFromShadow');
+      }
+    }
+    class Outer extends Service {
+      constructor(ctx: any) {
+        super(ctx, 'outerMaker');
+      }
+      make() {
+        return new Inner(this.ctx);
+      }
+    }
+    const provider = await root.plugin((ctx: any) => {
+      new Outer(ctx);
+    });
+    const consumer = await root.plugin({
+      inject: ['outerMaker'],
+      apply(ctx: any) {
+        ctx.outerMaker.make();
+      },
+    });
+    await consumer.dispose();
+    expect(root.get('innerFromShadow', false)).toBeInstanceOf(Inner);
+    await provider.dispose();
+    expect(root.get('innerFromShadow', false)).toBeUndefined();
+  });
+
+  it('rejects providing names that already exist as real context properties', () => {
+    const root = new Context() as any;
+    const storeBefore = Reflect.ownKeys(root.reflect.store);
+    for (const name of ['logger', 'events', 'on', 'constructor', 'toString']) {
+      expect(() => root.provide(name, { fake: true }), name).toThrow();
+    }
+    expect(typeof root.logger).toBe('function');
+    expect(typeof root.logger.error).toBe('function');
+    expect(Reflect.ownKeys(root.reflect.store)).toEqual(storeBefore);
+  });
 });

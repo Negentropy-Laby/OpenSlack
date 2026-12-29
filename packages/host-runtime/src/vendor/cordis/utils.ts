@@ -64,6 +64,7 @@ export const symbols = {
   // internal symbols
   shadow: Symbol.for('cordis.shadow'),
   shadowScope: Symbol.for('cordis.shadowScope'),
+  scope: Symbol.for('cordis.scope'),
   caller: Symbol.for('cordis.caller'),
   receiver: Symbol.for('cordis.receiver'),
   original: Symbol.for('cordis.original'),
@@ -190,7 +191,7 @@ export function getDefSite(ctx: Context): Context {
 
 /** Return the consuming context that owns effects and intercepts. */
 export function getUseSite(ctx: Context): Context {
-  return (ctx as any)[symbols.shadow] ? (Object.getPrototypeOf(ctx) as Context) : ctx;
+  return ((ctx as any)[symbols.scope] as Context | undefined) ?? ctx;
 }
 
 // `ctx` may be a shadow, i.e. a pair of:
