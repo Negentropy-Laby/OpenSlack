@@ -276,7 +276,13 @@ export class RegistryService {
     const key = this.resolve(plugin);
     const runtime = key && this._internal.get(key);
     if (!runtime) return;
-    this._internal.delete(key);
+    return this.deleteRuntime(runtime);
+  }
+
+  /** Remove one exact runtime identity without touching a newer registration of the same callback. */
+  async deleteRuntime(runtime: PluginRuntime): Promise<PluginRuntime | undefined> {
+    if (this._internal.get(runtime.callback) !== runtime) return;
+    this._internal.delete(runtime.callback);
     const fibers = [...runtime.fibers];
     runtime.fibers.clear();
     const results = await Promise.allSettled(
@@ -340,6 +346,7 @@ export class RegistryService {
     config?: any,
     getOuterStack = buildOuterStack(),
     onConstruct?: (fiber: Fiber) => void,
+    runDisposer?: (callback: () => unknown) => unknown,
   ) {
     // check if it's a valid plugin
     const resolved = this._resolvePlugin(plugin);
@@ -375,6 +382,7 @@ export class RegistryService {
         resolved.Config,
         resolved.name,
         onConstruct,
+        runDisposer,
       );
       const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>;
       wrapped.then = (onFulfilled, onRejected) => {

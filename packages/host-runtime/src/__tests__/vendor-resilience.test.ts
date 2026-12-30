@@ -415,4 +415,75 @@ describe('Cordis lifecycle resilience', () => {
       configurable: true,
     });
   });
+
+  it('closes an async generator whose iteration fails without epoch cancellation', async () => {
+    const ctx = new Context() as any;
+    let closed = false;
+    const wrapper = ctx.effect(async function* () {
+      try {
+        yield 42 as never;
+        await Promise.resolve();
+      } finally {
+        closed = true;
+      }
+    });
+    try {
+      await wrapper;
+    } catch {
+      // The effect rejection is logged; this test asserts iterator closure.
+    }
+    await tick();
+    expect(closed).toBe(true);
+  });
+
+  it('does not delete a newer same-callback runtime registered during registry deletion', async () => {
+    const ctx = new Context() as any;
+    const plugin = (pluginCtx: any) => {
+      pluginCtx.effect(() => () => {});
+    };
+    let registerReplacement = true;
+    ctx.on(
+      'internal/plugin',
+      (fiber: any) => {
+        if (fiber.uid === null && registerReplacement) {
+          registerReplacement = false;
+          void ctx.plugin(plugin);
+        }
+      },
+      { global: true },
+    );
+    await ctx.plugin(plugin);
+    const previousRuntime = ctx.registry.get(plugin);
+    await ctx.registry.delete(plugin);
+    expect(previousRuntime.fibers.length).toBe(0);
+    const currentRuntime = ctx.registry.get(plugin);
+    expect(currentRuntime).toBeDefined();
+    expect(currentRuntime).not.toBe(previousRuntime);
+    expect(currentRuntime.fibers.length).toBe(1);
+    await ctx.registry.delete(plugin);
+  });
+
+  it('does not use inherited Object.prototype values as exporter level thresholds', () => {
+    const ctx = new Context() as any;
+    const delivered: string[] = [];
+    ctx.logger.exporter({
+      levels: { default: 0 },
+      export(message: { args: unknown[] }) {
+        delivered.push(String(message.args[0]));
+      },
+    });
+    const named = ctx.logger('constructor');
+    named.info('must-be-filtered');
+    ctx.logger('worker').info('also-filtered');
+    expect(delivered).toEqual([]);
+    const allowed: string[] = [];
+    ctx.logger.exporter({
+      levels: { constructor: 2, default: 0 },
+      export(message: { args: unknown[] }) {
+        allowed.push(String(message.args[0]));
+      },
+    });
+    named.info('explicitly-allowed');
+    expect(allowed).toEqual(['explicitly-allowed']);
+  });
 });

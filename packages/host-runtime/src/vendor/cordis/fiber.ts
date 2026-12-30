@@ -311,6 +311,7 @@ export class Fiber {
     public readonly configSchema?: StandardSchemaV1,
     public readonly pluginName?: string,
     onConstruct?: (fiber: Fiber) => void,
+    private readonly _runDisposer?: (callback: () => unknown) => unknown,
   ) {
     this.config = config;
     const collect = (dispose: Disposable) => {
@@ -345,11 +346,9 @@ export class Fiber {
         return async () => {
           this.uid = null;
           emitPluginDisposed(this.context, this);
-          if (this.ctx.registry.has(runtime.callback)) {
-            remove();
-            if (!runtime.fibers.length) {
-              await this.ctx.registry.delete(runtime.callback);
-            }
+          remove();
+          if (!runtime.fibers.length) {
+            await this.ctx.registry.deleteRuntime(runtime);
           }
           this._setEpoch(INACTIVE);
           // A PENDING fiber can already own effects registered by an
@@ -435,6 +434,10 @@ export class Fiber {
     return this._error;
   }
 
+  private _withDisposerContext<T>(callback: () => T): T {
+    return this._runDisposer ? (this._runDisposer(callback) as T) : callback();
+  }
+
   /**
    * Throw if the fiber has already been disposed.
    *
@@ -460,7 +463,7 @@ export class Fiber {
       const lateCleanup = (value: unknown) => {
         if (typeof value === 'function') {
           void Promise.resolve()
-            .then(() => runDisposable(value as Disposable))
+            .then(() => this._withDisposerContext(() => runDisposable(value as Disposable)))
             .catch((error) => this.ctx.logger.error(error));
         } else if (!isNullable(value)) {
           this.ctx.logger.error(new TypeError('Invalid effect'));
@@ -514,6 +517,7 @@ export class Fiber {
         runner.setupKind = 'iterator';
         const iter = effect[Symbol.asyncIterator]();
         let closing = false;
+        let completed = false;
         const close = () => {
           if (closing) return;
           closing = true;
@@ -536,13 +540,16 @@ export class Fiber {
               if (runner.epoch !== oldEpoch) return;
               const result = await iter.next();
               if (result.done) {
+                completed = true;
                 closing = true;
                 return;
               }
               if (runner.epoch !== oldEpoch) {
                 if (typeof result.value === 'function') {
                   try {
-                    await runDisposable(result.value as Disposable);
+                    await this._withDisposerContext(() =>
+                      runDisposable(result.value as Disposable),
+                    );
                   } catch (error) {
                     this.ctx.logger.error(error);
                   }
@@ -554,7 +561,7 @@ export class Fiber {
               safeCollect(result.value);
             }
           } finally {
-            if (runner.epoch !== oldEpoch) close();
+            if (!completed) close();
             if (runner.cancel === close) runner.cancel = undefined;
           }
         })();
@@ -596,7 +603,7 @@ export class Fiber {
         const failures: unknown[] = [];
         for (const disposable of disposables.splice(0).reverse()) {
           try {
-            await runDisposable(disposable);
+            await this._withDisposerContext(() => runDisposable(disposable));
           } catch (error) {
             failures.push(error);
           }
@@ -614,7 +621,7 @@ export class Fiber {
       collect: (dispose) => {
         if (!runner.epoch) {
           void Promise.resolve()
-            .then(() => runDisposable(dispose))
+            .then(() => this._withDisposerContext(() => runDisposable(dispose)))
             .catch((error) => this.ctx.logger.error(error));
           return;
         }
@@ -661,21 +668,43 @@ export class Fiber {
     };
 
     const finalizeDisposal = (callback: () => void | Promise<void>) => {
+      let resolve!: () => void;
+      let reject!: (reason?: unknown) => void;
+      const pending = new Promise<void>((resolvePromise, rejectPromise) => {
+        resolve = resolvePromise;
+        reject = rejectPromise;
+      });
+      // Internal re-entrant callers can observe failures; keep the wrapper's
+      // own pending promise marked handled even if the caller throws.
+      void pending.catch(() => {});
+      inFlight = pending;
+      const clear = () => {
+        removeWrapper();
+        if (inFlight === pending) inFlight = undefined;
+      };
       let result: void | Promise<void>;
       try {
         result = callback();
       } catch (error) {
-        removeWrapper();
+        clear();
+        reject(error);
         throw error;
       }
       if (isObject(result) && 'then' in result) {
-        const pending = Promise.resolve(result).finally(() => {
-          removeWrapper();
-          if (inFlight === pending) inFlight = undefined;
-        });
-        return (inFlight = pending);
+        Promise.resolve(result).then(
+          () => {
+            clear();
+            resolve();
+          },
+          (error: unknown) => {
+            clear();
+            reject(error);
+          },
+        );
+        return pending;
       }
-      removeWrapper();
+      clear();
+      resolve();
       return result;
     };
 
@@ -798,7 +827,7 @@ export class Fiber {
 
   private _getState() {
     if (this.uid === null) return FiberState.DISPOSED;
-    if (this._error) return FiberState.FAILED;
+    if (this._error !== undefined) return FiberState.FAILED;
     if (this._runner.epoch !== INACTIVE) return FiberState.ACTIVE;
     return FiberState.PENDING;
   }
@@ -856,9 +885,12 @@ export class Fiber {
 
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch;
-    if (epoch === oldEpoch) return;
+    if (epoch === oldEpoch) {
+      if (this.uid === null) this._wakeUnload?.();
+      return;
+    }
     this._runner.epoch = epoch;
-    if (this._error) {
+    if (this._error !== undefined) {
       if (epoch === INACTIVE) return;
       // A dependency change starts a genuinely new load attempt.
       this._error = undefined;
@@ -1006,7 +1038,7 @@ export class Fiber {
         await composeError(async (info) => {
           await Promise.resolve();
           info.error = new Error();
-          await runDisposable(dispose);
+          await this._withDisposerContext(() => runDisposable(dispose));
         }, this._runner.getOuterStack);
       } catch (reason) {
         this.ctx.logger.error(reason);
@@ -1051,7 +1083,7 @@ export class Fiber {
     while (this.inertia) {
       await this.inertia;
     }
-    if (this._error) throw this._error;
+    if (this._error !== undefined) throw this._error;
     return this;
   }
 

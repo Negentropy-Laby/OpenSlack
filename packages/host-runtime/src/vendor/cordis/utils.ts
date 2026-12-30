@@ -171,6 +171,10 @@ function createShadow(useSite: Context, target: any, property: string | undefine
   if (!property) return receiver;
   const value = getPropertyDescriptor(target, property)?.value;
   if (!value) return receiver;
+  if ((value as any)[symbols.shadowScope] === true) {
+    const explicitScope = value as Context;
+    return withProp(receiver, property, explicitScope.extend({ [symbols.shadow]: explicitScope }));
+  }
   const defSite = (value[symbols.shadow] as Context | undefined) ?? value;
   return withProp(receiver, property, useSite.extend({ [symbols.shadow]: defSite }));
 }
@@ -279,19 +283,44 @@ interface StackInfo {
 }
 
 function handleError(info: StackInfo, reason: any, getOuterStack: () => string[]): never {
-  const innerLines = info.error.stack!.split('\n');
+  let innerLines: string[] = [];
+  try {
+    innerLines = (info.error.stack ?? new Error().stack ?? '').split('\n');
+  } catch {
+    // Malformed stack state still uses the outer frames below.
+  }
 
-  // malformed error
-  if (typeof reason?.stack !== 'string') {
-    const outerError = new Error(reason);
-    const lines = outerError.stack!.split('\n');
+  let reasonStack: string | undefined;
+  try {
+    if (typeof reason?.stack === 'string') reasonStack = reason.stack;
+  } catch {
+    // Hostile stack getters are replaced by a normal Error below.
+  }
+
+  if (reasonStack === undefined) {
+    const outerError = new Error(safeErrorText(reason));
+    try {
+      Object.defineProperty(outerError, 'cause', {
+        value: reason,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+      });
+    } catch {
+      // The original reason is optional metadata.
+    }
+    const lines = (outerError.stack ?? `Error: ${outerError.message}`).split('\n');
     lines.splice(1, Infinity, ...getOuterStack());
-    outerError.stack = lines.join('\n');
+    try {
+      outerError.stack = lines.join('\n');
+    } catch {
+      // Keep the freshly created Error even if its stack is read-only.
+    }
     throw outerError;
   }
 
   // long stack trace
-  const lines: string[] = reason.stack.split('\n');
+  const lines: string[] = reasonStack.split('\n');
   let index = lines.indexOf(innerLines[2]);
   if (index === -1) throw reason;
 
@@ -307,6 +336,14 @@ function handleError(info: StackInfo, reason: any, getOuterStack: () => string[]
     // Frozen or accessor-only stacks keep the original error identity.
   }
   throw reason;
+}
+
+function safeErrorText(reason: unknown): string {
+  try {
+    return String(reason);
+  } catch {
+    return 'Unknown error';
+  }
 }
 
 /** Run a callback and splice outer call-site frames into thrown async errors. */

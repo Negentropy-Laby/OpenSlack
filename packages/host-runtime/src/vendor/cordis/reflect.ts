@@ -175,7 +175,6 @@ export function locate(
   const explicitScope = (scope as any)[symbols.shadowScope] === true;
   const key = explicitScope ? scopeKey : defKey;
   if (explicitScope && scopeKey !== defKey) {
-    if (!(name in ctx.fiber.inject)) return;
     const impl = scope.reflect.store[scopeKey];
     return impl ? { impl } : undefined;
   }

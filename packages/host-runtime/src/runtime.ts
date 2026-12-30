@@ -15,17 +15,65 @@ const SAFE_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,95}$/;
 const MAX_DEFINITION_NAME_LENGTH = 256;
 const MAX_METADATA_SERVICE_NAME_LENGTH = 128;
 const MAX_VERSION_LENGTH = 128;
-const teardownContext = new AsyncLocalStorage<ReadonlySet<HostRuntime>>();
-const operationContext = new AsyncLocalStorage<ReadonlySet<HostRuntime>>();
+const MAX_INJECT_DEPTH = 32;
+const MAX_INJECT_ENTRIES = 1024;
+interface RuntimeContextToken {
+  readonly runtime: HostRuntime;
+  active: boolean;
+}
 
-function withRuntimeSet<T>(
-  storage: AsyncLocalStorage<ReadonlySet<HostRuntime>>,
+const teardownContext = new AsyncLocalStorage<ReadonlySet<RuntimeContextToken>>();
+const operationContext = new AsyncLocalStorage<ReadonlySet<RuntimeContextToken>>();
+
+function hasActiveRuntime(
+  storage: AsyncLocalStorage<ReadonlySet<RuntimeContextToken>>,
   runtime: HostRuntime,
+): boolean {
+  for (const token of storage.getStore() ?? []) {
+    if (token.active && token.runtime === runtime) return true;
+  }
+  return false;
+}
+
+function runWithRuntimeToken<T>(
+  storage: AsyncLocalStorage<ReadonlySet<RuntimeContextToken>>,
+  token: RuntimeContextToken,
   callback: () => T,
 ): T {
-  const next = new Set(storage.getStore() ?? []);
-  next.add(runtime);
+  const next = new Set<RuntimeContextToken>();
+  for (const candidate of storage.getStore() ?? []) {
+    if (candidate.active) next.add(candidate);
+  }
+  next.add(token);
   return storage.run(next, callback);
+}
+
+function runInTeardownScope<T>(runtime: HostRuntime, callback: () => T): T {
+  const token: RuntimeContextToken = { runtime, active: true };
+  let result: T;
+  try {
+    result = runWithRuntimeToken(teardownContext, token, callback);
+  } catch (error) {
+    token.active = false;
+    throw error;
+  }
+  if (result && (typeof result === 'object' || typeof result === 'function')) {
+    let pending: PromiseLike<unknown> | undefined;
+    try {
+      const then = (result as { then?: unknown }).then;
+      pending =
+        typeof then === 'function' ? (result as unknown as PromiseLike<unknown>) : undefined;
+    } catch {
+      pending = undefined;
+    }
+    if (pending) {
+      return Promise.resolve(pending).finally(() => {
+        token.active = false;
+      }) as T;
+    }
+  }
+  token.active = false;
+  return result;
 }
 
 export type HostRuntimeMode = 'off' | 'cordis';
@@ -221,21 +269,30 @@ function validMetadataServiceName(name: string): boolean {
 function normalizeInjectLayer(
   value: unknown,
   result: Record<string, unknown>,
-  seen: Set<object>,
+  state: { seen: Set<object>; entries: number },
   depth: number,
 ): void {
   if (value === undefined || value === null) return;
-  if (depth > 32) return invalidModule();
+  if (depth > MAX_INJECT_DEPTH) return invalidModule();
   if ((typeof value !== 'object' && typeof value !== 'function') || value === null) {
     return invalidModule();
   }
-  if (seen.has(value)) return invalidModule();
-  seen.add(value);
+  if (state.seen.has(value)) return invalidModule();
+  state.seen.add(value);
 
   if (Array.isArray(value)) {
     if (Object.getPrototypeOf(value) !== Array.prototype) return invalidModule();
     const length = Reflect.getOwnPropertyDescriptor(value, 'length')?.value;
-    if (typeof length !== 'number') return invalidModule();
+    if (
+      typeof length !== 'number' ||
+      !Number.isSafeInteger(length) ||
+      length < 0 ||
+      length > MAX_INJECT_ENTRIES
+    ) {
+      return invalidModule();
+    }
+    state.entries += length;
+    if (state.entries > MAX_INJECT_ENTRIES) return invalidModule();
     for (let index = 0; index < length; index += 1) {
       const descriptor = Reflect.getOwnPropertyDescriptor(value, index);
       if (!descriptor) return invalidModule();
@@ -250,14 +307,17 @@ function normalizeInjectLayer(
 
   if (typeof value === 'function') return invalidModule();
   const prototype = Object.getPrototypeOf(value) as object | null;
-  const decorated = Reflect.getOwnPropertyDescriptor(value, symbols.checkProto)?.value === true;
+  const decorated = hasCheckProto(value);
   if (prototype !== Object.prototype && prototype !== null && !decorated) {
     return invalidModule();
   }
   if (decorated && prototype !== null && prototype !== Object.prototype) {
-    normalizeInjectLayer(prototype, result, seen, depth + 1);
+    normalizeInjectLayer(prototype, result, state, depth + 1);
   }
-  for (const key of Object.keys(value)) {
+  const keys = Object.keys(value);
+  state.entries += keys.length;
+  if (state.entries > MAX_INJECT_ENTRIES) return invalidModule();
+  for (const key of keys) {
     const normalizedName = normalizeMetadataServiceName(key);
     if (!validMetadataServiceName(normalizedName)) return invalidModule();
     const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
@@ -265,6 +325,24 @@ function normalizeInjectLayer(
     const entry = 'value' in descriptor ? descriptor.value : Reflect.get(value, key);
     result[normalizedName] = entry ?? null;
   }
+}
+
+function hasCheckProto(value: object): boolean {
+  const seen = new Set<object>();
+  let current: object | null = value;
+  let depth = 0;
+  while (
+    current !== null &&
+    current !== Object.prototype &&
+    depth <= MAX_INJECT_DEPTH &&
+    !seen.has(current)
+  ) {
+    if (Reflect.getOwnPropertyDescriptor(current, symbols.checkProto) !== undefined) return true;
+    seen.add(current);
+    current = Object.getPrototypeOf(current) as object | null;
+    depth += 1;
+  }
+  return false;
 }
 
 function normalizeMetadataServiceName(name: string): string {
@@ -275,7 +353,7 @@ function snapshotInject(value: unknown): Inject | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object' && typeof value !== 'function') return invalidModule();
   const normalized = Object.create(null) as Record<string, unknown>;
-  normalizeInjectLayer(value, normalized, new Set<object>(), 0);
+  normalizeInjectLayer(value, normalized, { seen: new Set<object>(), entries: 0 }, 0);
   return snapshotValue(normalized) as Inject;
 }
 
@@ -500,7 +578,7 @@ export class HostRuntime {
   }
 
   #assertLifecycleAvailable(): void {
-    if (operationContext.getStore()?.has(this)) {
+    if (hasActiveRuntime(operationContext, this)) {
       throw new HostRuntimeError(
         'HOST_RUNTIME_LIFECYCLE_REENTRANT',
         'Lifecycle mutation cannot be started from inside a runtime operation.',
@@ -511,7 +589,18 @@ export class HostRuntime {
   #enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.#tail
       .catch(() => undefined)
-      .then(() => withRuntimeSet(operationContext, this, operation));
+      .then(() => {
+        const token: RuntimeContextToken = { runtime: this, active: true };
+        try {
+          const value = runWithRuntimeToken(operationContext, token, operation);
+          return Promise.resolve(value).finally(() => {
+            token.active = false;
+          });
+        } catch (error) {
+          token.active = false;
+          throw error;
+        }
+      });
     this.#tail = result.catch(() => undefined);
     this.#operations.add(result);
     const remove = () => {
@@ -526,7 +615,7 @@ export class HostRuntime {
     entry.state = 'closing';
     let result: unknown;
     try {
-      result = withRuntimeSet(teardownContext, this, () => entry.dispose());
+      result = runInTeardownScope(this, () => entry.dispose());
     } catch (error) {
       entry.state = 'disposed';
       this.#services = this.#services.filter((candidate) => candidate !== entry);
@@ -619,7 +708,7 @@ export class HostRuntime {
   async #disposeFiber(fiber: DisposableFiber | undefined): Promise<void> {
     if (!fiber) return;
     try {
-      await withRuntimeSet(teardownContext, this, () => fiber.dispose());
+      await runInTeardownScope(this, () => fiber.dispose());
     } catch (error) {
       try {
         this.#context.logger.error(error);
@@ -641,6 +730,7 @@ export class HostRuntime {
           handle = fiber;
           this.#mountHandles.add(fiber);
         },
+        (callback: () => unknown) => runInTeardownScope(this, callback),
       ) as Fiber | PromiseLike<Fiber>;
       const fiber = await pending;
       if (handle) this.#mountHandles.delete(handle);
@@ -710,6 +800,9 @@ export class HostRuntime {
       throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_REPLACEABLE');
     if (this.#pending.has(id)) throw new HostRuntimeError('HOST_RUNTIME_MODULE_DUPLICATE');
     this.#pending.add(id);
+    previous.transitioning = true;
+    previous.state = 'unloading';
+    previous.lastErrorCode = undefined;
     try {
       return await this.#enqueue(async () => {
         this.#assertNotDisposed();
@@ -717,9 +810,6 @@ export class HostRuntime {
           throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
         }
         const previousFiber = previous.fiber;
-        previous.transitioning = true;
-        previous.state = 'unloading';
-        previous.lastErrorCode = undefined;
         await this.#disposeFiber(previousFiber);
         this.#assertNotDisposed();
 
@@ -825,13 +915,21 @@ export class HostRuntime {
   dispose(): Promise<void> {
     this.#disposed = true;
     const internalRequest =
-      teardownContext.getStore()?.has(this) === true ||
-      operationContext.getStore()?.has(this) === true;
+      hasActiveRuntime(teardownContext, this) || hasActiveRuntime(operationContext, this);
     if (!this.#disposePromise) {
-      this.#disposePromise = new Promise<void>((resolve, reject) => {
-        withRuntimeSet(teardownContext, this, () => {
-          void this.#runDispose().then(resolve, reject);
-        });
+      let resolve!: () => void;
+      let reject!: (reason: unknown) => void;
+      this.#disposePromise = new Promise<void>((resolvePromise, rejectPromise) => {
+        resolve = resolvePromise;
+        reject = rejectPromise;
+      });
+      const token: RuntimeContextToken = { runtime: this, active: true };
+      runWithRuntimeToken(teardownContext, token, () => {
+        void this.#runDispose()
+          .then(resolve, reject)
+          .finally(() => {
+            token.active = false;
+          });
       });
     }
     return internalRequest ? Promise.resolve() : this.#disposePromise;

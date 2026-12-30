@@ -213,11 +213,14 @@ class LoggerImpl implements Logger {
     const ts = Date.now();
     for (const exporter of this.service.exporters.values()) {
       try {
-        const targetLevel =
-          exporter.levels?.[this.name] ??
-          exporter.levels?.default ??
-          this.level ??
-          LoggerLevel.INFO;
+        const levels = exporter.levels;
+        const targetLevel = levels
+          ? Object.hasOwn(levels, this.name)
+            ? (levels[this.name] as number)
+            : Object.hasOwn(levels, 'default')
+              ? (levels.default as number)
+              : (this.level ?? LoggerLevel.INFO)
+          : (this.level ?? LoggerLevel.INFO);
         if (targetLevel < level) continue;
         const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args };
         exporter.export(message);
