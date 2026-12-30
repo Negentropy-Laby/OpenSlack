@@ -26,6 +26,7 @@ const CONSTITUTIONAL_PATHS_POLICY = new URL(
   import.meta.url,
 );
 const CODEOWNERS_PATH = new URL('../../../../.github/CODEOWNERS', import.meta.url);
+const INVARIANTS_PATH = new URL('../../../../.openslack/self/invariants.yaml', import.meta.url);
 const AGENT_GUIDE_MIRRORS = [
   new URL('../../../../AGENTS.md', import.meta.url),
   new URL('../../../../CLAUDE.md', import.meta.url),
@@ -217,6 +218,12 @@ describe('risk zone policy synchronization', () => {
     const constitutionalPathsPolicy = parse(
       readFileSync(CONSTITUTIONAL_PATHS_POLICY, 'utf8'),
     ) as ConstitutionalPathsPolicyFile;
+    const invariants = parse(readFileSync(INVARIANTS_PATH, 'utf8')) as {
+      invariants: Array<{ id: string; paths?: string[] }>;
+    };
+    const redZoneInvariant = invariants.invariants.find(
+      (invariant) => invariant.id === 'red_zone_human_approval',
+    );
     const constitutionalPluginPaths = [
       ...constitutionalPathsPolicy.governance_paths,
       ...constitutionalPathsPolicy.execution_paths,
@@ -233,6 +240,9 @@ describe('risk zone policy synchronization', () => {
     );
     expect(constitutionalPluginPaths).toEqual(expect.arrayContaining([...PLUGIN_TRUST_RED_PATHS]));
     expect(codeownerPatterns).toEqual(expect.arrayContaining([...PLUGIN_TRUST_RED_PATHS]));
+    expect(redZoneInvariant?.paths).toEqual(
+      expect.arrayContaining([...PLUGIN_TRUST_RED_PATHS, 'packages/kernel/src/**']),
+    );
 
     for (const docPath of PLUGIN_TRUST_MIRROR_DOCS) {
       const content = readFileSync(docPath, 'utf8');
