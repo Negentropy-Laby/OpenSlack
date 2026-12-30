@@ -13,7 +13,7 @@ import {
   type LLMPlannerProviderRegistryPort,
 } from '@openslack/operator';
 import type { HostPlanStep, HostPolicyPort } from '@openslack/plugin-api';
-import { HostRuntime, type HostRuntimeMode } from '@openslack/host-runtime';
+import { HostRuntime, HostRuntimeError, type HostRuntimeMode } from '@openslack/host-runtime';
 import {
   lockPathForWorkspace,
   PluginHost,
@@ -41,6 +41,7 @@ export interface OpenSlackCliContext {
   readonly pluginActions: PluginActionRunnerPort;
   readonly operator: OperatorApplicationContext;
   readonly hostRuntime?: HostRuntime;
+  readonly disposeHostRuntime?: () => Promise<void>;
 }
 
 export interface OpenSlackCliContextOptions {
@@ -51,7 +52,7 @@ export interface OpenSlackCliContextOptions {
   readonly conversationStoreAdapter?: ConversationStoreAdapter;
   readonly bundledPlugins?: readonly ReviewedBundledPluginRegistration[];
   readonly resolvePluginActivationEvidence?: ActivationEvidenceResolver;
-  /** Host-owned opt-in for the trusted Cordis runtime; defaults to the explicit environment flag. */
+  /** Host-owned opt-in for the trusted Cordis runtime; shared factories default to off. */
   readonly hostRuntime?: HostRuntimeMode;
 }
 
@@ -76,7 +77,7 @@ export function isHostRuntimeSelectionError(error: unknown): error is HostRuntim
   }
 }
 
-/** Explicit host-owned option wins; the environment is consulted only without it. */
+/** Shared factories honor only the explicit host-owned option; missing means off. */
 export function resolveHostRuntimeMode(
   options: Pick<OpenSlackCliContextOptions, 'hostRuntime'>,
 ): HostRuntimeMode {
@@ -86,10 +87,30 @@ export function resolveHostRuntimeMode(
     }
     return options.hostRuntime;
   }
-  const configured = process.env.OPENSLACK_HOST_RUNTIME;
+  return 'off';
+}
+
+/** CLI bootstrap resolves the environment flag, with an explicit option taking precedence. */
+export function resolveCliHostRuntimeMode(
+  options: Pick<OpenSlackCliContextOptions, 'hostRuntime'>,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): HostRuntimeMode {
+  if (options.hostRuntime !== undefined) return resolveHostRuntimeMode(options);
+  const configured = env.OPENSLACK_HOST_RUNTIME;
   if (configured === undefined || configured === '' || configured === 'off') return 'off';
   if (configured === 'cordis') return 'cordis';
   throw new HostRuntimeSelectionError();
+}
+
+export function isHostRuntimeBootstrapError(
+  error: unknown,
+): error is HostRuntimeSelectionError | HostRuntimeError {
+  if (isHostRuntimeSelectionError(error)) return true;
+  try {
+    return error instanceof HostRuntimeError;
+  } catch {
+    return false;
+  }
 }
 
 function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): OpenSlackCliContext {
@@ -103,7 +124,11 @@ function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): O
       pluginHost: context.pluginHost,
     },
   });
-  return Object.freeze({ ...context, hostRuntime });
+  return Object.freeze({
+    ...context,
+    hostRuntime,
+    disposeHostRuntime: () => hostRuntime.dispose(),
+  });
 }
 
 function buildOpenSlackCliContextGraph(options: OpenSlackCliContextOptions): OpenSlackCliContext {

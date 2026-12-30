@@ -46,11 +46,14 @@ HostRuntime (Cordis Context)
 ```
 
 The default setting is `off`; no Cordis context is created and the existing
-CLI composition is unchanged. The host-owned environment value `cordis`
-enables the runtime. Any other non-empty value fails closed with
+CLI composition is unchanged. Only the CLI entrypoint reads the host-owned
+`OPENSLACK_HOST_RUNTIME` environment value and forwards it as the explicit
+`hostRuntime` option. Shared context factories default to `off` and do not
+read ambient environment, so programmatic callers and qualification tools are
+not affected by it. Invalid CLI selections fail closed with
 `OPENSLACK_HOST_RUNTIME_INVALID` before graph construction or plugin loading.
-A trusted programmatic caller may supply the host-owned `hostRuntime` option;
-it takes precedence over the environment value. The runtime's `context` is a
+When enabled, the returned context exposes `disposeHostRuntime()` for callers
+that own a long-running process. The runtime's `context` is a
 restricted facade with tracked `provide` only, and `runtime.provide()` is the
 host-level service registration path. `activate()`/`replace()` requests are
 serialized with synchronous id reservation. Disposal is preemptive and

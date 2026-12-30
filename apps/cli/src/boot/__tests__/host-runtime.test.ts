@@ -1,11 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { HostRuntimeError } from '@openslack/host-runtime';
 import { describe, expect, it } from 'vitest';
 import {
   createOpenSlackCliContext,
   createWorkspacePluginOpenSlackCliContext,
   HostRuntimeSelectionError,
+  isHostRuntimeBootstrapError,
   isHostRuntimeSelectionError,
+  resolveCliHostRuntimeMode,
   resolveHostRuntimeMode,
 } from '../context.js';
 
@@ -64,28 +67,33 @@ describe('OpenSlack CLI trusted host runtime', () => {
     await workspaceContext.hostRuntime!.dispose();
   });
 
-  it('fails closed on an unknown host-runtime flag and accepts the explicit cordis value', async () => {
+  it('keeps shared factories independent of the environment while CLI resolution validates it', async () => {
     const previous = process.env.OPENSLACK_HOST_RUNTIME;
     try {
       process.env.OPENSLACK_HOST_RUNTIME = 'invalid-runtime';
-      let invalid: unknown;
-      try {
-        createOpenSlackCliContext({ workspaceRoot: '.', openslackVersion: '0.2.0' });
-      } catch (error) {
-        invalid = error;
-      }
+      const context = createOpenSlackCliContext({
+        workspaceRoot: '.',
+        openslackVersion: '0.2.0',
+      });
+      expect(context.hostRuntime).toBeUndefined();
+      expect(resolveHostRuntimeMode({})).toBe('off');
+      expect(() =>
+        resolveCliHostRuntimeMode({}, { OPENSLACK_HOST_RUNTIME: 'invalid-runtime' }),
+      ).toThrow(HostRuntimeSelectionError);
+      const invalid = (() => {
+        try {
+          resolveCliHostRuntimeMode({}, { OPENSLACK_HOST_RUNTIME: 'invalid-runtime' });
+        } catch (error) {
+          return error;
+        }
+      })();
       expect(invalid).toBeInstanceOf(HostRuntimeSelectionError);
       expect(invalid).toMatchObject({
         name: 'HostRuntimeSelectionError',
         code: 'OPENSLACK_HOST_RUNTIME_INVALID',
       });
       process.env.OPENSLACK_HOST_RUNTIME = 'cordis';
-      const context = createOpenSlackCliContext({
-        workspaceRoot: '.',
-        openslackVersion: '0.2.0',
-      });
-      expect(context.hostRuntime).toBeDefined();
-      await context.hostRuntime!.dispose();
+      expect(resolveCliHostRuntimeMode({}, { OPENSLACK_HOST_RUNTIME: 'cordis' })).toBe('cordis');
     } finally {
       if (previous === undefined) delete process.env.OPENSLACK_HOST_RUNTIME;
       else process.env.OPENSLACK_HOST_RUNTIME = previous;
@@ -111,7 +119,9 @@ describe('OpenSlack CLI trusted host runtime', () => {
         hostRuntime: 'cordis',
       });
       expect(cordisContext.hostRuntime).toBeDefined();
-      await cordisContext.hostRuntime!.dispose();
+      expect(cordisContext.disposeHostRuntime).toBeTypeOf('function');
+      await cordisContext.disposeHostRuntime!();
+      expect(cordisContext.hostRuntime!.disposed).toBe(true);
       expect(() =>
         createOpenSlackCliContext({
           workspaceRoot: '.',
@@ -181,6 +191,9 @@ describe('OpenSlack CLI trusted host runtime', () => {
     expect(isHostRuntimeSelectionError(revocable.proxy)).toBe(false);
     expect(isHostRuntimeSelectionError(getter)).toBe(false);
     expect(isHostRuntimeSelectionError(new HostRuntimeSelectionError())).toBe(true);
+    expect(isHostRuntimeBootstrapError(new HostRuntimeSelectionError())).toBe(true);
+    expect(isHostRuntimeBootstrapError(new HostRuntimeError('HOST_RUNTIME_TEST'))).toBe(true);
+    expect(isHostRuntimeBootstrapError(new Error('ordinary'))).toBe(false);
     expect(
       isHostRuntimeSelectionError(
         Object.defineProperty({}, 'code', {
