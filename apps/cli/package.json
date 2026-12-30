@@ -28,6 +28,7 @@
     "@openslack/plugin-api": "workspace:*",
     "@openslack/plugin-host": "workspace:*",
     "@openslack/plugin-testkit": "workspace:*",
+    "@openslack/host-runtime": "workspace:*",
     "@openslack/chat-gateway": "workspace:*",
     "@openslack/collaboration": "workspace:*",
     "@openslack/workflows": "workspace:*",

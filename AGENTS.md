@@ -606,7 +606,9 @@ Agents must treat vague consent, silence, prior approvals, or missing PR numbers
 - **Red**
   - Paths: `AGENTS.md`, `CLAUDE.md`, `.github/**`, `.openslack/policies/**`,
     `.openslack/agents/registry/**`, `.openslack/agents/prompts/**`,
-    `.openslack/self/constitution.md`, `.openslack/self/invariants.yaml`, `packages/kernel/src/**`
+    `.openslack/plugins/**`, `.openslack/plugins.lock`, `.openslack/self/constitution.md`,
+    `.openslack/self/invariants.yaml`, `packages/kernel/src/**`, `packages/plugin-host/**`,
+    `packages/host-runtime/**`
   - Automation: human approval required.
 - **Black**
   - Paths: `.env`, `*.pem`, `*.key`, `secrets/**`, `credentials/**`, private tokens, production

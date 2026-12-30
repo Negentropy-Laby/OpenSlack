@@ -170,6 +170,7 @@ OpenSlack/
 │   ├── mcp-adapter/       # Frozen MCP client business-tool and result contracts
 │   ├── chat-gateway/        # Webhook / Slack projection frontend
 │   ├── agent-runtime/       # Governed tool plane, OpenAI-compatible/Aby providers, runs and evidence
+│   ├── host-runtime/        # Private default-off Cordis runtime for trusted in-process host modules
 │   ├── collaboration/       # Activity, digest, dashboard, handoff, decision, room views
 │   ├── organization-graph/  # Bounded rebuildable graph contracts, store, query, explain, projectors
 │   ├── scenario-runtime/    # Locked declarative scenario packs, capabilities, preview, instance store

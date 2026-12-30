@@ -1,0 +1,32 @@
+{
+  "name": "@openslack/host-runtime",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Trusted in-process Cordis runtime for OpenSlack built-in host modules",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE.cordis",
+    "LICENSE.cosmokit"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "license": "Apache-2.0"
+}

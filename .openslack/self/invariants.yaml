@@ -39,10 +39,15 @@ invariants:
       - '.openslack/policies/**'
       - '.openslack/agents/registry/**'
       - '.openslack/agents/prompts/**'
+      - '.openslack/plugins/**'
+      - '.openslack/plugins.lock'
       - '.openslack/self/constitution.md'
       - '.openslack/self/invariants.yaml'
       - 'packages/policy/src/**'
       - 'packages/self-evolution/src/core/**'
+      - 'packages/kernel/src/**'
+      - 'packages/plugin-host/**'
+      - 'packages/host-runtime/**'
 
   - id: validation_before_merge
     severity: high

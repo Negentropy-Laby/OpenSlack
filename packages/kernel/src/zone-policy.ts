@@ -12,9 +12,11 @@ export const PLUGIN_TRUST_RED_PATHS = [
   '.openslack/plugins.lock',
   // Deliberately protects package metadata, exports, and build wiring in addition to src/**.
   'packages/plugin-host/**',
+  'packages/host-runtime/**',
 ] as const;
 
-const [PLUGIN_CONFIG_GLOB, PLUGIN_LOCK_PATH, PLUGIN_HOST_GLOB] = PLUGIN_TRUST_RED_PATHS;
+const [PLUGIN_CONFIG_GLOB, PLUGIN_LOCK_PATH, PLUGIN_HOST_GLOB, HOST_RUNTIME_GLOB] =
+  PLUGIN_TRUST_RED_PATHS;
 
 export const ZONE_PATTERNS: readonly ZonePatternDefinition[] = [
   {
@@ -44,6 +46,7 @@ export const ZONE_PATTERNS: readonly ZonePatternDefinition[] = [
       '.openslack/self/invariants.yaml',
       'packages/kernel/src/**',
       PLUGIN_HOST_GLOB,
+      HOST_RUNTIME_GLOB,
     ],
   },
   {

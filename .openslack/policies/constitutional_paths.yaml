@@ -25,6 +25,7 @@ execution_paths:
   - 'packages/policy/src/**'
   - 'packages/self-evolution/src/core/**'
   - 'packages/plugin-host/**'
+  - 'packages/host-runtime/**'
 
 amendment_process:
   requires: 'human_approval'

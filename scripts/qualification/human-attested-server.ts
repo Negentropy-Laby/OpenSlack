@@ -47,35 +47,46 @@ async function main(): Promise<void> {
     workspaceRoot: input.workspaceRoot,
     openslackVersion: '0.2.0',
   });
-  const composition = await createOpenSlackHumanAttestedMcpComposition({
-    workspaceRoot: input.workspaceRoot,
-    principalRef: input.principalRef,
-    humanPrincipalAssertion: input.humanPrincipal,
-    workspaceIdAssertion: input.workspaceId,
-  });
-  const context = createOpenSlackMcpContext({
-    workspaceRoot: input.workspaceRoot,
-    operator: application.operator,
-    governedMutations: composition.governedMutations,
-    workflowApprovalAuthority: composition.workflowApprovalAuthority,
-  });
-  let server: OpenSlackMcpServer | undefined = createOpenSlackMcpServer(context, {
-    timeoutMs: 30_000,
-  });
-  const close = async (): Promise<void> => {
-    try {
-      await server?.close();
-    } finally {
-      server = undefined;
-    }
+  let runtimeDisposal: Promise<void> | undefined;
+  const disposeRuntime = (): Promise<void> => {
+    runtimeDisposal ??= application.disposeHostRuntime?.() ?? Promise.resolve();
+    return runtimeDisposal;
   };
-  process.once('SIGINT', close);
-  process.once('SIGTERM', close);
   try {
-    await server.serveStdio();
+    const composition = await createOpenSlackHumanAttestedMcpComposition({
+      workspaceRoot: input.workspaceRoot,
+      principalRef: input.principalRef,
+      humanPrincipalAssertion: input.humanPrincipal,
+      workspaceIdAssertion: input.workspaceId,
+    });
+    const context = createOpenSlackMcpContext({
+      workspaceRoot: input.workspaceRoot,
+      operator: application.operator,
+      governedMutations: composition.governedMutations,
+      workflowApprovalAuthority: composition.workflowApprovalAuthority,
+    });
+    let server: OpenSlackMcpServer | undefined = createOpenSlackMcpServer(context, {
+      timeoutMs: 30_000,
+    });
+    const close = async (): Promise<void> => {
+      try {
+        await server?.close();
+      } finally {
+        server = undefined;
+        await disposeRuntime();
+      }
+    };
+    process.once('SIGINT', close);
+    process.once('SIGTERM', close);
+    try {
+      await server.serveStdio();
+    } finally {
+      process.off('SIGINT', close);
+      process.off('SIGTERM', close);
+      await disposeRuntime();
+    }
   } finally {
-    process.off('SIGINT', close);
-    process.off('SIGTERM', close);
+    await disposeRuntime();
   }
 }
 

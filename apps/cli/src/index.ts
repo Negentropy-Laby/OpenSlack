@@ -27,6 +27,9 @@ import { graphCommands } from './commands/graph.js';
 import {
   createOpenSlackCliContext,
   createWorkspacePluginOpenSlackCliContext,
+  isHostRuntimeBootstrapError,
+  isHostRuntimeSelectionError,
+  resolveCliHostRuntimeMode,
 } from './boot/context.js';
 import { PLUGIN_ACTION_WORKSPACE_LOAD_FAILED } from './boot/plugin-action-runner.js';
 import { getBuildInfo } from './release/build-info.js';
@@ -52,14 +55,44 @@ const workspacePluginRunRequested =
 let applicationContext;
 if (workspacePluginRunRequested) {
   try {
-    applicationContext = await createWorkspacePluginOpenSlackCliContext(contextOptions);
-  } catch {
+    applicationContext = await createWorkspacePluginOpenSlackCliContext({
+      ...contextOptions,
+      hostRuntime: resolveCliHostRuntimeMode({}, process.env),
+    });
+  } catch (error) {
+    if (isHostRuntimeSelectionError(error)) {
+      console.error('OPENSLACK_HOST_RUNTIME_INVALID: expected off or cordis.');
+      process.exit(1);
+    }
+    if (isHostRuntimeBootstrapError(error)) {
+      console.error(
+        'HOST_RUNTIME_BOOTSTRAP_FAILED: trusted host runtime could not be initialized.',
+      );
+      process.exit(1);
+    }
     // Loader findings may contain local paths or untrusted manifest details.
     console.error(`Plugin action failed: ${PLUGIN_ACTION_WORKSPACE_LOAD_FAILED}.`);
     process.exit(1);
   }
 } else {
-  applicationContext = createOpenSlackCliContext(contextOptions);
+  try {
+    applicationContext = createOpenSlackCliContext({
+      ...contextOptions,
+      hostRuntime: resolveCliHostRuntimeMode({}, process.env),
+    });
+  } catch (error) {
+    if (isHostRuntimeSelectionError(error)) {
+      console.error('OPENSLACK_HOST_RUNTIME_INVALID: expected off or cordis.');
+      process.exit(1);
+    }
+    if (isHostRuntimeBootstrapError(error)) {
+      console.error(
+        'HOST_RUNTIME_BOOTSTRAP_FAILED: trusted host runtime could not be initialized.',
+      );
+      process.exit(1);
+    }
+    throw error;
+  }
 }
 const program = new Command();
 
@@ -111,20 +144,37 @@ program.addCommand(graphCommands({ workspaceRoot: applicationContext.workspaceRo
 
 if (enforceStartupStateCompatibility(process.argv)) {
   program.exitOverride();
-  void program.parseAsync(process.argv).catch((error: unknown) => {
+  try {
+    await program.parseAsync(process.argv);
+  } catch (error: unknown) {
     if (error instanceof CommanderError) {
       process.exitCode = error.exitCode;
-      return;
+    } else {
+      console.error(
+        error instanceof WorkflowRunReadError
+          ? renderWorkflowRunReadError(error)
+          : error instanceof Error
+            ? error.message
+            : 'Command failed.',
+      );
+      process.exitCode = 1;
     }
-    console.error(
-      error instanceof WorkflowRunReadError
-        ? renderWorkflowRunReadError(error)
-        : error instanceof Error
-          ? error.message
-          : 'Command failed.',
-    );
+  } finally {
+    await disposeApplicationContext(applicationContext);
+  }
+} else {
+  await disposeApplicationContext(applicationContext);
+}
+
+async function disposeApplicationContext(context: {
+  readonly disposeHostRuntime?: () => Promise<void>;
+}): Promise<void> {
+  try {
+    await context.disposeHostRuntime?.();
+  } catch {
+    console.error('HOST_RUNTIME_DISPOSAL_FAILED: trusted host runtime cleanup failed.');
     process.exitCode = 1;
-  });
+  }
 }
 
 function enforceStartupStateCompatibility(argv: string[]): boolean {

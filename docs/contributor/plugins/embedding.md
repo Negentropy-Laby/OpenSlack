@@ -159,6 +159,13 @@ GitHub clients, credentials, or PRMS implementations. Requested capabilities bec
 effective only after intersection with host and actor allowlists. Approval and CODEOWNER
 evidence remain host-derived current-state facts.
 
+The optional private `@openslack/host-runtime` package provides a Cordis-based
+in-process runtime for trusted built-in host modules only. It is selected by
+the host-owned `OPENSLACK_HOST_RUNTIME=cordis` setting and is off by default.
+It is not part of the public four-package embedding surface, does not accept
+workspace or installed module paths, and does not change the declarative
+`openslack.plugin.v1` contract.
+
 ## Product claim
 
 Describe this as a **public declarative embedding contract with a governed

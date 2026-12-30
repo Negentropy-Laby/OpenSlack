@@ -51,6 +51,15 @@ Trusted bundled code runs in-process because it was explicitly imported and revi
 definitions and their evidence enter only through constructor-owned composition data; the public
 host has no late bundled-registration or rebind method. This trust decision is not a sandbox claim.
 
+The private `@openslack/host-runtime` package is an internal Cordis-based
+service container for trusted built-in modules; it is not a new plugin
+provider kind and does not make `workspace` or `plugin` manifests executable.
+Its default-off `OPENSLACK_HOST_RUNTIME=cordis` opt-in and controlled
+in-memory `replace()` operation are governed by ADR-0006. The runtime has no
+file watcher, package installer, `node:vm`, workspace module loader, or
+agent-callable activation surface. Executable third-party runtime remains
+outside this v1 contract.
+
 ## A3 — Strict JSON Manifest, No Source-Code Extraction
 
 Auto-discovered plugins use a standalone UTF-8 `plugin.json`. The loader must:
