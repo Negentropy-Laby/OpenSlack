@@ -652,6 +652,7 @@ describeOnBashHosts('reviewed Go module verifier', () => {
       addWorkflowCheckpointShadowEvidence(moduleRoot);
       addWorkflowEffectShadowEvidence(moduleRoot);
       addWorkflowBudgetAuthorityEvidence(moduleRoot);
+      addWorkflowHostModuleEvidence(moduleRoot);
       writeServiceConfig(fixture.root, 'pure', {
         capabilities: 'database,distribution,http-openapi,prometheus,worker',
         dockerTarget: 'app',
@@ -681,11 +682,14 @@ describeOnBashHosts('reviewed Go module verifier', () => {
         'checkpoint-shadow-server',
         'effect-shadow-server',
         'budget-authority-server',
+        'host-module-control-server',
       ]) {
         const command = log.split('\n').find((line) => line.includes('--entrypoint /' + binary));
         expect(command).toContain('--network none');
         expect(command).not.toContain('DATABASE_URL=');
       }
+      expect(log).toContain('WORKFLOW_CONTROL_HEALTH_URL=http://127.0.0.1:8086/health/ready');
+      expect(log).toContain('WORKFLOW_CONTROL_HOST_MODULE_DEFAULT_ORIGIN=http://127.0.0.1:8086');
       expect(log).toContain('-qualification-runner-cancel-ack-stability');
       expect(log).toContain('-count=100');
       expect(log).toContain('TestGS9F2MixedOrphanRestartRecovery');
@@ -757,6 +761,7 @@ describeOnBashHosts('reviewed Go module verifier', () => {
       addWorkflowCheckpointShadowEvidence(failureModuleRoot);
       addWorkflowEffectShadowEvidence(failureModuleRoot);
       addWorkflowBudgetAuthorityEvidence(failureModuleRoot);
+      addWorkflowHostModuleEvidence(failureModuleRoot);
       writeServiceConfig(failureFixture.root, 'pure', {
         capabilities: 'database,distribution,http-openapi,prometheus,worker',
         dockerTarget: 'app',
@@ -2269,6 +2274,79 @@ function addWorkflowBudgetAuthorityEvidence(moduleRoot: string): void {
   writeFileSync(
     join(moduleRoot, 'docs/api/budget-authority-openapi.yaml'),
     'openapi: 3.1.0\n',
+    'utf8',
+  );
+}
+
+function addWorkflowHostModuleEvidence(moduleRoot: string): void {
+  for (const directory of [
+    'cmd/host-module-control-server',
+    'docs/api',
+    'internal/hostmodulecontrol',
+    'migrations',
+    'tests/contracts',
+  ]) {
+    mkdirSync(join(moduleRoot, directory), { recursive: true });
+  }
+  writeFileSync(
+    join(moduleRoot, 'cmd/host-module-control-server/main.go'),
+    'package main\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(moduleRoot, 'cmd/host-module-control-server/qualification_test.go'),
+    [
+      'package main',
+      '',
+      'import "testing"',
+      '',
+      'func TestHostModuleControlImageDefaultOff(t *testing.T) {',
+      '\t_ = "WORKFLOW_CONTROL_HOST_MODULE_DEFAULT_ORIGIN"',
+      '}',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  for (const source of [
+    'config.go',
+    'http.go',
+    'memory_store.go',
+    'postgres_store.go',
+    'types.go',
+  ]) {
+    writeFileSync(
+      join(moduleRoot, 'internal/hostmodulecontrol', source),
+      'package hostmodulecontrol\n',
+      'utf8',
+    );
+  }
+  for (const test of [
+    'config_test.go',
+    'http_test.go',
+    'authority_test.go',
+    'postgres_store_test.go',
+  ]) {
+    writeFileSync(
+      join(moduleRoot, 'internal/hostmodulecontrol', test),
+      'package hostmodulecontrol\n',
+      'utf8',
+    );
+  }
+  for (const suffix of ['up', 'down']) {
+    writeFileSync(
+      join(moduleRoot, `migrations/000013_create_host_module_control.${suffix}.sql`),
+      'BEGIN;\nCOMMIT;\n',
+      'utf8',
+    );
+  }
+  writeFileSync(
+    join(moduleRoot, 'docs/api/host-module-control-openapi.yaml'),
+    'openapi: 3.1.0\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(moduleRoot, 'tests/contracts/host_module_control_openapi_contract_test.go'),
+    'package contracts\n\nimport "testing"\n\nfunc TestHostModuleControlOpenAPIContract(t *testing.T) {}\n',
     'utf8',
   );
 }

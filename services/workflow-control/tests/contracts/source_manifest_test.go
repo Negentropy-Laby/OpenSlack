@@ -135,6 +135,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 			"WORKFLOW_RUNNER_EXPLICIT_BINDING_RECONCILIATION",
 			"WORKFLOW_CONTROL_DURABLE_RESUME_SOURCE_FENCE",
 			"WORKFLOW_CONTROL_RECONCILED_ORPHAN_PAUSE",
+			"HOST_MODULE_CONTROL_LOCAL_QUALIFICATION_AUTHORITY",
 		}, "\n") {
 		t.Fatalf("source manifest widened authority: %#v", manifest)
 	}
@@ -457,7 +458,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowGoCheckSource": {
 			Path:   "scripts/go-check.sh",
-			SHA256: "d022b5e9c4fc2940c328f8e7bd89a374354b30aad5f1ac72c3ecaa1423f8b63f",
+			SHA256: "dc216e2ce07d2c8fada202efbd633551206d15698be77f5cdefc5e5d5f9f7719",
 		},
 		"workflowHostedGateSource": {
 			Path:   ".github/workflows/notification-delivery-service.yml",
@@ -779,7 +780,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"goCheckVerifierRegression": {
 			Path:   "packages/workspace/src/__tests__/go-check-script.test.ts",
-			SHA256: "f3720427a64e3650194f1f5255bc2edee20feb0ebe2b2df14ab18ce14bd13de1",
+			SHA256: "c77c59e3002d631b97857a63c4eb7046a94785aa015794d93309feb63a28856c",
 		},
 		"workflowEvidenceFileSource": {
 			Path:   "packages/workflows/src/internal/workflow-evidence-file.ts",
@@ -1023,35 +1024,35 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"hostModuleControlMigrationUp": {
 			Path:   "services/workflow-control/migrations/000013_create_host_module_control.up.sql",
-			SHA256: "9eff866bcc9d889c0be84e159aab489b894b6daf37e09cfb9806865636818555",
+			SHA256: "95c53dfa4108175b4398973ae87affcd85f894efa7f1c8121c54b6fd67cc58df",
 		},
 		"hostModuleControlMigrationDown": {
 			Path:   "services/workflow-control/migrations/000013_create_host_module_control.down.sql",
-			SHA256: "7bf7442acaec74b126c8d2efc3de95493815dba1161d6f188eacd90c584e1ef7",
+			SHA256: "390adcda99cfb6422f8dc9384e7c06c8c97c22047606a05c48341a27e171d40e",
 		},
 		"hostModuleControlServerMain": {
 			Path:   "services/workflow-control/cmd/host-module-control-server/main.go",
-			SHA256: "6908f95630759964bb83278798c8347b81b0a1b719da559a69a5f46c00c5a1c1",
+			SHA256: "3cdf7abea20431996b65375cc2dd63bf3862669178fa137e74559f5034162d56",
 		},
 		"hostModuleControlConfig": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/config.go",
-			SHA256: "e44bee2e5bdd26aa1254f7312766dbb115b234917d9cbf7a1aaa3baed95601ab",
+			SHA256: "ec5e07fe9fb388f649362985c3a7d5c3b0d1bf307c1db735b9612760a48154ef",
 		},
 		"hostModuleControlHTTP": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/http.go",
-			SHA256: "8ffc329b73bebe4e5443c6b7fc572be4bb3a6e64d7464d925cc9a2c2b5d9ac6f",
+			SHA256: "9b9840f0402af34e4f083e815b32cfdb9fe1075a5acb7cbfdf4b64694037cd56",
 		},
 		"hostModuleControlMemoryStore": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/memory_store.go",
-			SHA256: "0cff88c998723e8ff8dd35ca6ddfb618d9f259399bbba8655c3788bba75fb61f",
+			SHA256: "7b7d6e806e8ce620d92d5f1fa999c924b18096f4c0b395834eb2460f158eb145",
 		},
 		"hostModuleControlPostgresStore": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/postgres_store.go",
-			SHA256: "cc08be8e0bab2f7890b087849a293fe3bcd71a81405dbeb87c50ae1abfe50214",
+			SHA256: "f9614a65aea1145d57a1a5208fd2331599462fb43dda3ec3cf60606fdcacb4fd",
 		},
 		"hostModuleControlTypes": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/types.go",
-			SHA256: "ce51720e20761169476517a75395eb1239d1c51ea80447214c02aea92c5d2b4c",
+			SHA256: "5a7a05d71e650cbe017f7fbbdbadf4c5b3331722535b66d93e3fdd65d12ba8c6",
 		},
 	}
 	if !reflect.DeepEqual(manifest.SourceInputs, wantSourceInputs) {
@@ -1120,7 +1121,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"hostModuleControlOpenapi": {
 			Path:   "services/workflow-control/docs/api/host-module-control-openapi.yaml",
-			SHA256: "fce6b3413284faf301d83e70d9ad3f7af33eb606a06ef8402ccd209063a97b5d",
+			SHA256: "1093fecd95b75f7fd7a7faba6210b15709e212c8e16772180ef92eecbe434906",
 		},
 		"workflowRecoveryContractManifest": {
 			Path:   "packages/workflows/contracts/workflow-recovery/v2/manifest.json",
@@ -1141,6 +1142,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		"WORKFLOW_BUDGET_PRODUCTION_INITIAL_POLICY_SOURCE",
 		"WORKFLOW_EFFECT_APPROVAL_AUTHORITY",
 		"WORKFLOW_EFFECT_EXECUTION_AUTHORITY", "WORKFLOW_ROUTING_ALLOWLIST_EXPANSION",
+		"HOST_MODULE_RUNTIME_EXECUTION_AUTHORITY", "HOST_MODULE_PRODUCTION_AUTHORITY",
 	}
 	actualNonClaims := append([]string(nil), manifest.Scope.NonClaims...)
 	sort.Strings(actualNonClaims)

@@ -804,12 +804,19 @@ detect_capabilities() {
     local host_module_evidence
     for host_module_evidence in \
       cmd/host-module-control-server/main.go \
+      cmd/host-module-control-server/qualification_test.go \
       docs/api/host-module-control-openapi.yaml \
       internal/hostmodulecontrol/config.go \
+      internal/hostmodulecontrol/config_test.go \
       internal/hostmodulecontrol/http.go \
+      internal/hostmodulecontrol/http_test.go \
       internal/hostmodulecontrol/memory_store.go \
+      internal/hostmodulecontrol/authority_test.go \
       internal/hostmodulecontrol/postgres_store.go \
+      internal/hostmodulecontrol/postgres_store_test.go \
       internal/hostmodulecontrol/types.go \
+      migrations/000013_create_host_module_control.up.sql \
+      migrations/000013_create_host_module_control.down.sql \
       tests/contracts/host_module_control_openapi_contract_test.go; do
       [[ -f "${module_dir}/${host_module_evidence}" ]] ||
         fail "Workflow Control host-module authority is missing ${host_module_evidence}"
@@ -817,6 +824,9 @@ detect_capabilities() {
     grep -Eq '^func[[:space:]]+TestHostModuleControlOpenAPIContract\(' \
       "${module_dir}/tests/contracts/host_module_control_openapi_contract_test.go" ||
       fail "Workflow Control host-module authority is missing TestHostModuleControlOpenAPIContract"
+    grep -Eq '^func[[:space:]]+TestHostModuleControlImageDefaultOff\(' \
+      "${module_dir}/cmd/host-module-control-server/qualification_test.go" ||
+      fail "Workflow Control host-module authority is missing TestHostModuleControlImageDefaultOff"
   fi
 
   if [[ "${runtime_profile_ref}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then
@@ -2629,6 +2639,46 @@ run_workflow_budget_authority_image_default_off() {
     go test -race ./cmd/budget-authority-server -run '^TestGS9EImageDefaultOff$' -count=1
 }
 
+run_workflow_host_module_image_default_off() {
+  local resource_prefix="$1"
+  local image_tag="$2"
+  local resource_owner="$3"
+  local host_module_container="${resource_prefix}-host-module-control-default-off"
+  local test_container="${resource_prefix}-qualification-host-module-image-default-off"
+  local repository_mount
+  repository_mount="$(docker_path "${staged_repository_dir}")"
+
+  cleanup_containers+=("${resource_owner}|${host_module_container}")
+  docker_cmd_interruptible run -d --pull=never \
+    --name "${host_module_container}" \
+    --label "com.openslack.go-check.run=${resource_owner}" \
+    --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+    --network none \
+    --env WORKFLOW_CONTROL_HEALTH_URL=http://127.0.0.1:8086/health/ready \
+    --entrypoint /host-module-control-server \
+    "${image_tag}" >/dev/null
+  require_resource_owned container "${host_module_container}" "${resource_owner}"
+  wait_for_healthy_container "${host_module_container}" "Workflow Control host-module default-off"
+
+  cleanup_containers+=("${resource_owner}|${test_container}")
+  docker_cmd_interruptible run --rm --pull=never \
+    --name "${test_container}" \
+    --label "com.openslack.go-check.run=${resource_owner}" \
+    --network "container:${host_module_container}" \
+    --env GOTOOLCHAIN=local \
+    --env GOWORK=off \
+    --env GOMODCACHE=/go/pkg/mod \
+    --env GOCACHE=/root/.cache/go-build \
+    --env WORKFLOW_CONTROL_HOST_MODULE_DEFAULT_ORIGIN=http://127.0.0.1:8086 \
+    --mount "type=bind,source=${repository_mount},target=/source,readonly" \
+    --mount "type=volume,source=${MOD_CACHE_VOLUME},target=/go/pkg/mod" \
+    --mount "type=volume,source=${BUILD_CACHE_VOLUME},target=/root/.cache/go-build" \
+    --workdir /source/services/workflow-control \
+    "${GO_IMAGE}" \
+    go test -race ./cmd/host-module-control-server -run '^TestHostModuleControlImageDefaultOff$' -count=1
+}
+
 run_http_smoke() {
   local resource_prefix="$1"
   local image_tag="$2"
@@ -2748,6 +2798,11 @@ run_http_smoke() {
     if [[ "${runtime_profile}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then
       log "verifying Workflow Control GS9-E budget authority image defaults to mutation-off"
       run_workflow_budget_authority_image_default_off \
+        "${resource_prefix}" "${image_tag}" "${resource_owner}"
+    fi
+    if [[ "${runtime_profile}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then
+      log "verifying Workflow Control host-module authority image defaults to disabled"
+      run_workflow_host_module_image_default_off \
         "${resource_prefix}" "${image_tag}" "${resource_owner}"
     fi
     if [[ "${runtime_profile}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then
