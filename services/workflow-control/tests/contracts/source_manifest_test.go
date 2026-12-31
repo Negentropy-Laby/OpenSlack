@@ -139,7 +139,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		t.Fatalf("source manifest widened authority: %#v", manifest)
 	}
 	if len(manifest.ContainerInputs) != 6 || manifest.ContainerInputs["goVersion"] != "1.26.5" ||
-		len(manifest.SourceInputs) != 233 || len(manifest.ContractInputs) != 17 {
+		len(manifest.SourceInputs) != 241 || len(manifest.ContractInputs) != 18 {
 		t.Fatal("source manifest input inventory drifted")
 	}
 	wantSourceInputs := map[string]manifestReference{
@@ -457,7 +457,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowGoCheckSource": {
 			Path:   "scripts/go-check.sh",
-			SHA256: "dc5128fb01c8199fd3059528799f157a170e4ae2ca52dc8be5b173370d6ff9be",
+			SHA256: "d022b5e9c4fc2940c328f8e7bd89a374354b30aad5f1ac72c3ecaa1423f8b63f",
 		},
 		"workflowHostedGateSource": {
 			Path:   ".github/workflows/notification-delivery-service.yml",
@@ -1021,6 +1021,38 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 			Path:   "services/workflow-control/internal/authorityapp/network_mode_test.go",
 			SHA256: "3bae2a9c67c2cd4a51bada5d04d025b85c75b0ec45b6d5709168bb8b97799f98",
 		},
+		"hostModuleControlMigrationUp": {
+			Path:   "services/workflow-control/migrations/000013_create_host_module_control.up.sql",
+			SHA256: "9eff866bcc9d889c0be84e159aab489b894b6daf37e09cfb9806865636818555",
+		},
+		"hostModuleControlMigrationDown": {
+			Path:   "services/workflow-control/migrations/000013_create_host_module_control.down.sql",
+			SHA256: "7bf7442acaec74b126c8d2efc3de95493815dba1161d6f188eacd90c584e1ef7",
+		},
+		"hostModuleControlServerMain": {
+			Path:   "services/workflow-control/cmd/host-module-control-server/main.go",
+			SHA256: "6908f95630759964bb83278798c8347b81b0a1b719da559a69a5f46c00c5a1c1",
+		},
+		"hostModuleControlConfig": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/config.go",
+			SHA256: "e44bee2e5bdd26aa1254f7312766dbb115b234917d9cbf7a1aaa3baed95601ab",
+		},
+		"hostModuleControlHTTP": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/http.go",
+			SHA256: "8ffc329b73bebe4e5443c6b7fc572be4bb3a6e64d7464d925cc9a2c2b5d9ac6f",
+		},
+		"hostModuleControlMemoryStore": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/memory_store.go",
+			SHA256: "0cff88c998723e8ff8dd35ca6ddfb618d9f259399bbba8655c3788bba75fb61f",
+		},
+		"hostModuleControlPostgresStore": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/postgres_store.go",
+			SHA256: "cc08be8e0bab2f7890b087849a293fe3bcd71a81405dbeb87c50ae1abfe50214",
+		},
+		"hostModuleControlTypes": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/types.go",
+			SHA256: "ce51720e20761169476517a75395eb1239d1c51ea80447214c02aea92c5d2b4c",
+		},
 	}
 	if !reflect.DeepEqual(manifest.SourceInputs, wantSourceInputs) {
 		t.Fatalf("source manifest source inputs drifted: %#v", manifest.SourceInputs)
@@ -1085,6 +1117,10 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		"budgetAuthorityOpenapi": {
 			Path:   "services/workflow-control/docs/api/budget-authority-openapi.yaml",
 			SHA256: "cc9159dc76882c89276203157afe2db9ff1eabdb08f4a428063434b7b4952325",
+		},
+		"hostModuleControlOpenapi": {
+			Path:   "services/workflow-control/docs/api/host-module-control-openapi.yaml",
+			SHA256: "fce6b3413284faf301d83e70d9ad3f7af33eb606a06ef8402ccd209063a97b5d",
 		},
 		"workflowRecoveryContractManifest": {
 			Path:   "packages/workflows/contracts/workflow-recovery/v2/manifest.json",
