@@ -8,7 +8,8 @@ observer. It also contains the GS9-E1 budget operational contract mirror and the
 PostgreSQL budget qualification authority, the GS9-F1 runner-v2 transport foundation, the GS9-F2a
 authority-binding contract mirror, and the default-off GS9-F2b runtime-delivery qualification
 profile. GS9-I removes the remaining public TypeScript writer and legacy worker execution paths;
-the six Go servers remain separate entry points with separate configuration and authority boundaries.
+the seven Go servers, including the default-off `host-module-control-server`, remain separate entry
+points with separate configuration and authority boundaries.
 
 The GS7-B service is observational only. It durably records exact TypeScript observations,
 idempotency receipts, parity mismatches, and ambiguous commit outcomes. A mismatch advances the

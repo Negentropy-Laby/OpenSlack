@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/hostmodulecontrol"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/testsupport"
 )
@@ -227,6 +229,20 @@ func TestPostgresStoreCatalogPolicyGenerationAndCanonicalOrdering(t *testing.T) 
 	if err != nil || automatic.Status != hostmodulecontrol.StatusApproved || automatic.HostID != "host-a" {
 		t.Fatalf("automatic transition=%+v err=%v", automatic, err)
 	}
+	if _, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+		TransitionID: automatic.TransitionID, ModuleID: "a", Version: "1.0.0",
+		Action: "replace", HostID: "host-a",
+	}); !errors.Is(err, hostmodulecontrol.ErrNotReplaceable) {
+		t.Fatalf("catalog policy did not take precedence over transition conflict: %v", err)
+	}
+	if _, err := store.CompleteTransition(ctx, "missing", "host-a", 1, "invalid", 0, "", ""); err == nil {
+		t.Fatal("invalid outcome for missing transition was accepted")
+	} else {
+		var domain *hostmodulecontrol.Error
+		if !errors.As(err, &domain) || domain.Status != 400 || domain.Code != "HOST_MODULE_RESULT_INVALID" {
+			t.Fatalf("invalid outcome did not win validation order: %v", err)
+		}
+	}
 	claimed, err := store.ClaimTransition(ctx, automatic.TransitionID, " host-a ", 60)
 	if err != nil || claimed.Status != hostmodulecontrol.StatusClaimed || claimed.HostID != "host-a" ||
 		claimed.LeaseExpiresAt == nil {
@@ -308,5 +324,68 @@ func TestPostgresStoreCatalogPolicyGenerationAndCanonicalOrdering(t *testing.T) 
 		if _, err := store.DecideTransition(ctx, transitionID, false, "different-reference"); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
 			t.Fatalf("different rejection reference accepted: %v", err)
 		}
+	}
+}
+
+type cancelHostModuleCompletionTracer struct {
+	cancel context.CancelFunc
+}
+
+func (tracer *cancelHostModuleCompletionTracer) TraceQueryStart(
+	ctx context.Context,
+	_ *pgx.Conn,
+	data pgx.TraceQueryStartData,
+) context.Context {
+	if tracer.cancel != nil && strings.Contains(data.SQL, "UPDATE host_module_control_transitions") &&
+		strings.Contains(data.SQL, "SET status=$5") {
+		tracer.cancel()
+		tracer.cancel = nil
+	}
+	return ctx
+}
+
+func (*cancelHostModuleCompletionTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {
+}
+
+func TestPostgresStoreCancelledCompletionRollsBackAndKeepsPoolUsable(t *testing.T) {
+	tracer := &cancelHostModuleCompletionTracer{}
+	pool := testsupport.OpenPostgresWithTracer(t, tracer)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	store := hostmodulecontrol.NewPostgresStore(pool, "workspace.host.control.cancel")
+	entry := hostmodulecontrol.CatalogEntry{
+		ModuleID: "test.cancel", Version: "1.0.0", Description: "Cancellation rollback",
+		Digest: "sha256:" + strings.Repeat("a", 64), Replaceable: true, RequiresApproval: false,
+		RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+	}
+	if _, err := store.PutCatalog(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+		TransitionID: "cancel-complete", ModuleID: entry.ModuleID, Version: entry.Version,
+		Action: "activate", HostID: "host-cancel",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimTransition(ctx, "cancel-complete", "host-cancel", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestCtx, requestCancel := context.WithCancel(ctx)
+	tracer.cancel = requestCancel
+	if _, err := store.CompleteTransition(
+		requestCtx, "cancel-complete", "host-cancel", claimed.FencingToken, "applied", 1, "active", "",
+	); err == nil {
+		t.Fatal("cancelled completion unexpectedly succeeded")
+	}
+	unchanged, err := store.GetTransition(ctx, "cancel-complete")
+	if err != nil || unchanged.Status != hostmodulecontrol.StatusClaimed || unchanged.Outcome != "" {
+		t.Fatalf("cancelled completion was not rolled back: %+v err=%v", unchanged, err)
+	}
+	completed, err := store.CompleteTransition(
+		ctx, "cancel-complete", "host-cancel", claimed.FencingToken, "applied", 1, "active", "",
+	)
+	if err != nil || completed.Status != hostmodulecontrol.StatusApplied {
+		t.Fatalf("pool unusable after cancelled completion: %+v err=%v", completed, err)
 	}
 }

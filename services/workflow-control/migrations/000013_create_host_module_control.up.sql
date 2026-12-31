@@ -1,3 +1,12 @@
+BEGIN;
+
+CREATE OR REPLACE FUNCTION host_module_control_reject_immutable_mutation()
+RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'host module control table % is immutable and does not allow UPDATE or DELETE', TG_TABLE_NAME;
+END;
+$$ LANGUAGE plpgsql;
+
 CREATE TABLE host_module_control_catalog (
     workspace_id TEXT NOT NULL,
     module_id TEXT NOT NULL,
@@ -62,3 +71,13 @@ CREATE TABLE host_module_control_desired_state (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (workspace_id, host_id, module_id)
 );
+
+CREATE TRIGGER host_module_control_catalog_immutable
+BEFORE UPDATE OR DELETE ON host_module_control_catalog
+FOR EACH ROW EXECUTE FUNCTION host_module_control_reject_immutable_mutation();
+
+CREATE TRIGGER host_module_control_receipts_immutable
+BEFORE UPDATE OR DELETE ON host_module_control_receipts
+FOR EACH ROW EXECUTE FUNCTION host_module_control_reject_immutable_mutation();
+
+COMMIT;

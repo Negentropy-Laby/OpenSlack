@@ -60,6 +60,17 @@ func (s *MemoryStore) ListCatalog(context.Context) ([]CatalogEntry, error) {
 func (s *MemoryStore) CreateTransition(_ context.Context, request TransitionRequest) (TransitionRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry, ok := s.catalog[CatalogKey(CatalogEntry{ModuleID: request.ModuleID, Version: request.Version})]
+	if !ok {
+		return TransitionRecord{}, NewError(404, "HOST_MODULE_NOT_FOUND", "module version is not in the approved catalog")
+	}
+	if request.Action == "replace" && !entry.Replaceable {
+		return TransitionRecord{}, ErrNotReplaceable
+	}
+	status := StatusApproved
+	if entry.RequiresApproval {
+		status = StatusPendingApproval
+	}
 	if existing, ok := s.transitions[request.TransitionID]; ok {
 		if !RequestMatches(TransitionRequest{
 			TransitionID:   existing.TransitionID,
@@ -74,17 +85,6 @@ func (s *MemoryStore) CreateTransition(_ context.Context, request TransitionRequ
 			return TransitionRecord{}, ErrConflict
 		}
 		return existing, nil
-	}
-	entry, ok := s.catalog[CatalogKey(CatalogEntry{ModuleID: request.ModuleID, Version: request.Version})]
-	if !ok {
-		return TransitionRecord{}, NewError(404, "HOST_MODULE_NOT_FOUND", "module version is not in the approved catalog")
-	}
-	if request.Action == "replace" && !entry.Replaceable {
-		return TransitionRecord{}, ErrNotReplaceable
-	}
-	status := StatusApproved
-	if entry.RequiresApproval {
-		status = StatusPendingApproval
 	}
 	now := s.now()
 	record := TransitionRecord{
@@ -193,6 +193,10 @@ func (s *MemoryStore) ClaimTransition(_ context.Context, transitionID, hostID st
 }
 
 func (s *MemoryStore) CompleteTransition(_ context.Context, transitionID, hostID string, fencingToken int64, outcome string, generation int, observedState, errorCode string) (TransitionRecord, error) {
+	if outcome != "applied" && outcome != "failed" {
+		return TransitionRecord{}, NewError(400, "HOST_MODULE_RESULT_INVALID", "result outcome must be applied or failed")
+	}
+	errorCode = NormalizeCompletionError(outcome, errorCode)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, ok := s.transitions[transitionID]
@@ -200,10 +204,6 @@ func (s *MemoryStore) CompleteTransition(_ context.Context, transitionID, hostID
 		return TransitionRecord{}, ErrNotFound
 	}
 	hostID = NormalizeHostID(hostID)
-	if outcome != "applied" && outcome != "failed" {
-		return TransitionRecord{}, NewError(400, "HOST_MODULE_RESULT_INVALID", "result outcome must be applied or failed")
-	}
-	errorCode = NormalizeCompletionError(outcome, errorCode)
 	if record.Status == StatusApplied || record.Status == StatusFailed {
 		if CompletionMatches(record, hostID, fencingToken, outcome, generation, observedState, errorCode) {
 			return record, nil

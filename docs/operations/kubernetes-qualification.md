@@ -153,7 +153,7 @@ Node binary extracted from the pinned Node image, copies the bundle owner-only
 as UID/GID `65534`, and prints the exact manifest SHA-256 to supply as
 `runtime.bundleManifestSha256` in the workflow-runner Chart.
 
-The current runner live profile qualifies only StatefulSet startup, schema-12
+The current runner live profile qualifies only StatefulSet startup, schema-13
 database attachment, PVC creation, readiness, and Pod replacement:
 
 ```bash
@@ -166,8 +166,9 @@ OPENSLACK_WORKFLOW_CONTROL_DIGEST=sha256:<64 lowercase hex> \
   bun run k8s:qualify workflow-runner
 ```
 
-The migration chain ends at `000012` and the runner profile's current schema
-version is 12; the migration chain has no later version. This is not a full workflow
+The migration chain ends at `000013_create_host_module_control` (which adds the
+host-module authority namespace) and the runner profile's current schema
+version is 13. This is not a full workflow
 crash-recovery qualification: sealed worker job
 execution, mid-run Pod kill/checkpoint restore, and cancellation propagation
 remain separate gates. The profile does verify that scaling to a second replica

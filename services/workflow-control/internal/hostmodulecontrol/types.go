@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -61,6 +63,39 @@ type CatalogEntry struct {
 	RequiredCapabilities []string `json:"requiredCapabilities"`
 	Effects              []string `json:"effects"`
 	Risk                 string   `json:"risk"`
+}
+
+type CatalogEntryInput struct {
+	ModuleID             string   `json:"moduleId"`
+	Version              string   `json:"version"`
+	Description          string   `json:"description"`
+	Digest               string   `json:"digest"`
+	Replaceable          *bool    `json:"replaceable"`
+	RequiresApproval     *bool    `json:"requiresApproval"`
+	RequiredCapabilities []string `json:"requiredCapabilities"`
+	Effects              []string `json:"effects"`
+	Risk                 string   `json:"risk"`
+}
+
+func (input CatalogEntryInput) CatalogEntry() (CatalogEntry, error) {
+	if input.Replaceable == nil || input.RequiresApproval == nil {
+		return CatalogEntry{}, NewError(400, "HOST_MODULE_CATALOG_INVALID", "catalog entry requires replaceable and requiresApproval")
+	}
+	entry := CatalogEntry{
+		ModuleID:             input.ModuleID,
+		Version:              input.Version,
+		Description:          input.Description,
+		Digest:               input.Digest,
+		Replaceable:          *input.Replaceable,
+		RequiresApproval:     *input.RequiresApproval,
+		RequiredCapabilities: input.RequiredCapabilities,
+		Effects:              input.Effects,
+		Risk:                 input.Risk,
+	}
+	if err := ValidateCatalogEntry(entry); err != nil {
+		return CatalogEntry{}, err
+	}
+	return entry, nil
 }
 
 type TransitionRequest struct {
@@ -148,19 +183,19 @@ func NormalizeHostID(value string) string {
 func ValidateCatalogEntry(entry CatalogEntry) error {
 	if !moduleIDPattern.MatchString(entry.ModuleID) || len(entry.ModuleID) > 96 ||
 		!versionPattern.MatchString(entry.Version) || len(entry.Version) > 80 ||
-		len(entry.Description) == 0 || len(entry.Description) > 2000 ||
+		len(entry.Description) == 0 || !validText(entry.Description, 2000) ||
 		!digestPattern.MatchString(entry.Digest) ||
 		entry.RequiredCapabilities == nil || entry.Effects == nil ||
 		(entry.Risk != "low" && entry.Risk != "medium" && entry.Risk != "high") {
 		return NewError(400, "HOST_MODULE_CATALOG_INVALID", "catalog entry is invalid")
 	}
 	for _, capability := range entry.RequiredCapabilities {
-		if len(capability) == 0 || len(capability) > 160 {
+		if len(capability) == 0 || !validText(capability, 160) {
 			return NewError(400, "HOST_MODULE_CATALOG_INVALID", "required capability is invalid")
 		}
 	}
 	for _, effect := range entry.Effects {
-		if len(effect) == 0 || len(effect) > 160 {
+		if len(effect) == 0 || !validText(effect, 160) {
 			return NewError(400, "HOST_MODULE_CATALOG_INVALID", "effect is invalid")
 		}
 	}
@@ -169,14 +204,16 @@ func ValidateCatalogEntry(entry CatalogEntry) error {
 
 func ValidateTransitionRequest(request TransitionRequest) (TransitionRequest, error) {
 	if !transitionIDRe.MatchString(request.TransitionID) ||
+		request.TransitionID == "pending" ||
 		!moduleIDPattern.MatchString(request.ModuleID) || len(request.ModuleID) > 96 ||
 		!versionPattern.MatchString(request.Version) || len(request.Version) > 80 ||
 		(request.Action != "activate" && request.Action != "replace" && request.Action != "deactivate") ||
-		len(request.Reason) > 500 || len(request.WorkflowRunID) > 160 || len(request.WorkflowStepID) > 160 {
+		!validText(request.Reason, 500) || !validText(request.WorkflowRunID, 160) ||
+		!validText(request.WorkflowStepID, 160) || hasControlCharacter(request.HostID) {
 		return request, NewError(400, "HOST_MODULE_REQUEST_INVALID", "transition request is invalid")
 	}
 	request.HostID = NormalizeHostID(request.HostID)
-	if len(request.HostID) > 160 {
+	if !validText(request.HostID, 160) {
 		return request, NewError(400, "HOST_MODULE_REQUEST_INVALID", "hostId is invalid")
 	}
 	return request, nil
@@ -222,6 +259,19 @@ func CompletionMatches(record TransitionRecord, hostID string, fencingToken int6
 
 func CatalogKey(entry CatalogEntry) string {
 	return fmt.Sprintf("%s@%s", entry.ModuleID, entry.Version)
+}
+
+func hasControlCharacter(value string) bool {
+	for _, character := range value {
+		if unicode.IsControl(character) {
+			return true
+		}
+	}
+	return false
+}
+
+func validText(value string, maximumRunes int) bool {
+	return !hasControlCharacter(value) && utf8.RuneCountInString(value) <= maximumRunes
 }
 
 func IsNotFound(err error) bool {

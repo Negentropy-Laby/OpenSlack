@@ -97,6 +97,9 @@ func TestHostModuleControlOpenAPIContract(t *testing.T) {
 				t.Fatalf("protected host-module-control operation is missing required header %s", name)
 			}
 		}
+		if operation.Responses.Value("500") == nil {
+			t.Fatal("protected host-module-control operation is missing internal error response 500")
+		}
 	}
 
 	for route, pathItem := range document.Paths.Map() {
@@ -167,6 +170,41 @@ func TestHostModuleControlOpenAPIContract(t *testing.T) {
 	desired := document.Components.Schemas["DesiredRecord"].Value
 	if !containsString(desired.Required, "generation") {
 		t.Fatalf("DesiredRecord does not require generation: %v", desired.Required)
+	}
+	transitionID := document.Components.Parameters["TransitionIdPath"].Value.Schema.Value
+	if err := transitionID.VisitJSON("pending"); err == nil {
+		t.Fatal("TransitionIdPath accepted the reserved pending identifier")
+	}
+	if err := transitionID.VisitJSON("transition-1"); err != nil {
+		t.Fatalf("TransitionIdPath rejected a valid identifier: %v", err)
+	}
+	catalog := document.Components.Schemas["CatalogEntry"].Value
+	for name, invalid := range map[string]map[string]any{
+		"invalid version": {
+			"moduleId": "test.valid", "version": "latest", "description": "Invalid version",
+			"digest": "sha256:" + strings.Repeat("a", 64), "replaceable": true,
+			"requiresApproval": false, "requiredCapabilities": []any{}, "effects": []any{}, "risk": "low",
+		},
+	} {
+		if err := catalog.VisitJSON(invalid); err == nil {
+			t.Fatalf("CatalogEntry unexpectedly accepted %s", name)
+		}
+	}
+	transitionRequest := document.Components.Schemas["TransitionRequest"].Value
+	for name, invalid := range map[string]map[string]any{
+		"invalid moduleId": {
+			"transitionId": "transition-1", "moduleId": "Bad.Module", "version": "1.0.0", "action": "activate",
+		},
+		"invalid version": {
+			"transitionId": "transition-1", "moduleId": "test.valid", "version": "latest", "action": "activate",
+		},
+		"reserved transitionId": {
+			"transitionId": "pending", "moduleId": "test.valid", "version": "1.0.0", "action": "activate",
+		},
+	} {
+		if err := transitionRequest.VisitJSON(invalid); err == nil {
+			t.Fatalf("TransitionRequest unexpectedly accepted %s", name)
+		}
 	}
 }
 

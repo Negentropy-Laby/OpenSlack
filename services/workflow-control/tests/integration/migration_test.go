@@ -148,13 +148,15 @@ WHERE trigger_schema = current_schema()
 		      ,'workflow_runner_authority_control_acks'
 		      ,'workflow_runner_authority_reconciliations'
 		      ,'workflow_runner_v2_runtime_admissions'
+		      ,'host_module_control_catalog'
+		      ,'host_module_control_receipts'
 	  )
   AND action_timing = 'BEFORE'
   AND event_manipulation IN ('UPDATE','DELETE')`).Scan(&triggerEvents); err != nil {
 		t.Fatalf("count immutable trigger events: %v", err)
 	}
-	if triggerEvents != 71 {
-		t.Fatalf("immutable trigger coverage = %d, want 71 event rows", triggerEvents)
+	if triggerEvents != 75 {
+		t.Fatalf("immutable trigger coverage = %d, want 75 event rows", triggerEvents)
 	}
 }
 
@@ -185,6 +187,62 @@ WHERE table_schema=current_schema() AND table_name IN (
 	}
 	if hostModuleTables != 0 || priorTables != 3 {
 		t.Fatalf("host-module=%d prior=%d", hostModuleTables, priorTables)
+	}
+}
+
+func TestHostModuleControlCatalogAndReceiptsRejectMutation(t *testing.T) {
+	pool := testsupport.OpenPostgres(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+INSERT INTO host_module_control_catalog
+    (workspace_id, module_id, version, description, digest, replaceable, requires_approval,
+     required_capabilities, effects, risk)
+VALUES ('workspace.immutable', 'test.module', '1.0.0', 'Immutable catalog',
+        'sha256:' || repeat('a', 64), true, true, '[]', '[]', 'low')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+UPDATE host_module_control_catalog SET description='changed'
+WHERE workspace_id='workspace.immutable' AND module_id='test.module' AND version='1.0.0'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("catalog update was not rejected as immutable: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+DELETE FROM host_module_control_catalog
+WHERE workspace_id='workspace.immutable' AND module_id='test.module' AND version='1.0.0'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("catalog delete was not rejected as immutable: %v", err)
+	}
+	var description string
+	if err := pool.QueryRow(ctx, `
+SELECT description FROM host_module_control_catalog
+WHERE workspace_id='workspace.immutable' AND module_id='test.module' AND version='1.0.0'`).Scan(&description); err != nil ||
+		description != "Immutable catalog" {
+		t.Fatalf("catalog row changed: description=%q err=%v", description, err)
+	}
+	if _, err := pool.Exec(ctx, `
+INSERT INTO host_module_control_receipts
+    (workspace_id, transition_id, outcome, generation, observed_state, error_code)
+VALUES ('workspace.immutable', 'receipt.immutable', 'applied', 1, 'active', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+UPDATE host_module_control_receipts SET outcome='failed'
+WHERE workspace_id='workspace.immutable' AND transition_id='receipt.immutable'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("receipt update was not rejected as immutable: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+DELETE FROM host_module_control_receipts
+WHERE workspace_id='workspace.immutable' AND transition_id='receipt.immutable'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("receipt delete was not rejected as immutable: %v", err)
+	}
+	var outcome string
+	if err := pool.QueryRow(ctx, `
+SELECT outcome FROM host_module_control_receipts
+WHERE workspace_id='workspace.immutable' AND transition_id='receipt.immutable'`).Scan(&outcome); err != nil || outcome != "applied" {
+		t.Fatalf("receipt row changed: outcome=%q err=%v", outcome, err)
 	}
 }
 

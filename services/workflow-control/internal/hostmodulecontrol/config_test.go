@@ -1,13 +1,23 @@
 package hostmodulecontrol
 
 import (
+	"sort"
 	"strings"
 	"testing"
 	"time"
 )
 
-func environment(values map[string]string) func(string) string {
-	return func(key string) string { return values[key] }
+func environment(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	result := make([]string, 0, len(keys))
+	for _, key := range keys {
+		result = append(result, key+"="+values[key])
+	}
+	return result
 }
 
 func TestLoadConfigDefaultsDisabledModeAndValidatesLoopback(t *testing.T) {
@@ -22,13 +32,40 @@ func TestLoadConfigDefaultsDisabledModeAndValidatesLoopback(t *testing.T) {
 				t.Fatal(err)
 			}
 			if config.Mode != ModeDisabled || config.Enabled() ||
-				config.HTTPBind != "127.0.0.1:8086" || config.ShutdownDeadline != 30*time.Second {
+				config.HTTPBind != "127.0.0.1:8086" || config.BuildSHA != zeroBuildSHA ||
+				config.ShutdownDeadline != 30*time.Second {
 				t.Fatalf("unexpected disabled config: %+v", config)
 			}
 		})
 	}
+	disabledWithRawBindings := map[string]string{
+		"HOST_MODULE_CONTROL_MODE":                ModeDisabled,
+		"HOST_MODULE_CONTROL_SERVICE_BUILD_SHA":   strings.Repeat("f", 64),
+		"HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256": strings.Repeat("e", 64),
+		"HOST_MODULE_CONTROL_WORKSPACE_ID":        "untrusted-workspace",
+		"HOST_MODULE_CONTROL_CALLER_ID":           "untrusted-caller",
+	}
+	disabled, err := LoadConfig(environment(disabledWithRawBindings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disabled.BuildSHA != zeroBuildSHA || disabled.TokenSHA256 != "" || disabled.WorkspaceID != "" || disabled.CallerID != "" {
+		t.Fatalf("disabled mode retained unvalidated bindings: %+v", disabled)
+	}
 	if _, err := LoadConfig(environment(map[string]string{"HOST_MODULE_CONTROL_MODE": "enabled"})); err == nil {
 		t.Fatal("unknown mode was accepted")
+	}
+	if _, err := LoadConfig([]string{"HOST_MODULE_CONTROL_MODEE=disabled"}); err == nil {
+		t.Fatal("misspelled environment variable was silently ignored")
+	}
+	if _, err := LoadConfig([]string{
+		"HOST_MODULE_CONTROL_MODE=disabled",
+		"HOST_MODULE_CONTROL_MODE=disabled",
+	}); err == nil {
+		t.Fatal("duplicate environment variable was accepted")
+	}
+	if _, err := LoadConfig([]string{"HOST_MODULE_CONTROL_MODE=disabled", "UNRELATED=value"}); err != nil {
+		t.Fatalf("unrelated environment variable was rejected: %v", err)
 	}
 	for _, bind := range []string{
 		"0.0.0.0:8086", ":8086", "localhost:8086", "203.0.113.10:8086",

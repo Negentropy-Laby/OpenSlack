@@ -119,7 +119,7 @@ func (s *PostgresStore) CreateTransition(ctx context.Context, request Transition
 	if err != nil {
 		return TransitionRecord{}, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "transition write failed")
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	entry, err := s.getCatalogTx(ctx, tx, request.ModuleID, request.Version)
 	if err != nil {
@@ -315,7 +315,7 @@ func (s *PostgresStore) CompleteTransition(ctx context.Context, transitionID, ho
 	if err != nil {
 		return TransitionRecord{}, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "transition result failed")
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	hostID = NormalizeHostID(hostID)
 	status := StatusApplied
 	if outcome == "failed" {

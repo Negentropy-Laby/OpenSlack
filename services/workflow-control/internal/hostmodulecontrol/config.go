@@ -14,6 +14,7 @@ const (
 	ModeDisabled           = "disabled"
 	ModeLocalQualification = "local-qualification-v1"
 	defaultHTTPBind        = "127.0.0.1:8086"
+	zeroBuildSHA           = "0000000000000000000000000000000000000000000000000000000000000000"
 )
 
 var hex64Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -32,33 +33,39 @@ func (c Config) Enabled() bool {
 	return c.Mode == ModeLocalQualification
 }
 
-func LoadConfig(getenv func(string) string) (Config, error) {
-	config := Config{
-		Mode:             strings.TrimSpace(getenv("HOST_MODULE_CONTROL_MODE")),
-		WorkspaceID:      strings.TrimSpace(getenv("HOST_MODULE_CONTROL_WORKSPACE_ID")),
-		CallerID:         strings.TrimSpace(getenv("HOST_MODULE_CONTROL_CALLER_ID")),
-		BuildSHA:         strings.TrimSpace(getenv("HOST_MODULE_CONTROL_SERVICE_BUILD_SHA")),
-		TokenSHA256:      strings.TrimSpace(getenv("HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256")),
-		HTTPBind:         strings.TrimSpace(getenv("HOST_MODULE_CONTROL_HTTP_BIND")),
-		ShutdownDeadline: 30 * time.Second,
+func LoadConfig(environment []string) (Config, error) {
+	values, err := parseEnvironment(environment)
+	if err != nil {
+		return Config{}, err
 	}
-	if config.HTTPBind == "" {
-		config.HTTPBind = defaultHTTPBind
+	mode := strings.TrimSpace(values["HOST_MODULE_CONTROL_MODE"])
+	if mode == "" {
+		mode = ModeDisabled
 	}
-	if config.Mode == "" {
-		config.Mode = ModeDisabled
-	}
-	if config.Mode != ModeDisabled && config.Mode != ModeLocalQualification {
+	if mode != ModeDisabled && mode != ModeLocalQualification {
 		return Config{}, fmt.Errorf("HOST_MODULE_CONTROL_MODE is invalid")
 	}
-	validatedBind, err := netbind.Validate(config.HTTPBind, "loopback")
+	bind := strings.TrimSpace(values["HOST_MODULE_CONTROL_HTTP_BIND"])
+	if bind == "" {
+		bind = defaultHTTPBind
+	}
+	validatedBind, err := netbind.Validate(bind, "loopback")
 	if err != nil {
 		return Config{}, fmt.Errorf("HOST_MODULE_CONTROL_HTTP_BIND is invalid")
 	}
-	config.HTTPBind = validatedBind
+	config := Config{
+		Mode:             mode,
+		BuildSHA:         zeroBuildSHA,
+		HTTPBind:         validatedBind,
+		ShutdownDeadline: 30 * time.Second,
+	}
 	if !config.Enabled() {
 		return config, nil
 	}
+	config.WorkspaceID = strings.TrimSpace(values["HOST_MODULE_CONTROL_WORKSPACE_ID"])
+	config.CallerID = strings.TrimSpace(values["HOST_MODULE_CONTROL_CALLER_ID"])
+	config.BuildSHA = strings.TrimSpace(values["HOST_MODULE_CONTROL_SERVICE_BUILD_SHA"])
+	config.TokenSHA256 = strings.TrimSpace(values["HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256"])
 	if config.WorkspaceID == "" || len(config.WorkspaceID) > 160 ||
 		config.CallerID == "" || len(config.CallerID) > 160 ||
 		!hex64Pattern.MatchString(config.BuildSHA) ||
@@ -72,4 +79,32 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("token hash is invalid")
 	}
 	return config, nil
+}
+
+func parseEnvironment(environment []string) (map[string]string, error) {
+	allowed := map[string]struct{}{
+		"HOST_MODULE_CONTROL_MODE":                {},
+		"HOST_MODULE_CONTROL_HTTP_BIND":           {},
+		"HOST_MODULE_CONTROL_WORKSPACE_ID":        {},
+		"HOST_MODULE_CONTROL_CALLER_ID":           {},
+		"HOST_MODULE_CONTROL_SERVICE_BUILD_SHA":   {},
+		"HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256": {},
+	}
+	values := make(map[string]string)
+	for _, entry := range environment {
+		name, value, found := strings.Cut(entry, "=")
+		if !found || name == "" {
+			continue
+		}
+		if _, duplicate := values[name]; duplicate {
+			return nil, fmt.Errorf("duplicate environment variable %s", name)
+		}
+		values[name] = value
+		if strings.HasPrefix(name, "HOST_MODULE_CONTROL_") {
+			if _, ok := allowed[name]; !ok {
+				return nil, fmt.Errorf("unknown Host Module Control environment variable %s", name)
+			}
+		}
+	}
+	return values, nil
 }

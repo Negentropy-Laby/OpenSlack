@@ -63,6 +63,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
     post:
       operationId: putCatalogEntry
       security: [{ bearerAuth: [] }]
@@ -86,6 +87,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/desired-state:
     get:
       operationId: getDesiredState
@@ -103,6 +105,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/transitions:
     post:
       operationId: createTransition
@@ -136,6 +139,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/transitions/pending:
     get:
       operationId: listPendingTransitions
@@ -160,6 +164,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/transitions/{transitionId}:
     get:
       operationId: getTransition
@@ -179,6 +184,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/transitions/{transitionId}/approval:
     post:
       operationId: decideTransition
@@ -205,6 +211,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/transitions/{transitionId}/claim:
     post:
       operationId: claimTransition
@@ -234,6 +241,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/transitions/{transitionId}/result:
     post:
       operationId: completeTransition
@@ -265,6 +273,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
 components:
   securitySchemes:
     bearerAuth:
@@ -293,6 +302,7 @@ components:
       schema:
         type: string
         pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$'
+        not: { const: pending }
   responses:
     BadRequest:
       description: Request is malformed, missing a required field, or outside bounds.
@@ -321,6 +331,11 @@ components:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     ServiceUnavailable:
       description: Authority is disabled or its store is not ready.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Internal:
+      description: Authority store or server failed with a non-domain error.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
@@ -371,7 +386,11 @@ components:
           type: string
           pattern: '^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$'
           maxLength: 96
-        version: { type: string, maxLength: 80 }
+        version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
         description: { type: string, minLength: 1, maxLength: 2000 }
         digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
         replaceable: { type: boolean }
@@ -399,8 +418,16 @@ components:
         transitionId:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$'
-        moduleId: { type: string, maxLength: 96 }
-        version: { type: string, maxLength: 80 }
+          not: { const: pending }
+        moduleId:
+          type: string
+          maxLength: 96
+          pattern: '^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$'
+        version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
         action: { enum: [activate, replace, deactivate] }
         workflowRunId: { type: string, maxLength: 160 }
         workflowStepId: { type: string, maxLength: 160 }

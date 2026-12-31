@@ -23,5 +23,6 @@ DROP TABLE host_module_control_desired_state;
 DROP TABLE host_module_control_receipts;
 DROP TABLE host_module_control_transitions;
 DROP TABLE host_module_control_catalog;
+DROP FUNCTION host_module_control_reject_immutable_mutation();
 
 COMMIT;

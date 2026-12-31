@@ -1,6 +1,8 @@
 package hostmodulecontrol
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -9,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const maxBodyBytes = 1 << 20
@@ -17,6 +20,8 @@ const (
 	headerServiceBuild = "X-OpenSlack-Service-Build"
 	headerWorkspace    = "X-OpenSlack-Workspace"
 	headerCaller       = "X-OpenSlack-Caller"
+	readinessTimeout   = 2 * time.Second
+	requestDeadline    = 30 * time.Second
 )
 
 type Server struct {
@@ -51,7 +56,13 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		writeHealth(w, http.StatusOK, "ready")
 		return
 	}
-	if s.store == nil || s.store.Ping(r.Context()) != nil {
+	if s.store == nil {
+		writeHealth(w, http.StatusServiceUnavailable, "not_ready")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
+	defer cancel()
+	if s.store.Ping(ctx) != nil {
 		writeHealth(w, http.StatusServiceUnavailable, "not_ready")
 		return
 	}
@@ -59,10 +70,14 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
+	buildSHA := s.config.BuildSHA
+	if !s.config.Enabled() {
+		buildSHA = zeroBuildSHA
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"service":  "host-module-control",
 		"mode":     s.config.Mode,
-		"buildSha": s.config.BuildSHA,
+		"buildSha": buildSHA,
 	})
 }
 
@@ -76,28 +91,59 @@ func (s *Server) auth(next func(http.ResponseWriter, *http.Request)) http.Handle
 			writeError(w, NewError(503, "HOST_MODULE_CONTROL_NOT_READY", "store is unavailable"))
 			return
 		}
-		auth := strings.TrimSpace(r.Header.Get("Authorization"))
-		const prefix = "Bearer "
-		if !strings.HasPrefix(auth, prefix) || len(auth) <= len(prefix) {
+		if !s.validBearer(r) {
 			writeError(w, NewError(401, "HOST_MODULE_CONTROL_UNAUTHORIZED", "request is not authenticated"))
 			return
 		}
-		token := strings.TrimSpace(strings.TrimPrefix(auth, prefix))
-		sum := sha256.Sum256([]byte(token))
-		expected, err := hex.DecodeString(s.config.TokenSHA256)
-		if err != nil || len(expected) != len(sum) ||
-			subtle.ConstantTimeCompare(sum[:], expected) != 1 {
-			writeError(w, NewError(401, "HOST_MODULE_CONTROL_UNAUTHORIZED", "request is not authenticated"))
-			return
-		}
-		if r.Header.Get(headerServiceBuild) != s.config.BuildSHA ||
-			r.Header.Get(headerWorkspace) != s.config.WorkspaceID ||
-			r.Header.Get(headerCaller) != s.config.CallerID {
+		build, buildOK := oneHeader(r, headerServiceBuild)
+		workspace, workspaceOK := oneHeader(r, headerWorkspace)
+		caller, callerOK := oneHeader(r, headerCaller)
+		if !buildOK || !workspaceOK || !callerOK || build != s.config.BuildSHA ||
+			workspace != s.config.WorkspaceID || caller != s.config.CallerID {
 			writeError(w, NewError(403, "HOST_MODULE_CONTROL_FORBIDDEN", "request binding does not match"))
 			return
 		}
-		next(w, r)
+		ctx, cancel := context.WithTimeout(r.Context(), requestDeadline)
+		defer cancel()
+		next(w, r.WithContext(ctx))
 	}
+}
+
+func (s *Server) validBearer(request *http.Request) bool {
+	values := request.Header.Values("Authorization")
+	if len(values) != 1 {
+		return false
+	}
+	const prefix = "Bearer "
+	value := values[0]
+	if len(value) <= len(prefix) || len(value) > len(prefix)+4096 || !strings.HasPrefix(value, prefix) {
+		return false
+	}
+	token := value[len(prefix):]
+	if token == "" || containsASCIIWhitespace(token) {
+		return false
+	}
+	sum := sha256.Sum256([]byte(token))
+	expected, err := hex.DecodeString(s.config.TokenSHA256)
+	return err == nil && len(expected) == len(sum) && subtle.ConstantTimeCompare(sum[:], expected) == 1
+}
+
+func oneHeader(request *http.Request, name string) (string, bool) {
+	values := request.Header.Values(name)
+	if len(values) != 1 || values[0] == "" {
+		return "", false
+	}
+	return values[0], true
+}
+
+func containsASCIIWhitespace(value string) bool {
+	for index := 0; index < len(value); index++ {
+		switch value[index] {
+		case ' ', '\t', '\r', '\n':
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleListCatalog(w http.ResponseWriter, r *http.Request) {
@@ -110,12 +156,13 @@ func (s *Server) handleListCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePutCatalog(w http.ResponseWriter, r *http.Request) {
-	var entry CatalogEntry
-	if err := decodeJSON(r, &entry); err != nil {
+	var input CatalogEntryInput
+	if err := decodeJSON(r, &input); err != nil {
 		writeError(w, err)
 		return
 	}
-	if err := ValidateCatalogEntry(entry); err != nil {
+	entry, err := input.CatalogEntry()
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -156,8 +203,9 @@ func (s *Server) handleCreateTransition(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handlePending(w http.ResponseWriter, r *http.Request) {
-	hostID := strings.TrimSpace(r.URL.Query().Get("hostId"))
-	if len(hostID) > 160 {
+	rawHostID := r.URL.Query().Get("hostId")
+	hostID := strings.TrimSpace(rawHostID)
+	if hasControlCharacter(rawHostID) || !validText(hostID, 160) {
 		writeError(w, NewError(400, "HOST_MODULE_REQUEST_INVALID", "hostId is invalid"))
 		return
 	}
@@ -184,7 +232,7 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if input.Approved == nil || len(input.ApprovalRef) == 0 || len(input.ApprovalRef) > 160 {
+	if input.Approved == nil || len(input.ApprovalRef) == 0 || !validText(input.ApprovalRef, 160) {
 		writeError(w, NewError(400, "HOST_MODULE_APPROVAL_INVALID", "approval reference is invalid"))
 		return
 	}
@@ -203,7 +251,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hostID := strings.TrimSpace(input.HostID)
-	if hostID == "" || len(hostID) > 160 {
+	if hostID == "" || hasControlCharacter(input.HostID) || !validText(hostID, 160) {
 		writeError(w, NewError(400, "HOST_MODULE_CLAIM_INVALID", "hostId is invalid"))
 		return
 	}
@@ -231,10 +279,10 @@ func (s *Server) handleResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hostID := strings.TrimSpace(input.HostID)
-	if hostID == "" || len(hostID) > 160 || input.FencingToken <= 0 ||
+	if hostID == "" || hasControlCharacter(input.HostID) || !validText(hostID, 160) || input.FencingToken <= 0 ||
 		(input.Outcome != "applied" && input.Outcome != "failed") ||
 		input.Generation == nil || *input.Generation < 0 || int64(*input.Generation) > MaxGeneration ||
-		len(input.ObservedState) > 80 || len(input.ErrorCode) > 96 {
+		!validText(input.ObservedState, 80) || !validText(input.ErrorCode, 96) {
 		writeError(w, NewError(400, "HOST_MODULE_RESULT_INVALID", "result is invalid"))
 		return
 	}
@@ -267,8 +315,24 @@ func decodeJSON(r *http.Request, target any) error {
 	if r.Body == nil {
 		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is required")
 	}
-	body := http.MaxBytesReader(nil, r.Body, maxBodyBytes)
-	decoder := json.NewDecoder(body)
+	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBodyBytes))
+	if err != nil {
+		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")
+	}
+	var object map[string]json.RawMessage
+	probe := json.NewDecoder(bytes.NewReader(body))
+	if err := probe.Decode(&object); err != nil || object == nil {
+		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body must be one JSON object")
+	}
+	if err := ensureNoExtraJSON(probe); err != nil {
+		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body must contain one JSON value")
+	}
+	for _, raw := range object {
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request fields must not be null")
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")

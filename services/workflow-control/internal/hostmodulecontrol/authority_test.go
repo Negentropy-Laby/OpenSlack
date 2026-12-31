@@ -60,6 +60,7 @@ func TestMemoryStoreLeaseReclaimFencingAndResultIdempotency(t *testing.T) {
 	if err != nil || failed.Status != StatusFailed || failed.ErrorCode != "HOST_MODULE_TRANSITION_FAILED" {
 		t.Fatalf("failed transition=%+v err=%v", failed, err)
 	}
+	now = now.Add(time.Minute)
 	replayed, err := store.CompleteTransition(ctx, request.TransitionID, "host-a", 2, "failed", 1, "failed", "not-a-code")
 	if err != nil || !replayed.UpdatedAt.Equal(failed.UpdatedAt) || replayed.Status != StatusFailed {
 		t.Fatalf("idempotent failed result=%+v err=%v", replayed, err)
@@ -266,5 +267,38 @@ func TestMemoryStoreOrderingMatchesCanonicalTuple(t *testing.T) {
 	pending, err := store.ListPendingTransitions(ctx, "host-a")
 	if err != nil || len(pending) != 2 || pending[0].TransitionID != "pending-a" || pending[1].TransitionID != "pending-z" {
 		t.Fatalf("pending ordering=%+v err=%v", pending, err)
+	}
+}
+
+func TestMemoryStoreValidationOrderMatchesPostgresContract(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	if _, err := store.CompleteTransition(ctx, "missing", "host-a", 1, "invalid", 0, "", ""); err == nil {
+		t.Fatal("invalid outcome for missing transition was accepted")
+	} else {
+		var domain *Error
+		if !errors.As(err, &domain) || domain.Status != 400 || domain.Code != "HOST_MODULE_RESULT_INVALID" {
+			t.Fatalf("invalid outcome did not win validation order: %v", err)
+		}
+	}
+	entry := CatalogEntry{
+		ModuleID: "test.order", Version: "1.0.0", Description: "Ordering",
+		Digest: "sha256:" + strings.Repeat("a", 64), Replaceable: false, RequiresApproval: false,
+		RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+	}
+	if _, err := store.PutCatalog(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTransition(ctx, TransitionRequest{
+		TransitionID: "order-existing", ModuleID: entry.ModuleID, Version: entry.Version,
+		Action: "activate", HostID: "host-a",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTransition(ctx, TransitionRequest{
+		TransitionID: "order-existing", ModuleID: entry.ModuleID, Version: entry.Version,
+		Action: "replace", HostID: "host-a",
+	}); !errors.Is(err, ErrNotReplaceable) {
+		t.Fatalf("catalog policy did not take precedence over transition conflict: %v", err)
 	}
 }
