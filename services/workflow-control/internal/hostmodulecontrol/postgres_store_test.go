@@ -69,10 +69,10 @@ func TestPostgresStoreLifecycleIdempotencyAndFencing(t *testing.T) {
 	if _, err := store.DecideTransition(ctx, active.TransitionID, true, "approval-2"); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
 		t.Fatalf("conflicting approval: %v", err)
 	}
-	if _, err := store.ClaimTransition(ctx, active.TransitionID, "host-b", time.Now().Add(time.Minute)); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
+	if _, err := store.ClaimTransition(ctx, active.TransitionID, "host-b", 60); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
 		t.Fatalf("approval claimed by wrong host: %v", err)
 	}
-	claimed, err := store.ClaimTransition(ctx, active.TransitionID, "host-a", time.Now().Add(time.Minute))
+	claimed, err := store.ClaimTransition(ctx, active.TransitionID, "host-a", 60)
 	if err != nil || claimed.Status != hostmodulecontrol.StatusClaimed || claimed.FencingToken != 1 {
 		t.Fatalf("claim=%+v err=%v", claimed, err)
 	}
@@ -89,7 +89,7 @@ func TestPostgresStoreLifecycleIdempotencyAndFencing(t *testing.T) {
 	}
 	desired, err := store.DesiredState(ctx)
 	if err != nil || len(desired) != 1 || desired[0].State != "active" || desired[0].HostID != "host-a" ||
-		desired[0].TransitionID != active.TransitionID {
+		desired[0].TransitionID != active.TransitionID || desired[0].Generation != 1 {
 		t.Fatalf("desired state=%+v err=%v", desired, err)
 	}
 	if desired, err := other.DesiredState(ctx); err != nil || len(desired) != 0 {
@@ -106,7 +106,7 @@ func TestPostgresStoreLifecycleIdempotencyAndFencing(t *testing.T) {
 	if _, err := store.DecideTransition(ctx, lease.TransitionID, true, "approval-lease"); err != nil {
 		t.Fatal(err)
 	}
-	first, err := store.ClaimTransition(ctx, lease.TransitionID, "host-b", time.Now().Add(time.Minute))
+	first, err := store.ClaimTransition(ctx, lease.TransitionID, "host-b", 60)
 	if err != nil || first.FencingToken != 1 {
 		t.Fatalf("first lease claim=%+v err=%v", first, err)
 	}
@@ -122,7 +122,7 @@ func TestPostgresStoreLifecycleIdempotencyAndFencing(t *testing.T) {
 		pending[0].Status != hostmodulecontrol.StatusClaimed {
 		t.Fatalf("expired lease pending=%+v err=%v", pending, err)
 	}
-	second, err := store.ClaimTransition(ctx, lease.TransitionID, "host-b", time.Now().Add(time.Minute))
+	second, err := store.ClaimTransition(ctx, lease.TransitionID, "host-b", 60)
 	if err != nil || second.FencingToken != 2 || second.Status != hostmodulecontrol.StatusClaimed {
 		t.Fatalf("reclaim=%+v err=%v", second, err)
 	}
@@ -149,13 +149,164 @@ func TestPostgresStoreLifecycleIdempotencyAndFencing(t *testing.T) {
 	if _, err := store.CreateTransition(ctx, rejected); err != nil {
 		t.Fatal(err)
 	}
-	decision, err := store.DecideTransition(ctx, rejected.TransitionID, false, "HOST_MODULE_APPROVAL_DENIED_BY_TEST")
+	decision, err := store.DecideTransition(ctx, rejected.TransitionID, false, "approval-reject")
 	if err != nil || decision.Status != hostmodulecontrol.StatusRejected ||
-		decision.ErrorCode != "HOST_MODULE_APPROVAL_DENIED_BY_TEST" {
+		decision.ErrorCode != "HOST_MODULE_APPROVAL_DENIED" || decision.ApprovalRef != "approval-reject" {
 		t.Fatalf("reject=%+v err=%v", decision, err)
 	}
-	if replay, err := store.DecideTransition(ctx, rejected.TransitionID, false, "another-ref"); err != nil ||
-		replay.Status != hostmodulecontrol.StatusRejected {
+	if replay, err := store.DecideTransition(ctx, rejected.TransitionID, false, "approval-reject"); err != nil ||
+		replay.Status != hostmodulecontrol.StatusRejected || replay.ApprovalRef != "approval-reject" {
 		t.Fatalf("idempotent reject=%+v err=%v", replay, err)
+	}
+	if _, err := store.DecideTransition(ctx, rejected.TransitionID, false, "another-ref"); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
+		t.Fatalf("different rejection reference accepted: %v", err)
+	}
+}
+
+func TestPostgresStoreCatalogPolicyGenerationAndCanonicalOrdering(t *testing.T) {
+	pool := testsupport.OpenPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	workspace := "workspace.host.control.invariants"
+	store := hostmodulecontrol.NewPostgresStore(pool, workspace)
+	entries := []hostmodulecontrol.CatalogEntry{
+		{
+			ModuleID: "a", Version: "1.0.0", Description: "Non-replaceable",
+			Digest: "sha256:" + strings.Repeat("1", 64), Replaceable: false, RequiresApproval: false,
+			RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+		},
+		{
+			ModuleID: "a.b", Version: "1.0.0", Description: "Replaceable",
+			Digest: "sha256:" + strings.Repeat("2", 64), Replaceable: true, RequiresApproval: false,
+			RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+		},
+		{
+			ModuleID: "order.mod", Version: "1.0.0", Description: "Approval required",
+			Digest: "sha256:" + strings.Repeat("3", 64), Replaceable: true, RequiresApproval: true,
+			RequiredCapabilities: []string{}, Effects: []string{}, Risk: "medium",
+		},
+	}
+	for index, version := range []string{"1.0.0", "1.1.0", "2.0.0"} {
+		entries = append(entries, hostmodulecontrol.CatalogEntry{
+			ModuleID: "test.generation", Version: version, Description: "Generation module",
+			Digest: "sha256:" + strings.Repeat(string(rune('4'+index)), 64), Replaceable: true, RequiresApproval: false,
+			RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+		})
+	}
+	for _, entry := range entries {
+		if _, err := store.PutCatalog(ctx, entry); err != nil {
+			t.Fatalf("put catalog %s: %v", hostmodulecontrol.CatalogKey(entry), err)
+		}
+	}
+	catalog, err := store.ListCatalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalogKeys []string
+	for _, entry := range catalog {
+		catalogKeys = append(catalogKeys, hostmodulecontrol.CatalogKey(entry))
+	}
+	if got, want := strings.Join(catalogKeys, ","),
+		"a@1.0.0,a.b@1.0.0,order.mod@1.0.0,test.generation@1.0.0,test.generation@1.1.0,test.generation@2.0.0"; got != want {
+		t.Fatalf("catalog ordering=%s, want %s", got, want)
+	}
+	if _, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+		TransitionID: "replace-forbidden", ModuleID: "a", Version: "1.0.0",
+		Action: "replace", HostID: "host-a",
+	}); !errors.Is(err, hostmodulecontrol.ErrNotReplaceable) {
+		t.Fatalf("non-replaceable module accepted replace: %v", err)
+	}
+	if _, err := store.GetTransition(ctx, "replace-forbidden"); !errors.Is(err, hostmodulecontrol.ErrNotFound) {
+		t.Fatalf("rejected replace was persisted: %v", err)
+	}
+
+	automatic, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+		TransitionID: "auto-approved", ModuleID: "a", Version: "1.0.0",
+		Action: "activate", HostID: "  host-a  ",
+	})
+	if err != nil || automatic.Status != hostmodulecontrol.StatusApproved || automatic.HostID != "host-a" {
+		t.Fatalf("automatic transition=%+v err=%v", automatic, err)
+	}
+	claimed, err := store.ClaimTransition(ctx, automatic.TransitionID, " host-a ", 60)
+	if err != nil || claimed.Status != hostmodulecontrol.StatusClaimed || claimed.HostID != "host-a" ||
+		claimed.LeaseExpiresAt == nil {
+		t.Fatalf("canonical claim=%+v err=%v", claimed, err)
+	}
+
+	for _, transitionID := range []string{"pending-z", "pending-a"} {
+		if _, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+			TransitionID: transitionID, ModuleID: "order.mod", Version: "1.0.0",
+			Action: "activate", HostID: "host-order",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE host_module_control_transitions
+		SET created_at = '2026-02-03T04:05:06Z'
+		WHERE workspace_id=$1 AND transition_id IN ('pending-z','pending-a')`, workspace); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.ListPendingTransitions(ctx, " host-order ")
+	if err != nil || len(pending) != 2 || pending[0].TransitionID != "pending-a" || pending[1].TransitionID != "pending-z" {
+		t.Fatalf("pending ordering=%+v err=%v", pending, err)
+	}
+
+	type completion struct {
+		id, version, action string
+		generation          int
+	}
+	completions := []completion{
+		{"generation-new", "2.0.0", "replace", 2},
+		{"generation-old", "1.0.0", "activate", 1},
+		{"generation-equal", "1.1.0", "replace", 2},
+		{"generation-latest", "2.0.0", "replace", 3},
+	}
+	for _, item := range completions {
+		created, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+			TransitionID: item.id, ModuleID: "test.generation", Version: item.version,
+			Action: item.action, HostID: "host-generation",
+		})
+		if err != nil || created.Status != hostmodulecontrol.StatusApproved {
+			t.Fatalf("create %s=%+v err=%v", item.id, created, err)
+		}
+		lease, err := store.ClaimTransition(ctx, item.id, "host-generation", 60)
+		if err != nil {
+			t.Fatalf("claim %s: %v", item.id, err)
+		}
+		completed, err := store.CompleteTransition(ctx, item.id, "host-generation", lease.FencingToken, "applied", item.generation, "active", "")
+		if err != nil || completed.Status != hostmodulecontrol.StatusApplied || completed.Generation != item.generation {
+			t.Fatalf("complete %s=%+v err=%v", item.id, completed, err)
+		}
+	}
+	desired, err := store.DesiredState(ctx)
+	if err != nil || len(desired) != 1 {
+		t.Fatalf("desired=%+v err=%v", desired, err)
+	}
+	if desired[0].TransitionID != "generation-latest" || desired[0].Generation != 3 ||
+		desired[0].Version != "2.0.0" || desired[0].State != "active" {
+		t.Fatalf("stale generation regressed desired state: %+v", desired[0])
+	}
+
+	for index, reference := range []string{"approval-reject", "HOST_MODULE_APPROVAL_UNAVAILABLE"} {
+		transitionID := "rejected-" + string(rune('a'+index))
+		if _, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+			TransitionID: transitionID, ModuleID: "order.mod", Version: "1.0.0",
+			Action: "activate", HostID: "host-rejected",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rejected, err := store.DecideTransition(ctx, transitionID, false, reference)
+		if err != nil || rejected.Status != hostmodulecontrol.StatusRejected || rejected.ApprovalRef != reference ||
+			rejected.ErrorCode != "HOST_MODULE_APPROVAL_DENIED" {
+			t.Fatalf("rejected reference %q: record=%+v err=%v", reference, rejected, err)
+		}
+		if replay, err := store.DecideTransition(ctx, transitionID, false, reference); err != nil ||
+			replay.ApprovalRef != reference || replay.ErrorCode != "HOST_MODULE_APPROVAL_DENIED" {
+			t.Fatalf("idempotent rejected reference %q: record=%+v err=%v", reference, replay, err)
+		}
+		if _, err := store.DecideTransition(ctx, transitionID, false, "different-reference"); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
+			t.Fatalf("different rejection reference accepted: %v", err)
+		}
 	}
 }

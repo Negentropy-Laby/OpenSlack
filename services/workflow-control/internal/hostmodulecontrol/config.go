@@ -6,9 +6,15 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/netbind"
 )
 
-const ModeLocalQualification = "local-qualification-v1"
+const (
+	ModeDisabled           = "disabled"
+	ModeLocalQualification = "local-qualification-v1"
+	defaultHTTPBind        = "127.0.0.1:8086"
+)
 
 var hex64Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -37,11 +43,19 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		ShutdownDeadline: 30 * time.Second,
 	}
 	if config.HTTPBind == "" {
-		config.HTTPBind = "127.0.0.1:8085"
+		config.HTTPBind = defaultHTTPBind
 	}
-	if config.Mode != "" && config.Mode != ModeLocalQualification {
+	if config.Mode == "" {
+		config.Mode = ModeDisabled
+	}
+	if config.Mode != ModeDisabled && config.Mode != ModeLocalQualification {
 		return Config{}, fmt.Errorf("HOST_MODULE_CONTROL_MODE is invalid")
 	}
+	validatedBind, err := netbind.Validate(config.HTTPBind, "loopback")
+	if err != nil {
+		return Config{}, fmt.Errorf("HOST_MODULE_CONTROL_HTTP_BIND is invalid")
+	}
+	config.HTTPBind = validatedBind
 	if !config.Enabled() {
 		return config, nil
 	}

@@ -9,10 +9,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 const maxBodyBytes = 1 << 20
+
+const (
+	headerServiceBuild = "X-OpenSlack-Service-Build"
+	headerWorkspace    = "X-OpenSlack-Workspace"
+	headerCaller       = "X-OpenSlack-Caller"
+)
 
 type Server struct {
 	config Config
@@ -24,7 +29,7 @@ func NewHandler(config Config, store Store) http.Handler {
 	server := &Server{config: config, store: store, mux: http.NewServeMux()}
 	server.mux.HandleFunc("GET /health/live", server.handleLive)
 	server.mux.HandleFunc("GET /health/ready", server.handleReady)
-	server.mux.HandleFunc("GET /version", server.handleVersion)
+	server.mux.HandleFunc("GET /health/version", server.handleVersion)
 	server.mux.HandleFunc("GET /v1/catalog", server.auth(server.handleListCatalog))
 	server.mux.HandleFunc("POST /v1/catalog", server.auth(server.handlePutCatalog))
 	server.mux.HandleFunc("GET /v1/desired-state", server.auth(server.handleDesiredState))
@@ -38,23 +43,19 @@ func NewHandler(config Config, store Store) http.Handler {
 }
 
 func (s *Server) handleLive(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	writeHealth(w, http.StatusOK, "live")
 }
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	if !s.config.Enabled() {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "mode": "health-only"})
+		writeHealth(w, http.StatusOK, "ready")
 		return
 	}
-	if s.store == nil {
-		writeError(w, NewError(503, "HOST_MODULE_CONTROL_NOT_READY", "store is unavailable"))
+	if s.store == nil || s.store.Ping(r.Context()) != nil {
+		writeHealth(w, http.StatusServiceUnavailable, "not_ready")
 		return
 	}
-	if err := s.store.Ping(r.Context()); err != nil {
-		writeError(w, NewError(503, "HOST_MODULE_CONTROL_NOT_READY", "store is not ready"))
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "mode": s.config.Mode})
+	writeHealth(w, http.StatusOK, "ready")
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
@@ -89,9 +90,9 @@ func (s *Server) auth(next func(http.ResponseWriter, *http.Request)) http.Handle
 			writeError(w, NewError(401, "HOST_MODULE_CONTROL_UNAUTHORIZED", "request is not authenticated"))
 			return
 		}
-		if r.Header.Get("X-OpenSlack-Service-Build") != s.config.BuildSHA ||
-			r.Header.Get("X-OpenSlack-Workspace") != s.config.WorkspaceID ||
-			r.Header.Get("X-OpenSlack-Caller") != s.config.CallerID {
+		if r.Header.Get(headerServiceBuild) != s.config.BuildSHA ||
+			r.Header.Get(headerWorkspace) != s.config.WorkspaceID ||
+			r.Header.Get(headerCaller) != s.config.CallerID {
 			writeError(w, NewError(403, "HOST_MODULE_CONTROL_FORBIDDEN", "request binding does not match"))
 			return
 		}
@@ -183,12 +184,11 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if len(input.ApprovalRef) == 0 || len(input.ApprovalRef) > 160 ||
-		(input.Approved && input.ApprovalRef == "") {
+	if input.Approved == nil || len(input.ApprovalRef) == 0 || len(input.ApprovalRef) > 160 {
 		writeError(w, NewError(400, "HOST_MODULE_APPROVAL_INVALID", "approval reference is invalid"))
 		return
 	}
-	record, err := s.store.DecideTransition(r.Context(), r.PathValue("transitionID"), input.Approved, input.ApprovalRef)
+	record, err := s.store.DecideTransition(r.Context(), r.PathValue("transitionID"), *input.Approved, input.ApprovalRef)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -207,6 +207,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, NewError(400, "HOST_MODULE_CLAIM_INVALID", "hostId is invalid"))
 		return
 	}
+	hostID = NormalizeHostID(hostID)
 	leaseSeconds := input.LeaseSeconds
 	if leaseSeconds == 0 {
 		leaseSeconds = 60
@@ -215,8 +216,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, NewError(400, "HOST_MODULE_CLAIM_INVALID", "leaseSeconds is invalid"))
 		return
 	}
-	leaseUntil := time.Now().UTC().Add(time.Duration(leaseSeconds) * time.Second)
-	record, err := s.store.ClaimTransition(r.Context(), r.PathValue("transitionID"), hostID, leaseUntil)
+	record, err := s.store.ClaimTransition(r.Context(), r.PathValue("transitionID"), hostID, leaseSeconds)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -230,19 +230,21 @@ func (s *Server) handleResult(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if input.HostID == "" || len(input.HostID) > 160 || input.FencingToken <= 0 ||
+	hostID := strings.TrimSpace(input.HostID)
+	if hostID == "" || len(hostID) > 160 || input.FencingToken <= 0 ||
 		(input.Outcome != "applied" && input.Outcome != "failed") ||
-		input.Generation < 0 || len(input.ObservedState) > 80 || len(input.ErrorCode) > 96 {
+		input.Generation == nil || *input.Generation < 0 || int64(*input.Generation) > MaxGeneration ||
+		len(input.ObservedState) > 80 || len(input.ErrorCode) > 96 {
 		writeError(w, NewError(400, "HOST_MODULE_RESULT_INVALID", "result is invalid"))
 		return
 	}
 	record, err := s.store.CompleteTransition(
 		r.Context(),
 		r.PathValue("transitionID"),
-		input.HostID,
+		NormalizeHostID(hostID),
 		input.FencingToken,
 		input.Outcome,
-		input.Generation,
+		*input.Generation,
 		input.ObservedState,
 		input.ErrorCode,
 	)
@@ -251,6 +253,14 @@ func (s *Server) handleResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, record)
+}
+
+type healthResponse struct {
+	Status string `json:"status"`
+}
+
+func writeHealth(w http.ResponseWriter, status int, value string) {
+	writeJSON(w, status, healthResponse{Status: value})
 }
 
 func decodeJSON(r *http.Request, target any) error {

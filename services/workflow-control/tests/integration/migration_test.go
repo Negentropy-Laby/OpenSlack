@@ -188,6 +188,83 @@ WHERE table_schema=current_schema() AND table_name IN (
 	}
 }
 
+func TestHostModuleControlDownMigrationRefusesEvidence(t *testing.T) {
+	down, err := os.ReadFile(filepath.Join(
+		"..", "..", "migrations", "000013_create_host_module_control.down.sql",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const catalogRow = `
+INSERT INTO host_module_control_catalog
+    (workspace_id, module_id, version, description, digest, replaceable, requires_approval,
+     required_capabilities, effects, risk)
+VALUES ('workspace.down', 'test.module', '1.0.0', 'Down migration test',
+        'sha256:' || repeat('a', 64), true, true, '[]', '[]', 'low')`
+	cases := []struct {
+		name       string
+		seed       []string
+		countTable string
+	}{
+		{
+			name:       "catalog",
+			seed:       []string{catalogRow},
+			countTable: "host_module_control_catalog",
+		},
+		{
+			name: "transition",
+			seed: []string{catalogRow, `
+INSERT INTO host_module_control_transitions
+    (workspace_id, transition_id, module_id, version, action, host_id, status)
+VALUES ('workspace.down', 'transition.down', 'test.module', '1.0.0', 'activate', 'host.down', 'approved')`},
+			countTable: "host_module_control_transitions",
+		},
+		{
+			name: "receipt",
+			seed: []string{`
+INSERT INTO host_module_control_receipts
+    (workspace_id, transition_id, outcome, generation, observed_state, error_code)
+VALUES ('workspace.down', 'receipt.down', 'applied', 1, 'active', '')`},
+			countTable: "host_module_control_receipts",
+		},
+		{
+			name: "desired-state",
+			seed: []string{`
+INSERT INTO host_module_control_desired_state
+    (workspace_id, host_id, module_id, version, state, generation, transition_id)
+VALUES ('workspace.down', 'host.down', 'test.module', '1.0.0', 'active', 1, 'transition.down')`},
+			countTable: "host_module_control_desired_state",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := testsupport.OpenPostgres(t)
+			ctx := context.Background()
+			for _, statement := range tc.seed {
+				if _, err := pool.Exec(ctx, statement); err != nil {
+					t.Fatalf("seed %s evidence: %v", tc.name, err)
+				}
+			}
+			if _, err := pool.Exec(ctx, string(down)); err == nil ||
+				!strings.Contains(err.Error(), "authority records exist") {
+				t.Fatalf("down migration with %s evidence: %v", tc.name, err)
+			}
+			var tables, evidence int
+			if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM information_schema.tables
+WHERE table_schema=current_schema() AND table_name LIKE 'host_module_control_%'`).Scan(&tables); err != nil {
+				t.Fatal(err)
+			}
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+tc.countTable).Scan(&evidence); err != nil {
+				t.Fatal(err)
+			}
+			if tables != 4 || evidence == 0 {
+				t.Fatalf("failed down migration did not roll back atomically: tables=%d %s=%d", tables, tc.countTable, evidence)
+			}
+		})
+	}
+}
+
 func TestWorkflowRunnerV2DownMigrationIsIsolatedAndRefusesEvidence(t *testing.T) {
 	t.Run("empty v2 namespace is removable without changing v1 evidence", func(t *testing.T) {
 		pool := testsupport.OpenPostgresAtSchema(t, 10)

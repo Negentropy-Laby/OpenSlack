@@ -60,7 +60,8 @@ func (s *PostgresStore) PutCatalog(ctx context.Context, entry CatalogEntry) (Cat
 func (s *PostgresStore) ListCatalog(ctx context.Context) ([]CatalogEntry, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT module_id, version, description, digest, replaceable, requires_approval, required_capabilities, effects, risk
-		FROM host_module_control_catalog WHERE workspace_id=$1 ORDER BY module_id, version`, s.workspaceID)
+		FROM host_module_control_catalog WHERE workspace_id=$1
+		ORDER BY module_id COLLATE "C", version COLLATE "C"`, s.workspaceID)
 	if err != nil {
 		return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "catalog read failed")
 	}
@@ -120,8 +121,16 @@ func (s *PostgresStore) CreateTransition(ctx context.Context, request Transition
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, err := s.getCatalogTx(ctx, tx, request.ModuleID, request.Version); err != nil {
+	entry, err := s.getCatalogTx(ctx, tx, request.ModuleID, request.Version)
+	if err != nil {
 		return TransitionRecord{}, err
+	}
+	if request.Action == "replace" && !entry.Replaceable {
+		return TransitionRecord{}, ErrNotReplaceable
+	}
+	status := StatusApproved
+	if entry.RequiresApproval {
+		status = StatusPendingApproval
 	}
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO host_module_control_transitions
@@ -129,7 +138,7 @@ func (s *PostgresStore) CreateTransition(ctx context.Context, request Transition
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (workspace_id, transition_id) DO NOTHING`,
 		s.workspaceID, request.TransitionID, request.ModuleID, request.Version, request.Action,
-		request.WorkflowRunID, request.WorkflowStepID, request.Reason, NormalizeHostID(request.HostID), StatusPendingApproval,
+		request.WorkflowRunID, request.WorkflowStepID, request.Reason, NormalizeHostID(request.HostID), status,
 	)
 	if err != nil {
 		return TransitionRecord{}, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "transition write failed")
@@ -189,9 +198,7 @@ func scanTransition(row rowScanner) (TransitionRecord, error) {
 	); err != nil {
 		return TransitionRecord{}, err
 	}
-	if leaseExpiresAt != nil {
-		record.LeaseExpiresAt = *leaseExpiresAt
-	}
+	record.LeaseExpiresAt = leaseExpiresAt
 	return record, nil
 }
 
@@ -224,7 +231,7 @@ func (s *PostgresStore) ListPendingTransitions(ctx context.Context, hostID strin
 		WHERE workspace_id=$1 AND host_id=$2 AND (
 			status IN ('pending_approval', 'approved') OR
 			(status='claimed' AND lease_expires_at IS NOT NULL AND lease_expires_at <= clock_timestamp())
-		) ORDER BY created_at, transition_id`,
+		) ORDER BY created_at, transition_id COLLATE "C"`,
 		s.workspaceID, NormalizeHostID(hostID))
 	if err != nil {
 		return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "transition read failed")
@@ -244,12 +251,12 @@ func (s *PostgresStore) ListPendingTransitions(ctx context.Context, hostID strin
 func (s *PostgresStore) DecideTransition(ctx context.Context, transitionID string, approved bool, approvalRef string) (TransitionRecord, error) {
 	rejectionCode := ""
 	if !approved {
-		rejectionCode = SafeErrorCode(approvalRef, "HOST_MODULE_APPROVAL_DENIED")
+		rejectionCode = "HOST_MODULE_APPROVAL_DENIED"
 	}
 	row := s.pool.QueryRow(ctx, `
 		UPDATE host_module_control_transitions
 		SET status = CASE WHEN $3 THEN 'approved' ELSE 'rejected' END,
-		    approval_ref = CASE WHEN $3 THEN $4 ELSE approval_ref END,
+		    approval_ref = $4,
 		    error_code = CASE WHEN $3 THEN error_code ELSE $5 END,
 		    updated_at = clock_timestamp()
 		WHERE workspace_id=$1 AND transition_id=$2 AND status='pending_approval'
@@ -269,22 +276,23 @@ func (s *PostgresStore) DecideTransition(ctx context.Context, transitionID strin
 	if approved && existing.Status == StatusApproved && existing.ApprovalRef == approvalRef {
 		return existing, nil
 	}
-	if !approved && existing.Status == StatusRejected {
+	if !approved && existing.Status == StatusRejected && existing.ApprovalRef == approvalRef {
 		return existing, nil
 	}
 	return TransitionRecord{}, ErrInvalidState
 }
 
-func (s *PostgresStore) ClaimTransition(ctx context.Context, transitionID, hostID string, leaseUntil time.Time) (TransitionRecord, error) {
+func (s *PostgresStore) ClaimTransition(ctx context.Context, transitionID, hostID string, leaseSeconds int) (TransitionRecord, error) {
 	hostID = NormalizeHostID(hostID)
 	row := s.pool.QueryRow(ctx, `
 		UPDATE host_module_control_transitions
-		SET status='claimed', host_id=$3, fencing_token=fencing_token+1, lease_expires_at=$4, updated_at=clock_timestamp()
+		SET status='claimed', host_id=$3, fencing_token=fencing_token+1,
+		    lease_expires_at=clock_timestamp() + make_interval(secs => $4), updated_at=clock_timestamp()
 		WHERE workspace_id=$1 AND transition_id=$2 AND host_id=$3 AND (
 			status='approved' OR
 			(status='claimed' AND lease_expires_at IS NOT NULL AND lease_expires_at <= clock_timestamp())
 		)
-		RETURNING `+transitionColumns, s.workspaceID, transitionID, hostID, leaseUntil)
+		RETURNING `+transitionColumns, s.workspaceID, transitionID, hostID, leaseSeconds)
 	record, err := scanTransition(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, getErr := s.GetTransition(ctx, transitionID); getErr != nil {
@@ -347,11 +355,13 @@ func (s *PostgresStore) CompleteTransition(ctx context.Context, transitionID, ho
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO host_module_control_desired_state
-				(workspace_id, host_id, module_id, version, state, transition_id, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp())
+				(workspace_id, host_id, module_id, version, state, generation, transition_id, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$7,$6,clock_timestamp())
 			ON CONFLICT (workspace_id, host_id, module_id) DO UPDATE
-			SET version=EXCLUDED.version, state=EXCLUDED.state, transition_id=EXCLUDED.transition_id, updated_at=clock_timestamp()`,
-			s.workspaceID, hostID, record.ModuleID, record.Version, state, transitionID); err != nil {
+			SET version=EXCLUDED.version, state=EXCLUDED.state, generation=EXCLUDED.generation,
+			    transition_id=EXCLUDED.transition_id, updated_at=clock_timestamp()
+			WHERE EXCLUDED.generation > host_module_control_desired_state.generation`,
+			s.workspaceID, hostID, record.ModuleID, record.Version, state, transitionID, generation); err != nil {
 			return TransitionRecord{}, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "desired state write failed")
 		}
 	}
@@ -363,8 +373,9 @@ func (s *PostgresStore) CompleteTransition(ctx context.Context, transitionID, ho
 
 func (s *PostgresStore) DesiredState(ctx context.Context) ([]DesiredRecord, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT host_id, module_id, version, state, transition_id, updated_at
-		FROM host_module_control_desired_state WHERE workspace_id=$1 ORDER BY host_id, module_id`, s.workspaceID)
+		SELECT host_id, module_id, version, state, generation, transition_id, updated_at
+		FROM host_module_control_desired_state WHERE workspace_id=$1
+		ORDER BY host_id COLLATE "C", module_id COLLATE "C"`, s.workspaceID)
 	if err != nil {
 		return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "desired state read failed")
 	}
@@ -372,7 +383,7 @@ func (s *PostgresStore) DesiredState(ctx context.Context) ([]DesiredRecord, erro
 	result := make([]DesiredRecord, 0)
 	for rows.Next() {
 		var record DesiredRecord
-		if err := rows.Scan(&record.HostID, &record.ModuleID, &record.Version, &record.State, &record.TransitionID, &record.UpdatedAt); err != nil {
+		if err := rows.Scan(&record.HostID, &record.ModuleID, &record.Version, &record.State, &record.Generation, &record.TransitionID, &record.UpdatedAt); err != nil {
 			return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "desired state read failed")
 		}
 		result = append(result, record)

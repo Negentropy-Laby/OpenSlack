@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,7 @@ const (
 	StatusClaimed         = "claimed"
 	StatusApplied         = "applied"
 	StatusFailed          = "failed"
+	MaxGeneration         = 1<<31 - 1
 )
 
 var (
@@ -43,9 +45,10 @@ func NewError(status int, code, message string) error {
 }
 
 var (
-	ErrNotFound     = NewError(404, "HOST_MODULE_NOT_FOUND", "host module resource not found")
-	ErrConflict     = NewError(409, "HOST_MODULE_CONFLICT", "host module request conflicts with existing state")
-	ErrInvalidState = NewError(409, "HOST_MODULE_INVALID_STATE", "host module transition is not in a valid state for this operation")
+	ErrNotFound       = NewError(404, "HOST_MODULE_NOT_FOUND", "host module resource not found")
+	ErrConflict       = NewError(409, "HOST_MODULE_CONFLICT", "host module request conflicts with existing state")
+	ErrInvalidState   = NewError(409, "HOST_MODULE_INVALID_STATE", "host module transition is not in a valid state for this operation")
+	ErrNotReplaceable = NewError(409, "HOST_MODULE_NOT_REPLACEABLE", "module version is not replaceable")
 )
 
 type CatalogEntry struct {
@@ -72,24 +75,24 @@ type TransitionRequest struct {
 }
 
 type TransitionRecord struct {
-	TransitionID   string    `json:"transitionId"`
-	ModuleID       string    `json:"moduleId"`
-	Version        string    `json:"version"`
-	Action         string    `json:"action"`
-	Status         string    `json:"status"`
-	Outcome        string    `json:"outcome,omitempty"`
-	WorkflowRunID  string    `json:"workflowRunId,omitempty"`
-	WorkflowStepID string    `json:"workflowStepId,omitempty"`
-	Reason         string    `json:"reason,omitempty"`
-	HostID         string    `json:"hostId"`
-	ApprovalRef    string    `json:"approvalRef,omitempty"`
-	FencingToken   int64     `json:"fencingToken,omitempty"`
-	Generation     int       `json:"generation,omitempty"`
-	ObservedState  string    `json:"observedState,omitempty"`
-	ErrorCode      string    `json:"errorCode,omitempty"`
-	LeaseExpiresAt time.Time `json:"leaseExpiresAt,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	TransitionID   string     `json:"transitionId"`
+	ModuleID       string     `json:"moduleId"`
+	Version        string     `json:"version"`
+	Action         string     `json:"action"`
+	Status         string     `json:"status"`
+	Outcome        string     `json:"outcome,omitempty"`
+	WorkflowRunID  string     `json:"workflowRunId,omitempty"`
+	WorkflowStepID string     `json:"workflowStepId,omitempty"`
+	Reason         string     `json:"reason,omitempty"`
+	HostID         string     `json:"hostId"`
+	ApprovalRef    string     `json:"approvalRef,omitempty"`
+	FencingToken   int64      `json:"fencingToken,omitempty"`
+	Generation     int        `json:"generation,omitempty"`
+	ObservedState  string     `json:"observedState,omitempty"`
+	ErrorCode      string     `json:"errorCode,omitempty"`
+	LeaseExpiresAt *time.Time `json:"leaseExpiresAt,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 type DesiredRecord struct {
@@ -97,12 +100,13 @@ type DesiredRecord struct {
 	ModuleID     string    `json:"moduleId"`
 	Version      string    `json:"version"`
 	State        string    `json:"state"`
+	Generation   int       `json:"generation"`
 	TransitionID string    `json:"transitionId"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type ApprovalInput struct {
-	Approved    bool   `json:"approved"`
+	Approved    *bool  `json:"approved"`
 	ApprovalRef string `json:"approvalRef"`
 }
 
@@ -115,7 +119,7 @@ type ResultInput struct {
 	HostID        string `json:"hostId"`
 	FencingToken  int64  `json:"fencingToken"`
 	Outcome       string `json:"outcome"`
-	Generation    int    `json:"generation,omitempty"`
+	Generation    *int   `json:"generation"`
 	ObservedState string `json:"observedState,omitempty"`
 	ErrorCode     string `json:"errorCode,omitempty"`
 }
@@ -128,12 +132,13 @@ type Store interface {
 	GetTransition(ctx context.Context, transitionID string) (TransitionRecord, error)
 	ListPendingTransitions(ctx context.Context, hostID string) ([]TransitionRecord, error)
 	DecideTransition(ctx context.Context, transitionID string, approved bool, approvalRef string) (TransitionRecord, error)
-	ClaimTransition(ctx context.Context, transitionID, hostID string, leaseUntil time.Time) (TransitionRecord, error)
+	ClaimTransition(ctx context.Context, transitionID, hostID string, leaseSeconds int) (TransitionRecord, error)
 	CompleteTransition(ctx context.Context, transitionID, hostID string, fencingToken int64, outcome string, generation int, observedState, errorCode string) (TransitionRecord, error)
 	DesiredState(ctx context.Context) ([]DesiredRecord, error)
 }
 
 func NormalizeHostID(value string) string {
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return "local"
 	}

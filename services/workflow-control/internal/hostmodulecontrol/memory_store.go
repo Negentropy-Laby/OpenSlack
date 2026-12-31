@@ -49,9 +49,10 @@ func (s *MemoryStore) ListCatalog(context.Context) ([]CatalogEntry, error) {
 		result = append(result, entry)
 	}
 	sort.Slice(result, func(i, j int) bool {
-		left := CatalogKey(result[i])
-		right := CatalogKey(result[j])
-		return left < right
+		if result[i].ModuleID != result[j].ModuleID {
+			return result[i].ModuleID < result[j].ModuleID
+		}
+		return result[i].Version < result[j].Version
 	})
 	return result, nil
 }
@@ -74,8 +75,16 @@ func (s *MemoryStore) CreateTransition(_ context.Context, request TransitionRequ
 		}
 		return existing, nil
 	}
-	if _, ok := s.catalog[CatalogKey(CatalogEntry{ModuleID: request.ModuleID, Version: request.Version})]; !ok {
+	entry, ok := s.catalog[CatalogKey(CatalogEntry{ModuleID: request.ModuleID, Version: request.Version})]
+	if !ok {
 		return TransitionRecord{}, NewError(404, "HOST_MODULE_NOT_FOUND", "module version is not in the approved catalog")
+	}
+	if request.Action == "replace" && !entry.Replaceable {
+		return TransitionRecord{}, ErrNotReplaceable
+	}
+	status := StatusApproved
+	if entry.RequiresApproval {
+		status = StatusPendingApproval
 	}
 	now := s.now()
 	record := TransitionRecord{
@@ -83,7 +92,7 @@ func (s *MemoryStore) CreateTransition(_ context.Context, request TransitionRequ
 		ModuleID:       request.ModuleID,
 		Version:        request.Version,
 		Action:         request.Action,
-		Status:         StatusPendingApproval,
+		Status:         status,
 		WorkflowRunID:  request.WorkflowRunID,
 		WorkflowStepID: request.WorkflowStepID,
 		Reason:         request.Reason,
@@ -109,19 +118,23 @@ func (s *MemoryStore) ListPendingTransitions(_ context.Context, hostID string) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hostID = NormalizeHostID(hostID)
+	now := s.now()
 	result := make([]TransitionRecord, 0)
 	for _, record := range s.transitions {
 		if record.HostID == hostID &&
 			(record.Status == StatusPendingApproval ||
 				record.Status == StatusApproved ||
 				(record.Status == StatusClaimed &&
-					!record.LeaseExpiresAt.IsZero() &&
-					!s.now().Before(record.LeaseExpiresAt))) {
+					record.LeaseExpiresAt != nil &&
+					!now.Before(*record.LeaseExpiresAt))) {
 			result = append(result, record)
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {
-		return result[i].CreatedAt.Before(result[j].CreatedAt)
+		if !result[i].CreatedAt.Equal(result[j].CreatedAt) {
+			return result[i].CreatedAt.Before(result[j].CreatedAt)
+		}
+		return result[i].TransitionID < result[j].TransitionID
 	})
 	return result, nil
 }
@@ -135,7 +148,7 @@ func (s *MemoryStore) DecideTransition(_ context.Context, transitionID string, a
 	}
 	if record.Status != StatusPendingApproval {
 		if (approved && record.Status == StatusApproved && record.ApprovalRef == approvalRef) ||
-			(!approved && record.Status == StatusRejected) {
+			(!approved && record.Status == StatusRejected && record.ApprovalRef == approvalRef) {
 			return record, nil
 		}
 		return TransitionRecord{}, ErrInvalidState
@@ -145,14 +158,15 @@ func (s *MemoryStore) DecideTransition(_ context.Context, transitionID string, a
 		record.ApprovalRef = approvalRef
 	} else {
 		record.Status = StatusRejected
-		record.ErrorCode = SafeErrorCode(approvalRef, "HOST_MODULE_APPROVAL_DENIED")
+		record.ApprovalRef = approvalRef
+		record.ErrorCode = "HOST_MODULE_APPROVAL_DENIED"
 	}
 	record.UpdatedAt = s.now()
 	s.transitions[transitionID] = record
 	return record, nil
 }
 
-func (s *MemoryStore) ClaimTransition(_ context.Context, transitionID, hostID string, leaseUntil time.Time) (TransitionRecord, error) {
+func (s *MemoryStore) ClaimTransition(_ context.Context, transitionID, hostID string, leaseSeconds int) (TransitionRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, ok := s.transitions[transitionID]
@@ -160,18 +174,20 @@ func (s *MemoryStore) ClaimTransition(_ context.Context, transitionID, hostID st
 		return TransitionRecord{}, ErrNotFound
 	}
 	hostID = NormalizeHostID(hostID)
+	now := s.now()
 	claimable := record.Status == StatusApproved ||
 		(record.Status == StatusClaimed &&
-			!record.LeaseExpiresAt.IsZero() &&
-			!s.now().Before(record.LeaseExpiresAt))
+			record.LeaseExpiresAt != nil &&
+			!now.Before(*record.LeaseExpiresAt))
 	if record.HostID != hostID || !claimable {
 		return TransitionRecord{}, ErrInvalidState
 	}
 	record.Status = StatusClaimed
 	record.HostID = hostID
 	record.FencingToken++
-	record.LeaseExpiresAt = leaseUntil
-	record.UpdatedAt = s.now()
+	leaseUntil := now.Add(time.Duration(leaseSeconds) * time.Second)
+	record.LeaseExpiresAt = &leaseUntil
+	record.UpdatedAt = now
 	s.transitions[transitionID] = record
 	return record, nil
 }
@@ -209,13 +225,17 @@ func (s *MemoryStore) CompleteTransition(_ context.Context, transitionID, hostID
 		if record.Action == "deactivate" {
 			state = "inactive"
 		}
-		s.desired[record.HostID+"\x00"+record.ModuleID] = DesiredRecord{
-			HostID:       record.HostID,
-			ModuleID:     record.ModuleID,
-			Version:      record.Version,
-			State:        state,
-			TransitionID: record.TransitionID,
-			UpdatedAt:    now,
+		key := record.HostID + "\x00" + record.ModuleID
+		if existing, ok := s.desired[key]; !ok || generation > existing.Generation {
+			s.desired[key] = DesiredRecord{
+				HostID:       record.HostID,
+				ModuleID:     record.ModuleID,
+				Version:      record.Version,
+				State:        state,
+				Generation:   generation,
+				TransitionID: record.TransitionID,
+				UpdatedAt:    now,
+			}
 		}
 	} else {
 		record.Status = StatusFailed
@@ -232,9 +252,10 @@ func (s *MemoryStore) DesiredState(context.Context) ([]DesiredRecord, error) {
 		result = append(result, record)
 	}
 	sort.Slice(result, func(i, j int) bool {
-		left := result[i].HostID + "\x00" + result[i].ModuleID
-		right := result[j].HostID + "\x00" + result[j].ModuleID
-		return left < right
+		if result[i].HostID != result[j].HostID {
+			return result[i].HostID < result[j].HostID
+		}
+		return result[i].ModuleID < result[j].ModuleID
 	})
 	return result, nil
 }

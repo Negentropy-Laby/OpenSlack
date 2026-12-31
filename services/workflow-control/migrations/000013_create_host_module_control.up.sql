@@ -57,6 +57,7 @@ CREATE TABLE host_module_control_desired_state (
     module_id TEXT NOT NULL,
     version TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('active', 'inactive')),
+    generation INTEGER NOT NULL CHECK (generation >= 0),
     transition_id TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (workspace_id, host_id, module_id)

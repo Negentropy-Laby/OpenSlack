@@ -801,6 +801,25 @@ detect_capabilities() {
   fi
 
   if [[ "${runtime_profile_ref}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then
+    local host_module_evidence
+    for host_module_evidence in \
+      cmd/host-module-control-server/main.go \
+      docs/api/host-module-control-openapi.yaml \
+      internal/hostmodulecontrol/config.go \
+      internal/hostmodulecontrol/http.go \
+      internal/hostmodulecontrol/memory_store.go \
+      internal/hostmodulecontrol/postgres_store.go \
+      internal/hostmodulecontrol/types.go \
+      tests/contracts/host_module_control_openapi_contract_test.go; do
+      [[ -f "${module_dir}/${host_module_evidence}" ]] ||
+        fail "Workflow Control host-module authority is missing ${host_module_evidence}"
+    done
+    grep -Eq '^func[[:space:]]+TestHostModuleControlOpenAPIContract\(' \
+      "${module_dir}/tests/contracts/host_module_control_openapi_contract_test.go" ||
+      fail "Workflow Control host-module authority is missing TestHostModuleControlOpenAPIContract"
+  fi
+
+  if [[ "${runtime_profile_ref}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then
     local workflow_authority_evidence
     for workflow_authority_evidence in \
       cmd/authority-server/main.go \
