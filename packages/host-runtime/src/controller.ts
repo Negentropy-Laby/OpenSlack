@@ -58,6 +58,13 @@ function runtimeErrorCode(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) return;
+  const error = new Error('HOST_MODULE_OPERATION_ABORTED');
+  error.name = 'AbortError';
+  throw error;
+}
+
 export class HostModuleController {
   readonly #runtime: HostRuntime;
   readonly #catalog: HostModuleCatalog;
@@ -109,7 +116,11 @@ export class HostModuleController {
 
   async #finish(receipt: HostModuleTransitionReceipt): Promise<HostModuleTransitionReceipt> {
     await this.#store.writeReceipt(receipt);
-    await this.#recordAudit(receipt);
+    try {
+      await this.#recordAudit(receipt);
+    } catch {
+      // Audit sinks cannot turn an already durable transition outcome into a failure.
+    }
     return receipt;
   }
 
@@ -117,13 +128,20 @@ export class HostModuleController {
     return this.#catalog.list();
   }
 
-  async inspectModule(moduleId: string, version?: string): Promise<HostModuleInspection> {
+  async inspectModule(
+    moduleId: string,
+    version?: string,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<HostModuleInspection> {
+    throwIfAborted(options?.signal);
     const descriptor =
       version !== undefined
         ? this.#catalog.getDescriptor(moduleId, version)
         : this.#catalog.list().find((candidate) => candidate.id === moduleId);
     const active = this.#runtime.inspect(moduleId);
-    const desired = (await this.#store.readDesiredState())?.records[moduleId];
+    const state = await this.#store.readDesiredState();
+    const desired =
+      state && Object.hasOwn(state.records, moduleId) ? state.records[moduleId] : undefined;
     return Object.freeze({
       moduleId,
       ...(descriptor ? { descriptor } : {}),
@@ -134,7 +152,9 @@ export class HostModuleController {
 
   async requestTransition(
     input: HostModuleTransitionRequest,
+    options?: { readonly signal?: AbortSignal },
   ): Promise<HostModuleTransitionReceipt> {
+    throwIfAborted(options?.signal);
     const request = normalizeTransitionRequest(input);
     return this.#enqueue(async () => {
       const existing = await this.#store.readReceipt(request.transitionId);
@@ -153,6 +173,48 @@ export class HostModuleController {
       }
       const descriptor = registration.descriptor;
       const active = this.#runtime.inspect(request.moduleId);
+
+      let previous: HostModuleDesiredState | undefined;
+      try {
+        previous = await this.#store.readDesiredState();
+      } catch (error) {
+        return this.#finish(
+          createReceipt(request, 'failed', {
+            errorCode: runtimeErrorCode(error, 'HOST_MODULE_STATE_INVALID'),
+          }),
+        );
+      }
+      const previousRecord =
+        previous && Object.hasOwn(previous.records, request.moduleId)
+          ? previous.records[request.moduleId]
+          : undefined;
+      if (previousRecord?.transitionId === request.transitionId) {
+        const expectedState = request.action === 'deactivate' ? 'inactive' : 'active';
+        const runtimeMatches =
+          request.action === 'deactivate'
+            ? active === undefined
+            : active?.version === request.version && active.state === 'active';
+        if (previousRecord.state === expectedState && runtimeMatches) {
+          const recovered = createReceipt(request, 'applied', {
+            ...(previousRecord.generation !== undefined
+              ? { generation: previousRecord.generation }
+              : active
+                ? { generation: active.generation }
+                : {}),
+            observedState: request.action === 'deactivate' ? 'disposed' : 'active',
+            appliedAt: previousRecord.updatedAt,
+          });
+          return this.#finish(recovered);
+        }
+        const reconciliation = createReceipt(request, 'reconciliation_required', {
+          ...(previousRecord.generation !== undefined
+            ? { generation: previousRecord.generation }
+            : {}),
+          errorCode: 'HOST_MODULE_RECONCILIATION_REQUIRED',
+        });
+        return this.#finish(reconciliation);
+      }
+
       if (request.action === 'activate' && active) {
         return this.#finish(
           createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_ALREADY_ACTIVE' }),
@@ -161,6 +223,11 @@ export class HostModuleController {
       if (request.action !== 'activate' && !active) {
         return this.#finish(
           createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_ACTIVE' }),
+        );
+      }
+      if (request.action === 'deactivate' && active && active.version !== request.version) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_VERSION_MISMATCH' }),
         );
       }
       if (request.action === 'replace' && !descriptor.replaceable) {
@@ -189,8 +256,8 @@ export class HostModuleController {
         );
       }
 
+      let appliedSnapshot: RuntimeModuleSnapshot;
       try {
-        let appliedSnapshot: RuntimeModuleSnapshot;
         if (request.action === 'activate') {
           appliedSnapshot = await this.#runtime.activate(registration.module);
         } else if (request.action === 'replace') {
@@ -208,25 +275,6 @@ export class HostModuleController {
         } else {
           appliedSnapshot = await this.#runtime.deactivate(request.moduleId);
         }
-        const previous = await this.#store.readDesiredState();
-        const records = { ...(previous?.records ?? {}) };
-        records[request.moduleId] = Object.freeze({
-          version: request.version,
-          state: request.action === 'deactivate' ? 'inactive' : 'active',
-          transitionId: request.transitionId,
-          updatedAt: this.#now(),
-        });
-        await this.#store.writeDesiredState({
-          schema: HOST_MODULE_DESIRED_STATE_SCHEMA,
-          records,
-        });
-        return this.#finish(
-          createReceipt(request, 'applied', {
-            generation: appliedSnapshot.generation,
-            observedState: appliedSnapshot.state,
-            appliedAt: this.#now(),
-          }),
-        );
       } catch (error) {
         return this.#finish(
           createReceipt(request, 'failed', {
@@ -234,15 +282,83 @@ export class HostModuleController {
           }),
         );
       }
+
+      const appliedAt = this.#now();
+      const records = { ...(previous?.records ?? {}) };
+      records[request.moduleId] = Object.freeze({
+        version: request.version,
+        state: request.action === 'deactivate' ? 'inactive' : 'active',
+        transitionId: request.transitionId,
+        updatedAt: appliedAt,
+        generation: appliedSnapshot.generation,
+      });
+      try {
+        await this.#store.writeDesiredState({
+          schema: HOST_MODULE_DESIRED_STATE_SCHEMA,
+          records,
+        });
+      } catch {
+        return this.#persistPostMutationReconciliation(
+          createReceipt(request, 'reconciliation_required', {
+            generation: appliedSnapshot.generation,
+            observedState: appliedSnapshot.state,
+            errorCode: 'HOST_MODULE_DESIRED_STATE_PERSIST_FAILED',
+            appliedAt,
+          }),
+        );
+      }
+
+      const applied = createReceipt(request, 'applied', {
+        generation: appliedSnapshot.generation,
+        observedState: appliedSnapshot.state,
+        appliedAt,
+      });
+      try {
+        return await this.#finish(applied);
+      } catch {
+        return this.#persistPostMutationReconciliation(
+          createReceipt(request, 'reconciliation_required', {
+            generation: appliedSnapshot.generation,
+            observedState: appliedSnapshot.state,
+            errorCode: 'HOST_MODULE_RECEIPT_PERSIST_FAILED',
+            appliedAt,
+          }),
+        );
+      }
     });
+  }
+
+  async #persistPostMutationReconciliation(
+    receipt: HostModuleTransitionReceipt,
+  ): Promise<HostModuleTransitionReceipt> {
+    try {
+      return await this.#finish(receipt);
+    } catch {
+      throw new HostModuleError('HOST_MODULE_RECEIPT_PERSIST_FAILED');
+    }
   }
 
   async consumePendingIntents(): Promise<readonly HostModuleTransitionReceipt[]> {
     const receipts: HostModuleTransitionReceipt[] = [];
     for (const intent of await this.#store.listIntents()) {
-      const receipt = await this.requestTransition(intent);
-      await this.#store.deleteIntent(intent.transitionId);
-      receipts.push(receipt);
+      try {
+        const receipt = await this.requestTransition(intent);
+        await this.#store.deleteIntent(intent.transitionId);
+        receipts.push(receipt);
+      } catch (error) {
+        try {
+          if (this.#store.quarantineIntent) {
+            await this.#store.quarantineIntent(
+              intent.transitionId,
+              runtimeErrorCode(error, 'HOST_MODULE_INTENT_FAILED'),
+            );
+          } else {
+            await this.#store.deleteIntent(intent.transitionId);
+          }
+        } catch {
+          // A poisoned intent must not terminate processing of later intents.
+        }
+      }
     }
     return Object.freeze(receipts);
   }
@@ -257,22 +373,29 @@ export class HostModuleController {
       for (const [moduleId, desired] of Object.entries(state.records).sort(([left], [right]) =>
         left.localeCompare(right),
       )) {
+        const active = this.#runtime.inspect(moduleId);
+        if (desired.state === 'inactive') {
+          if (!active) {
+            unchanged.push(moduleId);
+            continue;
+          }
+          try {
+            await this.#runtime.deactivate(moduleId);
+            applied.push(moduleId);
+          } catch (error) {
+            reconciliationRequired.push({
+              moduleId,
+              errorCode: runtimeErrorCode(error, 'HOST_MODULE_RECONCILE_FAILED'),
+            });
+          }
+          continue;
+        }
         const registration = this.#catalog.resolve(moduleId, desired.version);
         if (!registration) {
           reconciliationRequired.push({ moduleId, errorCode: 'HOST_MODULE_NOT_FOUND' });
           continue;
         }
-        const active = this.#runtime.inspect(moduleId);
         try {
-          if (desired.state === 'inactive') {
-            if (!active) {
-              unchanged.push(moduleId);
-              continue;
-            }
-            await this.#runtime.deactivate(moduleId);
-            applied.push(moduleId);
-            continue;
-          }
           if (!active) {
             const snapshot = await this.#runtime.activate(registration.module);
             if (snapshot.state === 'active') applied.push(moduleId);

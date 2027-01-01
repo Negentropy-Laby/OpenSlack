@@ -129,6 +129,9 @@ The package also provides:
 Requests contain only catalog `moduleId`, `version`, `action`, and bounded
 correlation metadata. They cannot contain module paths, URLs, source code, or
 config. A controller without an injected approval port denies every transition.
+The remote controller also requires its host approval port before claiming or
+applying pending, pre-approved, or reclaimed transitions; catalog policy must
+match the full local descriptor, not only its digest.
 A duplicate request for an already applied transition returns the stored
 receipt without replaying local module side effects. A claimed transition is
 executed only when this controller obtains the lease; an expired lease is

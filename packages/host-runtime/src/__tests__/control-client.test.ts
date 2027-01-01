@@ -426,9 +426,10 @@ describe('RemoteHostModuleController', () => {
       version: '1.0.0',
       action: 'activate',
     });
-    expect(receipt.outcome).toBe('approved');
+    expect(receipt.outcome).toBe('failed');
+    expect(receipt.errorCode).toBe('HOST_MODULE_INVALID_STATE');
     expect(runtime.inspect('test.feature')).toBeUndefined();
-    expect(approvalCalls).toBe(0);
+    expect(approvalCalls).toBe(1);
     expect(fake.claimAttempts).toBe(1);
     expect(fake.record.fencingToken).toBe(1);
     await controller.dispose();
@@ -448,13 +449,110 @@ describe('RemoteHostModuleController', () => {
       version: '1.0.0',
       action: 'activate',
     });
-    expect(reclaimed.outcome).toBe('applied');
-    expect(fake.claimAttempts).toBe(2);
-    expect(fake.record.fencingToken).toBe(2);
-    expect(reclaimRuntime.inspect('test.feature')).toMatchObject({
-      state: 'active',
-      generation: 1,
-    });
+    expect(reclaimed.outcome).toBe('failed');
+    expect(reclaimed.errorCode).toBe('HOST_MODULE_APPROVAL_UNAVAILABLE');
+    expect(fake.claimAttempts).toBe(1);
+    expect(fake.record.fencingToken).toBe(1);
+    expect(reclaimRuntime.inspect('test.feature')).toBeUndefined();
     await reclaimController.dispose();
+  });
+
+  it('rejects full descriptor policy drift before creating a transition', async () => {
+    const runtime = new HostRuntime();
+    const fake = new FakeControlClient();
+    fake.catalog = [{ ...DESCRIPTOR, requiresApproval: false }];
+    const controller = new RemoteHostModuleController({
+      runtime,
+      catalog: new HostModuleCatalog([registration()]),
+      client: fake as never,
+      approvalPort: { authorize: async () => ({ approved: true }) },
+    });
+    const receipt = await controller.requestTransition({
+      transitionId: 'policy-drift',
+      moduleId: DESCRIPTOR.id,
+      version: DESCRIPTOR.version,
+      action: 'activate',
+    });
+    expect(receipt).toMatchObject({
+      outcome: 'rejected',
+      errorCode: 'HOST_MODULE_CATALOG_MISMATCH',
+    });
+    expect(fake.record).toBeUndefined();
+    await controller.dispose();
+  });
+
+  it('fails closed on non-boolean approval and missing approval port for approved records', async () => {
+    const runtime = new HostRuntime();
+    const fake = new FakeControlClient();
+    const controller = new RemoteHostModuleController({
+      runtime,
+      catalog: new HostModuleCatalog([registration()]),
+      client: fake as never,
+      approvalPort: {
+        authorize: async () => ({ approved: 'false' as unknown as boolean }),
+      },
+    });
+    const denied = await controller.requestTransition({
+      transitionId: 'truthy-false',
+      moduleId: DESCRIPTOR.id,
+      version: DESCRIPTOR.version,
+      action: 'activate',
+    });
+    expect(denied).toMatchObject({ outcome: 'rejected', errorCode: 'HOST_MODULE_APPROVAL_DENIED' });
+    expect(fake.record?.status).toBe('rejected');
+    expect(runtime.inspect(DESCRIPTOR.id)).toBeUndefined();
+    await controller.dispose();
+
+    const approvedRuntime = new HostRuntime();
+    const approvedFake = new FakeControlClient();
+    approvedFake.record = {
+      transitionId: 'already-approved',
+      moduleId: DESCRIPTOR.id,
+      version: DESCRIPTOR.version,
+      action: 'activate',
+      status: 'approved',
+      hostId: 'local',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const noPort = new RemoteHostModuleController({
+      runtime: approvedRuntime,
+      catalog: new HostModuleCatalog([registration()]),
+      client: approvedFake as never,
+    });
+    const refused = await noPort.requestTransition({
+      transitionId: 'already-approved',
+      moduleId: DESCRIPTOR.id,
+      version: DESCRIPTOR.version,
+      action: 'activate',
+    });
+    expect(refused).toMatchObject({
+      outcome: 'rejected',
+      errorCode: 'HOST_MODULE_APPROVAL_UNAVAILABLE',
+    });
+    expect(approvedFake.claimAttempts).toBe(0);
+    expect(approvedRuntime.inspect(DESCRIPTOR.id)).toBeUndefined();
+    await noPort.dispose();
+  });
+
+  it('derives a bounded approval reference for long transition identifiers', async () => {
+    const runtime = new HostRuntime();
+    const fake = new FakeControlClient();
+    const controller = new RemoteHostModuleController({
+      runtime,
+      catalog: new HostModuleCatalog([registration()]),
+      client: fake as never,
+      approvalPort: { authorize: async () => ({ approved: true, approvalRef: '' }) },
+    });
+    const transitionId = 't'.repeat(160);
+    const receipt = await controller.requestTransition({
+      transitionId,
+      moduleId: DESCRIPTOR.id,
+      version: DESCRIPTOR.version,
+      action: 'activate',
+    });
+    expect(receipt.outcome).toBe('applied');
+    expect(fake.record?.approvalRef).toMatch(/^approval:[0-9a-f]{48}$/);
+    await controller.dispose();
   });
 });

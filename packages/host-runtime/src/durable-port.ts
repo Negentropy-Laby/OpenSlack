@@ -7,6 +7,14 @@ import {
   type HostModuleTransitionReceipt,
 } from './transition-contract.js';
 
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    const error = new Error('HOST_MODULE_OPERATION_ABORTED');
+    error.name = 'AbortError';
+    throw error;
+  }
+}
+
 export interface HostModuleWorkerInspection {
   readonly moduleId: string;
   readonly desired?: HostModuleDesiredRecord;
@@ -24,31 +32,57 @@ export class DurableHostModuleTransitionPort {
     this.#store = options.store;
   }
 
-  async inspectModule(input: {
-    readonly moduleId: string;
-    readonly version?: string;
-  }): Promise<HostModuleWorkerInspection> {
+  async inspectModule(
+    input: {
+      readonly moduleId: string;
+      readonly version?: string;
+    },
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<HostModuleWorkerInspection> {
+    throwIfAborted(options?.signal);
     const state = await this.#store.readDesiredState();
-    const desired = state?.records[input.moduleId];
+    throwIfAborted(options?.signal);
+    const desired =
+      state && Object.hasOwn(state.records, input.moduleId)
+        ? state.records[input.moduleId]
+        : undefined;
     return Object.freeze({
       moduleId: input.moduleId,
       ...(desired ? { desired } : {}),
     });
   }
 
-  async requestTransition(request: unknown): Promise<HostModuleTransitionReceipt> {
+  async requestTransition(
+    request: unknown,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<HostModuleTransitionReceipt> {
+    throwIfAborted(options?.signal);
     const normalized = normalizeTransitionRequest(request);
     const existing = await this.#store.readReceipt(normalized.transitionId);
+    throwIfAborted(options?.signal);
     if (existing) {
       if (!sameTransition(normalized, existing)) {
         throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
       }
-      if (existing.outcome !== 'pending') return existing;
       return existing;
     }
+    const intentCreated = await this.#store.writeIntentIfAbsent(normalized);
+    throwIfAborted(options?.signal);
+    if (!intentCreated) {
+      const existingIntent = await this.#store.readIntent(normalized.transitionId);
+      if (
+        !existingIntent ||
+        !sameTransition(normalized, createReceipt(existingIntent, 'pending'))
+      ) {
+        throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
+      }
+    }
     const pending = createReceipt(normalized, 'pending');
-    await this.#store.writeIntent(normalized);
-    await this.#store.writeReceipt(pending);
-    return pending;
+    const reservation = await this.#store.writeReceiptIfAbsent(pending);
+    throwIfAborted(options?.signal);
+    if (!sameTransition(normalized, reservation.receipt)) {
+      throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
+    }
+    return reservation.receipt;
   }
 }

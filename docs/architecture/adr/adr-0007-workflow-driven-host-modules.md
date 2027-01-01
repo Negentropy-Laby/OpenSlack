@@ -46,7 +46,9 @@ untrusted module code.
 - `HostModuleCatalog` is constructed only by a host composition root from
   trusted in-process module definitions.
 - Every transition requires an injected `HostModuleApprovalPort`; absence of a
-  port denies the request.
+  port denies the request. The remote controller enforces this local host gate
+  for pending, pre-approved, and reclaimed records and compares the full
+  normalized catalog descriptor, not only its digest.
 - Effectful workflow transitions require execute mode, trusted workflow
   permissions, and the existing authenticated Workflow effect authorization
   path.

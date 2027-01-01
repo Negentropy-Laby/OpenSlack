@@ -1,4 +1,5 @@
 import type { TrustedRuntimeModule } from './runtime.js';
+import { validMultilineText, validSingleLineText } from './validation.js';
 
 const MODULE_ID_PATTERN = /^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -36,7 +37,10 @@ export class HostModuleCatalogError extends Error {
 function uniqueStrings(value: unknown, field: string): readonly string[] {
   if (
     !Array.isArray(value) ||
-    value.some((entry) => typeof entry !== 'string' || entry.length === 0 || entry.length > 160)
+    value.some(
+      (entry) =>
+        typeof entry !== 'string' || entry.length === 0 || !validSingleLineText(entry, 160),
+    )
   ) {
     throw new HostModuleCatalogError(
       'HOST_MODULE_DESCRIPTOR_INVALID',
@@ -56,9 +60,10 @@ export function normalizeHostModuleDescriptor(value: unknown): HostModuleDescrip
     (value as { id: string }).id.length > 96 ||
     typeof (value as { version?: unknown }).version !== 'string' ||
     !VERSION_PATTERN.test((value as { version: string }).version) ||
+    (value as { version: string }).version.length > 80 ||
     typeof (value as { description?: unknown }).description !== 'string' ||
     (value as { description: string }).description.length === 0 ||
-    (value as { description: string }).description.length > 2000 ||
+    !validMultilineText((value as { description: string }).description, 2000) ||
     typeof (value as { digest?: unknown }).digest !== 'string' ||
     !DIGEST_PATTERN.test((value as { digest: string }).digest) ||
     typeof (value as { replaceable?: unknown }).replaceable !== 'boolean' ||

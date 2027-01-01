@@ -49,6 +49,8 @@ import {
   createRepositoryCapabilityExecutor,
   getWorkflowCapabilityDefinition,
   invokeWorkflowCapability,
+  prepareHostModuleTransitionRequest,
+  validateWorkflowCapabilityResult,
   type WorkflowHostModulePort,
 } from './workflow-capability.js';
 import { executeWorkflowSpec, previewWorkflowSpec } from './workflow-spec-executor.js';
@@ -233,6 +235,47 @@ function canonicalAuditDetail(value: unknown): string {
     throw new WorkflowAuditDetailInvalidError(
       error instanceof CanonicalJsonError ? error : undefined,
     );
+  }
+}
+
+async function invokeHostModuleTransition(
+  port: WorkflowHostModulePort,
+  request: Record<string, unknown>,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+): Promise<unknown> {
+  if (signal?.aborted) {
+    throw new Error('WORKFLOW_CAPABILITY_ABORTED: openslack.host_module.transition');
+  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const guard = new Promise<never>((_, reject) => {
+    const fail = (code: string, suffix: string) => {
+      reject(new Error(`${code}: ${suffix}`));
+    };
+    onAbort = () => {
+      controller.abort();
+      fail('WORKFLOW_CAPABILITY_ABORTED', 'openslack.host_module.transition');
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(() => {
+      controller.abort();
+      fail('WORKFLOW_CAPABILITY_TIMEOUT', 'openslack.host_module.transition');
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      port.requestTransition(request, { signal: controller.signal }),
+      guard,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -769,6 +812,30 @@ function createRuntimeInternal(
           }
         }
       }
+      if (capabilityId === 'openslack.host_module.transition') {
+        if (mode !== 'execute' || !options.hostModules) {
+          throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${capabilityId}`);
+        }
+        const prepared = prepareHostModuleTransitionRequest(input, runId);
+        const detail = JSON.stringify({
+          capabilityId,
+          transitionId: prepared.transitionId,
+          moduleId: prepared.moduleId,
+          version: prepared.version,
+          action: prepared.action,
+          ...(prepared.reason !== undefined ? { reason: prepared.reason } : {}),
+          workflowRunId: prepared.workflowRunId,
+        });
+        return executeConfirmedEffect('workflow.host_module.transition', detail, async () => {
+          const result = await invokeHostModuleTransition(
+            options.hostModules!,
+            prepared as unknown as Record<string, unknown>,
+            capability.timeoutMs,
+            options.signal,
+          );
+          return validateWorkflowCapabilityResult(capabilityId, result);
+        });
+      }
       repositoryCapabilityExecutor ??= createRepositoryCapabilityExecutor(rootDir, runId);
       const invoke = () =>
         invokeWorkflowCapability(
@@ -793,32 +860,25 @@ function createRuntimeInternal(
             },
             ...(options.hostModules
               ? {
-                  hostModuleInspect: (request: Record<string, unknown>) =>
-                    options.hostModules!.inspectModule({
-                      moduleId: String(request.moduleId),
-                      ...(typeof request.version === 'string' ? { version: request.version } : {}),
-                    }),
-                  hostModuleTransition: (request: Record<string, unknown>) =>
-                    options.hostModules!.requestTransition(request),
+                  hostModuleInspect: (
+                    request: Record<string, unknown>,
+                    inspectOptions?: { readonly signal?: AbortSignal },
+                  ) =>
+                    options.hostModules!.inspectModule(
+                      {
+                        moduleId: String(request.moduleId),
+                        ...(typeof request.version === 'string'
+                          ? { version: request.version }
+                          : {}),
+                      },
+                      inspectOptions,
+                    ),
                 }
               : {}),
           },
         );
       if (!capability.readOnly || capability.effects.length > 0) {
-        if (
-          capability.id !== 'openslack.host_module.transition' ||
-          !options.hostModules ||
-          mode !== 'execute'
-        ) {
-          throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${capabilityId}`);
-        }
-        const detail = JSON.stringify({
-          capabilityId,
-          moduleId: (input as Record<string, unknown>).moduleId,
-          version: (input as Record<string, unknown>).version,
-          action: (input as Record<string, unknown>).action,
-        });
-        return executeConfirmedEffect('workflow.host_module.transition', detail, invoke);
+        throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${capabilityId}`);
       }
       return invoke();
     },

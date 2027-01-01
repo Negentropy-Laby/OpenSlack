@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   HostModuleError,
@@ -19,10 +19,15 @@ export interface HostModuleStateStore {
   writeDesiredState(state: HostModuleDesiredState): Promise<void>;
   readReceipt(transitionId: string): Promise<HostModuleTransitionReceipt | undefined>;
   writeReceipt(receipt: HostModuleTransitionReceipt): Promise<void>;
+  writeReceiptIfAbsent(
+    receipt: HostModuleTransitionReceipt,
+  ): Promise<{ readonly created: boolean; readonly receipt: HostModuleTransitionReceipt }>;
   readIntent(transitionId: string): Promise<HostModuleTransitionRequest | undefined>;
   writeIntent(request: HostModuleTransitionRequest): Promise<void>;
+  writeIntentIfAbsent(request: HostModuleTransitionRequest): Promise<boolean>;
   listIntents(): Promise<readonly HostModuleTransitionRequest[]>;
   deleteIntent(transitionId: string): Promise<void>;
+  quarantineIntent?(transitionId: string, errorCode: string): Promise<void>;
 }
 
 function safeTransitionId(transitionId: string): string {
@@ -57,6 +62,27 @@ async function atomicWriteJson(path: string, value: unknown): Promise<void> {
       flag: 'wx',
     });
     await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+async function atomicWriteJsonExclusive(path: string, value: unknown): Promise<boolean> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+    try {
+      await link(temporary, path);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw error;
+    }
   } finally {
     await rm(temporary, { force: true });
   }
@@ -107,6 +133,20 @@ export class FileHostModuleStateStore implements HostModuleStateStore {
     await atomicWriteJson(this.#receiptPath(receipt.transitionId), validateReceipt(receipt));
   }
 
+  async writeReceiptIfAbsent(
+    receipt: HostModuleTransitionReceipt,
+  ): Promise<{ readonly created: boolean; readonly receipt: HostModuleTransitionReceipt }> {
+    const validated = validateReceipt(receipt);
+    const created = await atomicWriteJsonExclusive(
+      this.#receiptPath(validated.transitionId),
+      validated,
+    );
+    if (created) return { created: true, receipt: validated };
+    const existing = await this.readReceipt(validated.transitionId);
+    if (!existing) throw new HostModuleError('HOST_MODULE_STATE_READ_FAILED');
+    return { created: false, receipt: existing };
+  }
+
   async readIntent(transitionId: string): Promise<HostModuleTransitionRequest | undefined> {
     const value = await readOptionalJson(this.#intentPath(transitionId));
     return value === undefined ? undefined : normalizeTransitionRequest(value);
@@ -115,6 +155,11 @@ export class FileHostModuleStateStore implements HostModuleStateStore {
   async writeIntent(request: HostModuleTransitionRequest): Promise<void> {
     const normalized = normalizeTransitionRequest(request);
     await atomicWriteJson(this.#intentPath(normalized.transitionId), normalized);
+  }
+
+  async writeIntentIfAbsent(request: HostModuleTransitionRequest): Promise<boolean> {
+    const normalized = normalizeTransitionRequest(request);
+    return atomicWriteJsonExclusive(this.#intentPath(normalized.transitionId), normalized);
   }
 
   async listIntents(): Promise<readonly HostModuleTransitionRequest[]> {
@@ -136,5 +181,20 @@ export class FileHostModuleStateStore implements HostModuleStateStore {
 
   async deleteIntent(transitionId: string): Promise<void> {
     await rm(this.#intentPath(transitionId), { force: true });
+  }
+
+  async quarantineIntent(transitionId: string, errorCode: string): Promise<void> {
+    const safeId = safeTransitionId(transitionId);
+    const destination = join(
+      this.#root,
+      'quarantine',
+      `${safeId}.${process.pid}.${randomUUID()}.json`,
+    );
+    await atomicWriteJson(destination, {
+      transitionId: safeId,
+      errorCode,
+      quarantinedAt: new Date().toISOString(),
+    });
+    await this.deleteIntent(transitionId);
   }
 }

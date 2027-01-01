@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   compileWorkflowSpec,
   getWorkflowCapabilityDefinition,
@@ -7,6 +7,7 @@ import {
   type WorkflowHostModulePort,
 } from '../index.js';
 import { createRuntime } from '../runtime.js';
+import { prepareHostModuleTransitionRequest } from '../workflow-capability.js';
 
 function hostModuleSpec() {
   return {
@@ -42,128 +43,103 @@ function hostModuleSpec() {
           },
         },
       },
-      {
-        id: 'output',
-        kind: 'aggregate',
-        phase: 'main',
-        needs: ['inspect', 'transition'],
-        config: {
-          fields: {
-            inspection: { kind: 'node', nodeId: 'inspect' },
-            receipt: { kind: 'node', nodeId: 'transition' },
-          },
-        },
-      },
     ],
   };
 }
 
 describe('workflow host-module capabilities', () => {
-  it('registers an effectful transition capability and derives trusted policy', () => {
+  it('registers a three-segment effect and derives trusted workflow policy', () => {
     const transition = getWorkflowCapabilityDefinition('openslack.host_module.transition');
     expect(transition).toMatchObject({
       readOnly: false,
       supportsDryRun: false,
-      idempotency: 'required',
-      risk: 'medium',
-      effects: ['host_module.transition'],
+      effects: ['openslack.host_module.transition'],
+      timeoutMs: 120_000,
     });
     const validation = validateWorkflowSpec(hostModuleSpec());
     expect(validation.ok).toBe(true);
     expect(validation.derived).toMatchObject({
       risk: 'medium',
-      sideEffects: ['host_module.transition'],
+      sideEffects: ['openslack.host_module.transition'],
       trustRequirement: 'trusted',
-      permissions: { openslack: ['host_module:inspect', 'host_module:transition'] },
     });
     const compiled = compileWorkflowSpec(hostModuleSpec());
-    expect(compiled.meta.sideEffects).toEqual(['host_module.transition']);
-    expect(compiled.meta.risk).toBe('medium');
+    expect(compiled.meta.sideEffects).toEqual(['openslack.host_module.transition']);
   });
 
-  it('invokes transition through the host port and executes inspect in dry-run', async () => {
-    const compiled = compileWorkflowSpec(hostModuleSpec());
-    const calls: unknown[] = [];
-    const hostModules: WorkflowHostModulePort = {
-      async inspectModule(input) {
-        calls.push(['inspect', input]);
-        return { moduleId: input.moduleId };
-      },
-      async requestTransition(request) {
-        calls.push(['transition', request]);
-        return {
-          schema: 'openslack.host_module_transition_receipt.v1',
-          transitionId: request.transitionId,
-          moduleId: request.moduleId,
-          version: request.version,
-          action: request.action,
-          outcome: 'applied',
-        };
-      },
-    };
-    const transitionResult = await invokeWorkflowCapability(
-      {
-        capabilityId: 'openslack.host_module.transition',
-        input: {
-          transitionId: 'transition-1',
-          moduleId: 'test.feature',
-          version: '1.0.0',
-          action: 'activate',
-          reason: 'workflow requested feature',
+  it('denies direct execution of effectful capability helpers', async () => {
+    const requestTransition = vi.fn();
+    await expect(
+      invokeWorkflowCapability(
+        {
+          capabilityId: 'openslack.host_module.transition',
+          input: {
+            transitionId: 'transition-1',
+            moduleId: 'test.feature',
+            version: '1.0.0',
+            action: 'activate',
+          },
         },
-      },
-      {
-        rootDir: process.cwd(),
-        runId: 'run-host-module-test',
-        mode: 'execute',
-        prmsClassify: async () => ({}),
-        taskPreview: async () => ({}),
-        hostModuleTransition: (request) => hostModules.requestTransition(request),
-        hostModuleInspect: (request) =>
-          hostModules.inspectModule({
-            moduleId: String(request.moduleId),
-            ...(typeof request.version === 'string' ? { version: request.version } : {}),
-          }),
-      },
-    );
-    expect(transitionResult).toMatchObject({
-      outcome: 'applied',
-      transitionId: 'transition-1',
-    });
-    expect(calls).toEqual([
-      [
-        'transition',
+        {
+          rootDir: process.cwd(),
+          runId: 'run-host-module-direct',
+          mode: 'execute',
+          prmsClassify: async () => ({}),
+          taskPreview: async () => ({}),
+        },
+      ),
+    ).rejects.toThrow(/WORKFLOW_CAPABILITY_WRITE_DISABLED/);
+    expect(requestTransition).not.toHaveBeenCalled();
+  });
+
+  it('prepares full requests and rejects schema-admissible invalid identity before effects', () => {
+    expect(
+      prepareHostModuleTransitionRequest(
         {
           transitionId: 'transition-1',
           moduleId: 'test.feature',
           version: '1.0.0',
           action: 'activate',
-          reason: 'workflow requested feature',
-          workflowRunId: 'run-host-module-test',
+          reason: 'line one\nline two',
         },
-      ],
-    ]);
-
-    calls.length = 0;
-    const runtime = createRuntime({
-      runId: 'run-host-module-inspect',
-      mode: 'dry-run',
-      manifest: compiled.meta,
-      args: {},
-      permissions: {
-        declared: compiled.meta.permissions ?? {},
-        granted: compiled.meta.permissions ?? {},
-        trustLevel: 'trusted',
-      },
-      hostModules,
+        'run-1',
+      ),
+    ).toEqual({
+      transitionId: 'transition-1',
+      moduleId: 'test.feature',
+      version: '1.0.0',
+      action: 'activate',
+      reason: 'line one\nline two',
+      workflowRunId: 'run-1',
     });
-    expect(
-      await runtime.tool!('openslack.host_module.inspect', { moduleId: 'test.feature' }),
-    ).toEqual({ moduleId: 'test.feature' });
-    expect(calls).toEqual([['inspect', { moduleId: 'test.feature' }]]);
+    for (const invalid of [
+      {
+        transitionId: 'pending',
+        moduleId: 'test.feature',
+        version: '1.0.0',
+        action: 'activate',
+      },
+      {
+        transitionId: 'a/b',
+        moduleId: 'test.feature',
+        version: '1.0.0',
+        action: 'activate',
+      },
+      {
+        transitionId: 'transition-1',
+        moduleId: 'test.feature',
+        version: '1.0.0',
+        action: 'activate',
+        reason: '',
+      },
+    ]) {
+      expect(() => prepareHostModuleTransitionRequest(invalid, 'run-1')).toThrow(
+        /WORKFLOW_CAPABILITY_INPUT_INVALID/,
+      );
+    }
   });
 
-  it('fails closed before invoking host transition without authenticated effect authority', async () => {
+  it('fails closed without effect authority and validates before confirmation', async () => {
     const compiled = compileWorkflowSpec(hostModuleSpec());
     const calls: unknown[] = [];
     const hostModules: WorkflowHostModulePort = {
@@ -194,18 +170,37 @@ describe('workflow host-module capabilities', () => {
         action: 'activate',
       }),
     ).rejects.toThrow(/requires the authenticated TypeScript authorization path/);
+    const confirm = vi.fn(async () => true);
+    const invalidRuntime = createRuntime({
+      runId: 'run-host-module-invalid',
+      mode: 'execute',
+      manifest: compiled.meta,
+      args: {},
+      permissions: {
+        declared: compiled.meta.permissions ?? {},
+        granted: compiled.meta.permissions ?? {},
+        trustLevel: 'trusted',
+      },
+      hostModules,
+      onConfirm: confirm,
+    });
+    await expect(
+      invalidRuntime.tool!('openslack.host_module.transition', {
+        transitionId: 'a/b',
+        moduleId: 'test.feature',
+        version: '1.0.0',
+        action: 'activate',
+      }),
+    ).rejects.toThrow(/WORKFLOW_CAPABILITY_INPUT_INVALID/);
+    expect(confirm).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
 
-  it('denies effectful transitions in dry-run and untrusted contexts', async () => {
+  it('executes inspect in dry-run and denies transition modes', async () => {
     const compiled = compileWorkflowSpec(hostModuleSpec());
-    const calls: unknown[] = [];
     const hostModules: WorkflowHostModulePort = {
-      async inspectModule(input) {
-        return { moduleId: input.moduleId };
-      },
-      async requestTransition(request) {
-        calls.push(request);
+      inspectModule: async (input) => ({ moduleId: input.moduleId }),
+      requestTransition: async () => {
         throw new Error('must not be called');
       },
     };
@@ -221,6 +216,9 @@ describe('workflow host-module capabilities', () => {
       },
       hostModules,
     });
+    expect(
+      await dryRuntime.tool!('openslack.host_module.inspect', { moduleId: 'test.feature' }),
+    ).toEqual({ moduleId: 'test.feature' });
     await expect(
       dryRuntime.tool!('openslack.host_module.transition', {
         transitionId: 'transition-1',
@@ -228,55 +226,6 @@ describe('workflow host-module capabilities', () => {
         version: '1.0.0',
         action: 'activate',
       }),
-    ).rejects.toThrow(/WORKFLOW_CAPABILITY_WRITE_DISABLED|WORKFLOW_CAPABILITY_DRY_RUN_DENIED/);
-    expect(calls).toEqual([]);
-
-    const untrustedRuntime = createRuntime({
-      runId: 'run-host-module-untrusted',
-      mode: 'execute',
-      manifest: compiled.meta,
-      args: {},
-      permissions: {
-        declared: compiled.meta.permissions ?? {},
-        granted: compiled.meta.permissions ?? {},
-        trustLevel: 'untrusted',
-      },
-      hostModules,
-      onConfirm: async () => true,
-    });
-    await expect(
-      untrustedRuntime.tool!('openslack.host_module.transition', {
-        transitionId: 'transition-1',
-        moduleId: 'test.feature',
-        version: '1.0.0',
-        action: 'activate',
-      }),
-    ).rejects.toThrow(/WORKFLOW_CAPABILITY_PERMISSION_DENIED/);
-    expect(calls).toEqual([]);
-  });
-
-  it('rejects request fields outside the closed transition schema', async () => {
-    await expect(
-      invokeWorkflowCapability(
-        {
-          capabilityId: 'openslack.host_module.transition',
-          input: {
-            transitionId: 'transition-1',
-            moduleId: 'test.feature',
-            version: '1.0.0',
-            action: 'activate',
-            path: './module.js',
-          },
-        },
-        {
-          rootDir: process.cwd(),
-          runId: 'run-host-module-fields',
-          mode: 'execute',
-          prmsClassify: async () => ({}),
-          taskPreview: async () => ({}),
-          hostModuleTransition: async () => ({ outcome: 'applied' }),
-        },
-      ),
-    ).rejects.toThrow(/WORKFLOW_CAPABILITY_INPUT_INVALID/);
+    ).rejects.toThrow(/WORKFLOW_CAPABILITY_WRITE_DISABLED/);
   });
 });

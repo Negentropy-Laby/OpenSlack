@@ -533,6 +533,7 @@ export class HostRuntime {
   #disposePromise: Promise<void> | undefined;
   #tail: Promise<unknown> = Promise.resolve();
   readonly #pending = new Set<string>();
+  readonly #generations = new Map<string, number>();
   readonly #facade: HostRuntimeContext;
 
   constructor(options: { readonly services?: Readonly<Record<string, unknown>> } = {}) {
@@ -773,10 +774,12 @@ export class HostRuntime {
           await this.#disposeFiber(fiber);
           throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
         }
+        const generation = (this.#generations.get(spec.id) ?? 0) + 1;
+        this.#generations.set(spec.id, generation);
         const record: RuntimeModuleRecord = {
           input: spec,
           fiber,
-          generation: 1,
+          generation,
           state: fiberStateName(Number(fiber.state)),
         };
         this.#records.set(spec.id, record);
@@ -858,10 +861,12 @@ export class HostRuntime {
           await this.#disposeFiber(nextFiber);
           throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
         }
+        const generation = (this.#generations.get(id) ?? previous.generation) + 1;
+        this.#generations.set(id, generation);
         const replaced: RuntimeModuleRecord = {
           input: spec,
           fiber: nextFiber,
-          generation: previous.generation + 1,
+          generation,
           state: fiberStateName(Number(nextFiber.state)),
         };
         if (previousFiber) this.#fiberIds.delete(previousFiber);
@@ -880,20 +885,30 @@ export class HostRuntime {
   }
 
   async deactivate(id: string): Promise<RuntimeModuleSnapshot> {
-    return this.#enqueue(async () => {
-      this.#assertNotDisposed();
-      const record = this.#records.get(id);
-      if (!record) throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
-      await this.#disposeFiber(record.fiber);
-      this.#records.delete(id);
-      return Object.freeze({
-        id: record.input.id,
-        version: record.input.version,
-        generation: record.generation,
-        state: 'disposed' as const,
-        replaceable: record.input.replaceable === true,
+    this.#assertNotDisposed();
+    this.#assertLifecycleAvailable();
+    if (this.#pending.has(id)) throw new HostRuntimeError('HOST_RUNTIME_MODULE_DUPLICATE');
+    this.#pending.add(id);
+    try {
+      return await this.#enqueue(async () => {
+        this.#assertNotDisposed();
+        const record = this.#records.get(id);
+        if (!record) throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
+        await this.#disposeFiber(record.fiber);
+        this.#records.delete(id);
+        const generation = (this.#generations.get(id) ?? record.generation) + 1;
+        this.#generations.set(id, generation);
+        return Object.freeze({
+          id: record.input.id,
+          version: record.input.version,
+          generation,
+          state: 'disposed' as const,
+          replaceable: record.input.replaceable === true,
+        });
       });
-    });
+    } finally {
+      this.#pending.delete(id);
+    }
   }
 
   snapshot(): HostRuntimeSnapshot {

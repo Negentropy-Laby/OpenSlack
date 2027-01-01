@@ -1,5 +1,6 @@
 import { normalizeHostModuleDescriptor, type HostModuleDescriptor } from './module-catalog.js';
 import type { HostModuleTransitionRequest } from './transition-contract.js';
+import { validMultilineText, validSingleLineText } from './validation.js';
 
 const SAFE_TOKEN = /^[\x21-\x7e]{1,4096}$/;
 const BUILD_SHA = /^[0-9a-f]{64}$/;
@@ -12,6 +13,10 @@ export interface HostModuleControlClientOptions {
   readonly callerId: string;
   readonly timeoutMs?: number;
   readonly fetchImpl?: typeof fetch;
+}
+
+export interface HostModuleControlRequestOptions {
+  readonly signal?: AbortSignal;
 }
 
 export type HostModuleControlCatalogEntry = HostModuleDescriptor;
@@ -42,6 +47,7 @@ export interface HostModuleControlDesiredRecord {
   readonly moduleId: string;
   readonly version: string;
   readonly state: 'active' | 'inactive';
+  readonly generation?: number;
   readonly transitionId: string;
   readonly updatedAt: string;
 }
@@ -146,6 +152,138 @@ function decodeRecords(payload: unknown, status?: number): readonly unknown[] {
   return records;
 }
 
+const TRANSITION_ACTIONS = new Set(['activate', 'replace', 'deactivate']);
+const TRANSITION_STATUSES = new Set([
+  'pending_approval',
+  'approved',
+  'rejected',
+  'claimed',
+  'applied',
+  'failed',
+]);
+const RESULT_OUTCOMES = new Set(['applied', 'failed']);
+const TRANSITION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u;
+const MODULE_ID = /^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$/u;
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+const SAFE_CODE = /^[A-Z][A-Z0-9_]{1,95}$/u;
+
+function recordValue(value: unknown, status?: number): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw responseError('record is invalid', status);
+  }
+  return value as Record<string, unknown>;
+}
+
+function transitionIdentifier(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value !== 'pending' &&
+    value.length <= 160 &&
+    TRANSITION_ID.test(value)
+  );
+}
+
+function optionalText(
+  raw: Record<string, unknown>,
+  field: string,
+  maximum: number,
+  multiline: boolean,
+  status?: number,
+): void {
+  if (raw[field] === undefined) return;
+  const valid = multiline
+    ? validMultilineText(raw[field], maximum)
+    : validSingleLineText(raw[field], maximum);
+  if (!valid) throw responseError(`${field} is invalid`, status);
+}
+
+function optionalInteger(
+  raw: Record<string, unknown>,
+  field: string,
+  minimum: number,
+  status?: number,
+): void {
+  if (raw[field] === undefined) return;
+  if (
+    typeof raw[field] !== 'number' ||
+    !Number.isSafeInteger(raw[field]) ||
+    (raw[field] as number) < minimum
+  ) {
+    throw responseError(`${field} is invalid`, status);
+  }
+}
+
+function decodeTransitionRecord(
+  value: unknown,
+  status?: number,
+): HostModuleControlTransitionRecord {
+  const raw = recordValue(value, status);
+  if (
+    !transitionIdentifier(raw.transitionId) ||
+    typeof raw.moduleId !== 'string' ||
+    !MODULE_ID.test(raw.moduleId) ||
+    raw.moduleId.length > 96 ||
+    typeof raw.version !== 'string' ||
+    !VERSION.test(raw.version) ||
+    raw.version.length > 80 ||
+    typeof raw.action !== 'string' ||
+    !TRANSITION_ACTIONS.has(raw.action) ||
+    typeof raw.status !== 'string' ||
+    !TRANSITION_STATUSES.has(raw.status) ||
+    !validSingleLineText(raw.hostId, 160) ||
+    raw.hostId.length === 0 ||
+    !validSingleLineText(raw.createdAt, 64) ||
+    !validSingleLineText(raw.updatedAt, 64)
+  ) {
+    throw responseError('transition record is invalid', status);
+  }
+  if (
+    raw.outcome !== undefined &&
+    (typeof raw.outcome !== 'string' || !RESULT_OUTCOMES.has(raw.outcome))
+  ) {
+    throw responseError('transition outcome is invalid', status);
+  }
+  optionalText(raw, 'workflowRunId', 160, false, status);
+  optionalText(raw, 'workflowStepId', 160, false, status);
+  optionalText(raw, 'reason', 500, true, status);
+  optionalText(raw, 'approvalRef', 160, false, status);
+  optionalText(raw, 'observedState', 80, false, status);
+  optionalText(raw, 'errorCode', 96, false, status);
+  optionalText(raw, 'leaseExpiresAt', 64, false, status);
+  optionalInteger(raw, 'fencingToken', 0, status);
+  optionalInteger(raw, 'generation', 0, status);
+  if (
+    raw.errorCode !== undefined &&
+    typeof raw.errorCode === 'string' &&
+    raw.errorCode.length > 0 &&
+    !SAFE_CODE.test(raw.errorCode)
+  ) {
+    throw responseError('transition errorCode is invalid', status);
+  }
+  return Object.freeze(raw as unknown as HostModuleControlTransitionRecord);
+}
+
+function decodeDesiredRecord(value: unknown, status?: number): HostModuleControlDesiredRecord {
+  const raw = recordValue(value, status);
+  if (
+    !validSingleLineText(raw.hostId, 160) ||
+    raw.hostId.length === 0 ||
+    typeof raw.moduleId !== 'string' ||
+    !MODULE_ID.test(raw.moduleId) ||
+    raw.moduleId.length > 96 ||
+    typeof raw.version !== 'string' ||
+    !VERSION.test(raw.version) ||
+    raw.version.length > 80 ||
+    (raw.state !== 'active' && raw.state !== 'inactive') ||
+    !transitionIdentifier(raw.transitionId) ||
+    !validSingleLineText(raw.updatedAt, 64)
+  ) {
+    throw responseError('desired record is invalid', status);
+  }
+  if (raw.generation !== undefined) optionalInteger(raw, 'generation', 0, status);
+  return Object.freeze(raw as unknown as HostModuleControlDesiredRecord);
+}
+
 export class HostModuleControlClient {
   readonly #baseUrl: string;
   readonly #headers: Readonly<Record<string, string>>;
@@ -175,9 +313,25 @@ export class HostModuleControlClient {
     });
   }
 
-  async #request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async #request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: HostModuleControlRequestOptions,
+  ): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.#timeoutMs);
+    const externalSignal = options?.signal;
+    const abortFromExternal = () => controller.abort();
+    if (externalSignal?.aborted) {
+      controller.abort();
+    } else {
+      externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
+    }
     let response: Response;
     let text: string;
     try {
@@ -191,12 +345,15 @@ export class HostModuleControlClient {
       text = await response.text();
     } catch (error) {
       throw new HostModuleControlClientError(
-        error instanceof Error && error.name === 'AbortError'
-          ? 'HOST_MODULE_CONTROL_TIMEOUT'
-          : 'HOST_MODULE_CONTROL_UNAVAILABLE',
+        externalSignal?.aborted
+          ? 'HOST_MODULE_CONTROL_ABORTED'
+          : timedOut || (error instanceof Error && error.name === 'AbortError')
+            ? 'HOST_MODULE_CONTROL_TIMEOUT'
+            : 'HOST_MODULE_CONTROL_UNAVAILABLE',
       );
     } finally {
       clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', abortFromExternal);
     }
     let payload: unknown;
     try {
@@ -209,7 +366,14 @@ export class HostModuleControlClient {
       );
     }
     if (!response.ok) {
-      const error = (payload as { error?: { code?: unknown; message?: unknown } }).error;
+      const envelope =
+        typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+          ? (payload as { error?: unknown }).error
+          : undefined;
+      const error =
+        typeof envelope === 'object' && envelope !== null && !Array.isArray(envelope)
+          ? (envelope as { code?: unknown; message?: unknown })
+          : undefined;
       throw new HostModuleControlClientError(
         typeof error?.code === 'string' ? error.code : 'HOST_MODULE_CONTROL_REJECTED',
         typeof error?.message === 'string' ? error.message : undefined,
@@ -219,89 +383,146 @@ export class HostModuleControlClient {
     return payload as T;
   }
 
-  async listCatalog(): Promise<readonly HostModuleControlCatalogEntry[]> {
-    const result = await this.#request<unknown>('GET', '/v1/catalog');
+  async listCatalog(
+    options?: HostModuleControlRequestOptions,
+  ): Promise<readonly HostModuleControlCatalogEntry[]> {
+    const result = await this.#request<unknown>('GET', '/v1/catalog', undefined, options);
     return Object.freeze(decodeItems(result).map((entry) => decodeCatalogEntry(entry)));
   }
 
-  async putCatalog(entry: HostModuleControlCatalogEntry): Promise<HostModuleControlCatalogEntry> {
+  async putCatalog(
+    entry: HostModuleControlCatalogEntry,
+    options?: HostModuleControlRequestOptions,
+  ): Promise<HostModuleControlCatalogEntry> {
     const descriptor = normalizeHostModuleDescriptor(entry);
-    const result = await this.#request<unknown>('POST', '/v1/catalog', {
-      moduleId: descriptor.id,
-      version: descriptor.version,
-      description: descriptor.description,
-      digest: descriptor.digest,
-      replaceable: descriptor.replaceable,
-      requiresApproval: descriptor.requiresApproval,
-      requiredCapabilities: descriptor.requiredCapabilities,
-      effects: descriptor.effects,
-      risk: descriptor.risk,
-    });
+    const result = await this.#request<unknown>(
+      'POST',
+      '/v1/catalog',
+      {
+        moduleId: descriptor.id,
+        version: descriptor.version,
+        description: descriptor.description,
+        digest: descriptor.digest,
+        replaceable: descriptor.replaceable,
+        requiresApproval: descriptor.requiresApproval,
+        requiredCapabilities: descriptor.requiredCapabilities,
+        effects: descriptor.effects,
+        risk: descriptor.risk,
+      },
+      options,
+    );
     return decodeCatalogEntry(result);
   }
 
   async createTransition(
     request: HostModuleTransitionRequest & { readonly hostId?: string },
+    options?: HostModuleControlRequestOptions,
   ): Promise<HostModuleControlTransitionRecord> {
-    return this.#request('POST', '/v1/transitions', {
-      transitionId: request.transitionId,
-      moduleId: request.moduleId,
-      version: request.version,
-      action: request.action,
-      ...(request.workflowRunId === undefined ? {} : { workflowRunId: request.workflowRunId }),
-      ...(request.workflowStepId === undefined ? {} : { workflowStepId: request.workflowStepId }),
-      ...(request.reason === undefined ? {} : { reason: request.reason }),
-      ...(request.hostId === undefined ? {} : { hostId: request.hostId }),
-    });
+    return decodeTransitionRecord(
+      await this.#request(
+        'POST',
+        '/v1/transitions',
+        {
+          transitionId: request.transitionId,
+          moduleId: request.moduleId,
+          version: request.version,
+          action: request.action,
+          ...(request.workflowRunId === undefined ? {} : { workflowRunId: request.workflowRunId }),
+          ...(request.workflowStepId === undefined
+            ? {}
+            : { workflowStepId: request.workflowStepId }),
+          ...(request.reason === undefined ? {} : { reason: request.reason }),
+          ...(request.hostId === undefined ? {} : { hostId: request.hostId }),
+        },
+        options,
+      ),
+    );
   }
 
-  async getTransition(transitionId: string): Promise<HostModuleControlTransitionRecord> {
-    return this.#request('GET', `/v1/transitions/${encodeURIComponent(transitionId)}`);
+  async getTransition(
+    transitionId: string,
+    options?: HostModuleControlRequestOptions,
+  ): Promise<HostModuleControlTransitionRecord> {
+    return decodeTransitionRecord(
+      await this.#request(
+        'GET',
+        `/v1/transitions/${encodeURIComponent(transitionId)}`,
+        undefined,
+        options,
+      ),
+    );
   }
 
-  async pendingTransitions(hostId: string): Promise<readonly HostModuleControlTransitionRecord[]> {
+  async pendingTransitions(
+    hostId: string,
+    options?: HostModuleControlRequestOptions,
+  ): Promise<readonly HostModuleControlTransitionRecord[]> {
     const result = await this.#request<unknown>(
       'GET',
       `/v1/transitions/pending?hostId=${encodeURIComponent(hostId)}`,
+      undefined,
+      options,
     );
-    return Object.freeze(decodeItems(result) as HostModuleControlTransitionRecord[]);
+    return Object.freeze(decodeItems(result).map((entry) => decodeTransitionRecord(entry)));
   }
 
   async approveTransition(
     transitionId: string,
     approved: boolean,
     approvalRef: string,
+    options?: HostModuleControlRequestOptions,
   ): Promise<HostModuleControlTransitionRecord> {
-    return this.#request('POST', `/v1/transitions/${encodeURIComponent(transitionId)}/approval`, {
-      approved,
-      approvalRef,
-    });
+    return decodeTransitionRecord(
+      await this.#request(
+        'POST',
+        `/v1/transitions/${encodeURIComponent(transitionId)}/approval`,
+        {
+          approved,
+          approvalRef,
+        },
+        options,
+      ),
+    );
   }
 
   async claimTransition(
     transitionId: string,
     hostId: string,
     leaseSeconds = 60,
+    options?: HostModuleControlRequestOptions,
   ): Promise<HostModuleControlTransitionRecord> {
-    return this.#request('POST', `/v1/transitions/${encodeURIComponent(transitionId)}/claim`, {
-      hostId,
-      leaseSeconds,
-    });
+    return decodeTransitionRecord(
+      await this.#request(
+        'POST',
+        `/v1/transitions/${encodeURIComponent(transitionId)}/claim`,
+        {
+          hostId,
+          leaseSeconds,
+        },
+        options,
+      ),
+    );
   }
 
   async completeTransition(
     transitionId: string,
     result: HostModuleControlResultInput,
+    options?: HostModuleControlRequestOptions,
   ): Promise<HostModuleControlTransitionRecord> {
-    return this.#request(
-      'POST',
-      `/v1/transitions/${encodeURIComponent(transitionId)}/result`,
-      result,
+    return decodeTransitionRecord(
+      await this.#request(
+        'POST',
+        `/v1/transitions/${encodeURIComponent(transitionId)}/result`,
+        result,
+        options,
+      ),
     );
   }
 
-  async desiredState(): Promise<readonly HostModuleControlDesiredRecord[]> {
-    const result = await this.#request<unknown>('GET', '/v1/desired-state');
-    return Object.freeze(decodeRecords(result) as HostModuleControlDesiredRecord[]);
+  async desiredState(
+    options?: HostModuleControlRequestOptions,
+  ): Promise<readonly HostModuleControlDesiredRecord[]> {
+    const result = await this.#request<unknown>('GET', '/v1/desired-state', undefined, options);
+    return Object.freeze(decodeRecords(result).map((entry) => decodeDesiredRecord(entry)));
   }
 }

@@ -27,10 +27,7 @@ export { FileHostModuleStateStore } from './state-store.js';
 export type { HostModuleStateStore } from './state-store.js';
 export { DurableHostModuleTransitionPort } from './durable-port.js';
 export type { HostModuleWorkerInspection } from './durable-port.js';
-export {
-  HostModuleControlClient,
-  HostModuleControlClientError,
-} from './control-client.js';
+export { HostModuleControlClient, HostModuleControlClientError } from './control-client.js';
 export type {
   HostModuleControlClientOptions,
   HostModuleControlCatalogEntry,
@@ -52,6 +49,7 @@ export {
   validateDesiredState,
   validateReceipt,
   createReceipt,
+  sameTransition,
 } from './transition-contract.js';
 export type {
   HostModuleApprovalDecision,

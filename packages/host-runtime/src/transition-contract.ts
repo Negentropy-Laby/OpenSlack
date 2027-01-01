@@ -1,5 +1,6 @@
 import type { HostModuleDescriptor } from './module-catalog.js';
 import type { RuntimeModuleState } from './runtime.js';
+import { codePointLength, validMultilineText, validSingleLineText } from './validation.js';
 
 export const HOST_MODULE_TRANSITION_REQUEST_SCHEMA =
   'openslack.host_module_transition_request.v1' as const;
@@ -44,6 +45,7 @@ export interface HostModuleTransitionReceipt {
   readonly errorCode?: string;
   readonly workflowRunId?: string;
   readonly workflowStepId?: string;
+  readonly reason?: string;
   readonly appliedAt?: string;
 }
 
@@ -52,6 +54,7 @@ export interface HostModuleDesiredRecord {
   readonly state: 'active' | 'inactive';
   readonly transitionId: string;
   readonly updatedAt: string;
+  readonly generation?: number;
 }
 
 export interface HostModuleDesiredState {
@@ -101,15 +104,36 @@ export class HostModuleError extends Error {
 }
 
 function boundedString(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= max;
+  return validSingleLineText(value, max) && value.length > 0;
 }
 
 function optionalBoundedString(value: unknown, max: number): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length === 0 || value.length > max) {
+  if (!validSingleLineText(value, max) || value.length === 0) {
     throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
   }
   return value;
+}
+
+function optionalReason(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (!validMultilineText(value, 500) || codePointLength(value) === 0) {
+    throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
+  }
+  return value;
+}
+
+function validTransitionId(value: unknown): value is string {
+  return boundedString(value, 160) && value !== 'pending' && TRANSITION_ID_PATTERN.test(value);
+}
+
+function validVersion(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 80 &&
+    VERSION_PATTERN.test(value)
+  );
 }
 
 export function normalizeTransitionRequest(input: unknown): HostModuleTransitionRequest {
@@ -134,13 +158,11 @@ export function normalizeTransitionRequest(input: unknown): HostModuleTransition
     throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
   }
   if (
-    !boundedString(raw.transitionId, 160) ||
-    !TRANSITION_ID_PATTERN.test(raw.transitionId) ||
+    !validTransitionId(raw.transitionId) ||
     typeof raw.moduleId !== 'string' ||
     !MODULE_ID_PATTERN.test(raw.moduleId) ||
     raw.moduleId.length > 96 ||
-    typeof raw.version !== 'string' ||
-    !VERSION_PATTERN.test(raw.version) ||
+    !validVersion(raw.version) ||
     (raw.action !== 'activate' && raw.action !== 'replace' && raw.action !== 'deactivate')
   ) {
     throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
@@ -157,9 +179,7 @@ export function normalizeTransitionRequest(input: unknown): HostModuleTransition
     ...(optionalBoundedString(raw.workflowStepId, 160) !== undefined
       ? { workflowStepId: raw.workflowStepId as string }
       : {}),
-    ...(optionalBoundedString(raw.reason, 500) !== undefined
-      ? { reason: raw.reason as string }
-      : {}),
+    ...(optionalReason(raw.reason) !== undefined ? { reason: raw.reason as string } : {}),
   });
 }
 
@@ -174,16 +194,30 @@ export function validateReceipt(value: unknown): HostModuleTransitionReceipt {
   const raw = value as Record<string, unknown>;
   if (
     raw.schema !== HOST_MODULE_TRANSITION_RECEIPT_SCHEMA ||
-    !boundedString(raw.transitionId, 160) ||
-    !TRANSITION_ID_PATTERN.test(raw.transitionId) ||
+    !validTransitionId(raw.transitionId) ||
     typeof raw.moduleId !== 'string' ||
     !MODULE_ID_PATTERN.test(raw.moduleId) ||
-    typeof raw.version !== 'string' ||
-    !VERSION_PATTERN.test(raw.version) ||
+    !validVersion(raw.version) ||
     !['activate', 'replace', 'deactivate'].includes(String(raw.action)) ||
     !['pending', 'approved', 'rejected', 'applied', 'failed', 'reconciliation_required'].includes(
       String(raw.outcome),
     )
+  ) {
+    throw new HostModuleError('HOST_MODULE_STATE_INVALID');
+  }
+  for (const field of ['workflowRunId', 'workflowStepId'] as const) {
+    if (raw[field] !== undefined && !boundedString(raw[field], 160)) {
+      throw new HostModuleError('HOST_MODULE_STATE_INVALID');
+    }
+  }
+  if (raw.reason !== undefined && !validMultilineText(raw.reason, 500)) {
+    throw new HostModuleError('HOST_MODULE_STATE_INVALID');
+  }
+  if (
+    raw.generation !== undefined &&
+    (typeof raw.generation !== 'number' ||
+      !Number.isSafeInteger(raw.generation) ||
+      raw.generation < 0)
   ) {
     throw new HostModuleError('HOST_MODULE_STATE_INVALID');
   }
@@ -203,7 +237,10 @@ export function validateDesiredState(value: unknown): HostModuleDesiredState {
   ) {
     throw new HostModuleError('HOST_MODULE_STATE_INVALID');
   }
-  const records: Record<string, HostModuleDesiredRecord> = {};
+  const records: Record<string, HostModuleDesiredRecord> = Object.create(null) as Record<
+    string,
+    HostModuleDesiredRecord
+  >;
   for (const [moduleId, record] of Object.entries(raw.records as Record<string, unknown>)) {
     if (
       !MODULE_ID_PATTERN.test(moduleId) ||
@@ -215,12 +252,14 @@ export function validateDesiredState(value: unknown): HostModuleDesiredState {
     }
     const valueRecord = record as Record<string, unknown>;
     if (
-      typeof valueRecord.version !== 'string' ||
-      !VERSION_PATTERN.test(valueRecord.version) ||
+      !validVersion(valueRecord.version) ||
       (valueRecord.state !== 'active' && valueRecord.state !== 'inactive') ||
-      !boundedString(valueRecord.transitionId, 160) ||
-      !TRANSITION_ID_PATTERN.test(valueRecord.transitionId) ||
-      !boundedString(valueRecord.updatedAt, 64)
+      !validTransitionId(valueRecord.transitionId) ||
+      !boundedString(valueRecord.updatedAt, 64) ||
+      (valueRecord.generation !== undefined &&
+        (typeof valueRecord.generation !== 'number' ||
+          !Number.isSafeInteger(valueRecord.generation) ||
+          valueRecord.generation < 0))
     ) {
       throw new HostModuleError('HOST_MODULE_STATE_INVALID');
     }
@@ -229,6 +268,7 @@ export function validateDesiredState(value: unknown): HostModuleDesiredState {
       state: valueRecord.state,
       transitionId: valueRecord.transitionId,
       updatedAt: valueRecord.updatedAt,
+      ...(valueRecord.generation !== undefined ? { generation: valueRecord.generation } : {}),
     };
   }
   return Object.freeze({
@@ -262,6 +302,7 @@ export function createReceipt(
     ...(request.workflowRunId ? { workflowRunId: request.workflowRunId } : {}),
     ...(request.workflowStepId ? { workflowStepId: request.workflowStepId } : {}),
     ...(fields.appliedAt ? { appliedAt: fields.appliedAt } : {}),
+    ...(request.reason ? { reason: request.reason } : {}),
   });
 }
 
@@ -273,6 +314,9 @@ export function sameTransition(
     receipt.transitionId === request.transitionId &&
     receipt.moduleId === request.moduleId &&
     receipt.version === request.version &&
-    receipt.action === request.action
+    receipt.action === request.action &&
+    receipt.workflowRunId === request.workflowRunId &&
+    receipt.workflowStepId === request.workflowStepId &&
+    receipt.reason === request.reason
   );
 }
