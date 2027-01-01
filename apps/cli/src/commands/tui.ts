@@ -1,5 +1,9 @@
 import { Command } from 'commander';
-import { asWorkflowRunReadError, renderWorkflowRunReadDiagnostics } from '@openslack/workflows';
+import {
+  asWorkflowRunReadError,
+  renderWorkflowRunReadDiagnostics,
+  type WorkflowHostModulePort,
+} from '@openslack/workflows';
 import type { OperatorApplicationContext } from '../boot/context.js';
 import type {
   LifecycleStage,
@@ -51,7 +55,10 @@ export function selectWorkflowLifecycleCurrentRun<T extends WorkflowLifecycleRun
     })[0];
 }
 
-export function tuiCommands(operatorContext?: OperatorApplicationContext): Command {
+export function tuiCommands(
+  operatorContext?: OperatorApplicationContext,
+  hostModules?: WorkflowHostModulePort,
+): Command {
   return new Command('tui')
     .description('Launch the interactive TUI workbench')
     .addCommand(
@@ -681,7 +688,7 @@ export function tuiCommands(operatorContext?: OperatorApplicationContext): Comma
         // Inject action handlers (side-effect execution stays in CLI layer)
         try {
           const { createActionHandlers } = await import('./tui-executors.js');
-          data.actionHandlers = createActionHandlers(root, actorId, operatorContext);
+          data.actionHandlers = createActionHandlers(root, actorId, operatorContext, hostModules);
         } catch {
           // Action handlers unavailable — TUI will show CLI fallbacks
         }

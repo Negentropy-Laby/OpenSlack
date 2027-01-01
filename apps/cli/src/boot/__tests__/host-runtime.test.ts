@@ -32,8 +32,8 @@ describe('OpenSlack CLI trusted host runtime', () => {
     });
     const runtime = context.hostRuntime;
     expect(runtime).toBeDefined();
-    expect(context.hostModuleController).toBeDefined();
-    expect(context.hostModules?.inspectModule).toBeTypeOf('function');
+    expect(context.hostModuleController).toBeUndefined();
+    expect(context.hostModules).toBeUndefined();
     expect(runtime!.snapshot().services).toEqual([
       'actionRegistry',
       'conversationStore',
@@ -66,8 +66,66 @@ describe('OpenSlack CLI trusted host runtime', () => {
       hostRuntime: 'cordis',
     });
     expect(workspaceContext.hostRuntime).toBeDefined();
+    expect(workspaceContext.hostModules).toBeUndefined();
     expect(workspaceContext.pluginHost.snapshot()).toMatchObject({ bound: true, sealed: true });
     await workspaceContext.hostRuntime!.dispose();
+  });
+
+  it('constructs host modules only from explicit trusted composition and classifies partial config', async () => {
+    const previous = process.env.OPENSLACK_HOST_MODULE_CONTROL_URL;
+    try {
+      process.env.OPENSLACK_HOST_MODULE_CONTROL_URL = 'http://127.0.0.1:8080';
+      let partial: unknown;
+      try {
+        createOpenSlackCliContext({
+          workspaceRoot: '.',
+          openslackVersion: '0.2.0',
+          hostRuntime: 'cordis',
+        });
+      } catch (error) {
+        partial = error;
+      }
+      expect(isHostRuntimeBootstrapError(partial)).toBe(true);
+      delete process.env.OPENSLACK_HOST_MODULE_CONTROL_URL;
+
+      const context = createOpenSlackCliContext({
+        workspaceRoot: '.',
+        openslackVersion: '0.2.0',
+        hostRuntime: 'cordis',
+        hostModuleHost: {
+          registrations: [
+            {
+              descriptor: {
+                id: 'openslack.test-module',
+                version: '1.0.0',
+                description: 'Trusted test module',
+                digest: `sha256:${'a'.repeat(64)}`,
+                replaceable: false,
+                requiresApproval: true,
+                requiredCapabilities: [],
+                effects: [],
+                risk: 'low',
+              },
+              module: {
+                id: 'openslack.test-module',
+                version: '1.0.0',
+                definition: () => undefined,
+                replaceable: false,
+              },
+            },
+          ],
+          approvalPort: { authorize: async () => ({ approved: false }) },
+        },
+      });
+      expect(context.hostModuleController).toBeDefined();
+      expect(context.hostModules?.inspectModule).toBeTypeOf('function');
+      expect(context.initializeHostModules).toBeTypeOf('function');
+      await context.initializeHostModules?.();
+      await context.disposeHostRuntime?.();
+    } finally {
+      if (previous === undefined) delete process.env.OPENSLACK_HOST_MODULE_CONTROL_URL;
+      else process.env.OPENSLACK_HOST_MODULE_CONTROL_URL = previous;
+    }
   });
 
   it('keeps shared factories independent of the environment while CLI resolution validates it', async () => {

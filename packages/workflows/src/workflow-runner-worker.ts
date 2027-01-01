@@ -42,6 +42,7 @@ import {
 } from './internal/workflow-send-admission.js';
 import type { RunStore } from './run-store.js';
 import type { RunResult, WorkflowMeta, WorkflowModule } from './types.js';
+import type { WorkflowHostModulePort } from './workflow-capability.js';
 import {
   WORKFLOW_BUDGET_AUTHORITY,
   WORKFLOW_BUDGET_AUTHORITY_CONTRACT_VERSION,
@@ -165,6 +166,8 @@ export interface WorkflowRunnerV2WorkerConfig {
     readonly callerId: string;
     readonly expectedBuildHash: string;
   };
+  /** Explicit host-owned module port injected by the worker composition; never serialized. */
+  readonly hostModules?: WorkflowHostModulePort;
 }
 
 export class WorkflowRunnerWorkerConfigError extends Error {
@@ -1472,6 +1475,7 @@ export async function executeWorkflowRunnerV2AuthorityJob(
   runAuthority: WorkflowControlAuthorityPort,
   recovery?: WorkflowRunRecoveryEvidencePort,
   stateRoot?: string,
+  hostModules?: WorkflowHostModulePort,
 ): Promise<RunResult> {
   if (
     descriptor.authorityRoute.backend !== 'go' ||
@@ -1548,6 +1552,7 @@ export async function executeWorkflowRunnerV2AuthorityJob(
       : { confirmationPolicy: descriptor.confirmationPolicy }),
     signal: context.signal,
     rootDir: workspaceRoot,
+    ...(hostModules ? { hostModules } : {}),
     agentLauncher: await (async () => {
       const { createOpenSlackAgentLauncher, createRunStore } =
         await import('@openslack/agent-runtime');
@@ -1766,6 +1771,7 @@ export async function runWorkflowRunnerV2Worker(
           bearerToken: config.runtimeDelivery.companionBearerToken,
         }),
         config.stateRoot,
+        config.hostModules,
       ),
     runtimeDelivery,
   });

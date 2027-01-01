@@ -21,6 +21,8 @@ import {
   HostRuntime,
   HostRuntimeError,
   RemoteHostModuleController,
+  type HostModuleApprovalPort,
+  type HostModuleRegistration,
   type HostRuntimeMode,
   type HostModuleTransitionRequest,
 } from '@openslack/host-runtime';
@@ -57,6 +59,14 @@ export interface OpenSlackCliContext {
   readonly hostModuleControlClient?: HostModuleControlClient;
   readonly hostModuleRemoteController?: RemoteHostModuleController;
   readonly hostModules?: WorkflowHostModulePort;
+  readonly initializeHostModules?: () => Promise<void>;
+}
+
+export interface OpenSlackCliHostModuleOptions {
+  readonly registrations: readonly HostModuleRegistration[];
+  readonly approvalPort: HostModuleApprovalPort;
+  readonly hostId?: string;
+  readonly leaseSeconds?: number;
 }
 
 export interface OpenSlackCliContextOptions {
@@ -69,6 +79,8 @@ export interface OpenSlackCliContextOptions {
   readonly resolvePluginActivationEvidence?: ActivationEvidenceResolver;
   /** Host-owned opt-in for the trusted Cordis runtime; shared factories default to off. */
   readonly hostRuntime?: HostRuntimeMode;
+  /** Explicit host-owned module composition; never derived from workspace plugins. */
+  readonly hostModuleHost?: OpenSlackCliHostModuleOptions;
 }
 
 export class HostRuntimeSelectionError extends Error {
@@ -128,7 +140,18 @@ export function isHostRuntimeBootstrapError(
   }
 }
 
-function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): OpenSlackCliContext {
+function hostModuleBootstrapError(): HostRuntimeError {
+  return new HostRuntimeError(
+    'HOST_RUNTIME_HOST_MODULE_BOOTSTRAP_FAILED',
+    'Trusted host-module composition is incomplete or invalid.',
+  );
+}
+
+function withHostRuntime(
+  context: OpenSlackCliContext,
+  mode: HostRuntimeMode,
+  options: OpenSlackCliContextOptions,
+): OpenSlackCliContext {
   if (mode === 'off') return context;
   const hostRuntime = new HostRuntime({
     services: {
@@ -139,26 +162,59 @@ function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): O
       pluginHost: context.pluginHost,
     },
   });
-  const localCatalog = new HostModuleCatalog();
   const controlUrl = process.env.OPENSLACK_HOST_MODULE_CONTROL_URL?.trim();
+  if (!options.hostModuleHost) {
+    if (controlUrl) throw hostModuleBootstrapError();
+    return Object.freeze({
+      ...context,
+      hostRuntime,
+      disposeHostRuntime: () => hostRuntime.dispose(),
+    });
+  }
+  if (
+    !Array.isArray(options.hostModuleHost.registrations) ||
+    options.hostModuleHost.registrations.length === 0 ||
+    !options.hostModuleHost.approvalPort ||
+    typeof options.hostModuleHost.approvalPort.authorize !== 'function'
+  ) {
+    throw hostModuleBootstrapError();
+  }
+  let localCatalog: HostModuleCatalog;
+  try {
+    localCatalog = new HostModuleCatalog(options.hostModuleHost.registrations);
+  } catch {
+    throw hostModuleBootstrapError();
+  }
   if (controlUrl) {
-    const client = new HostModuleControlClient({
-      baseUrl: controlUrl,
-      token: process.env.OPENSLACK_HOST_MODULE_CONTROL_TOKEN ?? '',
-      buildSha: process.env.OPENSLACK_HOST_MODULE_CONTROL_BUILD_SHA ?? '',
-      workspaceId: process.env.OPENSLACK_HOST_MODULE_CONTROL_WORKSPACE_ID ?? '',
-      callerId: process.env.OPENSLACK_HOST_MODULE_CONTROL_CALLER_ID ?? 'typescript:openslack-cli',
-    });
-    const remoteController = new RemoteHostModuleController({
-      runtime: hostRuntime,
-      catalog: localCatalog,
-      client,
-      hostId: process.env.OPENSLACK_HOST_ID ?? 'local',
-    });
+    let client: HostModuleControlClient;
+    let remoteController: RemoteHostModuleController;
+    try {
+      client = new HostModuleControlClient({
+        baseUrl: controlUrl,
+        token: process.env.OPENSLACK_HOST_MODULE_CONTROL_TOKEN ?? '',
+        buildSha: process.env.OPENSLACK_HOST_MODULE_CONTROL_BUILD_SHA ?? '',
+        workspaceId: process.env.OPENSLACK_HOST_MODULE_CONTROL_WORKSPACE_ID ?? '',
+        callerId: process.env.OPENSLACK_HOST_MODULE_CONTROL_CALLER_ID ?? 'typescript:openslack-cli',
+      });
+      remoteController = new RemoteHostModuleController({
+        runtime: hostRuntime,
+        catalog: localCatalog,
+        client,
+        approvalPort: options.hostModuleHost.approvalPort,
+        hostId: options.hostModuleHost.hostId,
+        leaseSeconds: options.hostModuleHost.leaseSeconds,
+      });
+    } catch {
+      throw hostModuleBootstrapError();
+    }
     const hostModules: WorkflowHostModulePort = {
-      inspectModule: (input) => remoteController.inspectModule(input.moduleId, input.version),
-      requestTransition: (request) =>
-        remoteController.requestTransition(request as unknown as HostModuleTransitionRequest),
+      inspectModule: (input, requestOptions) =>
+        remoteController.inspectModule(input.moduleId, input.version, requestOptions),
+      requestTransition: (request, requestOptions) =>
+        remoteController.requestTransition(
+          request as unknown as HostModuleTransitionRequest,
+          requestOptions,
+        ),
     };
     return Object.freeze({
       ...context,
@@ -167,17 +223,30 @@ function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): O
       hostModuleControlClient: client,
       hostModuleRemoteController: remoteController,
       hostModules,
+      initializeHostModules: async () => {
+        await remoteController.consumePendingTransitions();
+      },
     });
   }
-  const hostModuleController = new HostModuleController({
-    runtime: hostRuntime,
-    catalog: localCatalog,
-    store: new FileHostModuleStateStore({ rootDir: context.workspaceRoot }),
-  });
+  let hostModuleController: HostModuleController;
+  try {
+    hostModuleController = new HostModuleController({
+      runtime: hostRuntime,
+      catalog: localCatalog,
+      store: new FileHostModuleStateStore({ rootDir: context.workspaceRoot }),
+      approvalPort: options.hostModuleHost.approvalPort,
+    });
+  } catch {
+    throw hostModuleBootstrapError();
+  }
   const hostModules: WorkflowHostModulePort = {
-    inspectModule: (input) => hostModuleController.inspectModule(input.moduleId, input.version),
-    requestTransition: (request) =>
-      hostModuleController.requestTransition(request as unknown as HostModuleTransitionRequest),
+    inspectModule: (input, requestOptions) =>
+      hostModuleController.inspectModule(input.moduleId, input.version, requestOptions),
+    requestTransition: (request, requestOptions) =>
+      hostModuleController.requestTransition(
+        request as unknown as HostModuleTransitionRequest,
+        requestOptions,
+      ),
   };
   return Object.freeze({
     ...context,
@@ -185,6 +254,10 @@ function withHostRuntime(context: OpenSlackCliContext, mode: HostRuntimeMode): O
     disposeHostRuntime: () => hostRuntime.dispose(),
     hostModuleController,
     hostModules,
+    initializeHostModules: async () => {
+      await hostModuleController.consumePendingIntents();
+      await hostModuleController.reconcile();
+    },
   });
 }
 
@@ -228,7 +301,7 @@ export function createOpenSlackCliContext(
   const mode = resolveHostRuntimeMode(options);
   const context = buildOpenSlackCliContextGraph(options);
   context.pluginHost.seal();
-  return withHostRuntime(context, mode);
+  return withHostRuntime(context, mode, options);
 }
 
 /**
@@ -247,5 +320,5 @@ export async function createWorkspacePluginOpenSlackCliContext(
     await context.pluginHost.loadWorkspacePlugins({ workspaceRoot: context.workspaceRoot });
   }
   context.pluginHost.seal();
-  return withHostRuntime(context, mode);
+  return withHostRuntime(context, mode, options);
 }

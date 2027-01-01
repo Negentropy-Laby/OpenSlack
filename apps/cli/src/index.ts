@@ -94,6 +94,13 @@ if (workspacePluginRunRequested) {
     throw error;
   }
 }
+try {
+  await applicationContext.initializeHostModules?.();
+} catch {
+  console.error('HOST_MODULE_BOOTSTRAP_FAILED: host-module initialization failed.');
+  await disposeApplicationContext(applicationContext);
+  process.exit(1);
+}
 const program = new Command();
 
 program
@@ -133,7 +140,7 @@ program.addCommand(chatCommands(applicationContext.operator));
 program.addCommand(collaborationCommands());
 program.addCommand(conversationCommands());
 program.addCommand(guideCommands());
-program.addCommand(tuiCommands(applicationContext.operator));
+program.addCommand(tuiCommands(applicationContext.operator, applicationContext.hostModules));
 program.addCommand(
   mcpCommands({
     workspaceRoot: applicationContext.workspaceRoot,
