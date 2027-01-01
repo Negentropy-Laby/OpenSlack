@@ -54,12 +54,30 @@ export class DurableHostModuleTransitionPort {
 
   async requestTransition(
     request: unknown,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly executionTimeoutMs?: number },
   ): Promise<HostModuleTransitionReceipt> {
     throwIfAborted(options?.signal);
+    if (
+      options?.executionTimeoutMs !== undefined &&
+      (!Number.isSafeInteger(options.executionTimeoutMs) ||
+        options.executionTimeoutMs < 1 ||
+        options.executionTimeoutMs > 2_147_483_647)
+    ) {
+      throw new Error('HOST_MODULE_REQUEST_INVALID');
+    }
+    const deadline =
+      options?.executionTimeoutMs === undefined
+        ? undefined
+        : Date.now() + options.executionTimeoutMs;
+    const checkBudget = () => {
+      throwIfAborted(options?.signal);
+      if (deadline !== undefined && Date.now() > deadline) {
+        throw new Error('HOST_MODULE_OPERATION_TIMEOUT');
+      }
+    };
     const normalized = normalizeTransitionRequest(request);
     const existing = await this.#store.readReceipt(normalized.transitionId);
-    throwIfAborted(options?.signal);
+    checkBudget();
     if (existing) {
       if (!sameTransition(normalized, existing)) {
         throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
@@ -67,7 +85,7 @@ export class DurableHostModuleTransitionPort {
       return existing;
     }
     const intentCreated = await this.#store.writeIntentIfAbsent(normalized);
-    throwIfAborted(options?.signal);
+    checkBudget();
     if (!intentCreated) {
       const existingIntent = await this.#store.readIntent(normalized.transitionId);
       if (
@@ -79,7 +97,7 @@ export class DurableHostModuleTransitionPort {
     }
     const pending = createReceipt(normalized, 'pending');
     const reservation = await this.#store.writeReceiptIfAbsent(pending);
-    throwIfAborted(options?.signal);
+    checkBudget();
     if (!sameTransition(normalized, reservation.receipt)) {
       throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
     }

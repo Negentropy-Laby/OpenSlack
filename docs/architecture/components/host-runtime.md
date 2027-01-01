@@ -127,10 +127,18 @@ Cordis runtime and reports observed results back to Go. It never re-executes an
 already applied transition, and a claimed transition is applied only by the
 caller that successfully claims its lease. Reclaiming an expired lease
 increments the Go fencing token; stale results are rejected.
+Remote claims and failures are read back from the authority before they become
+terminal receipts; transport errors and nonterminal records map to retry or
+reconciliation, never a fabricated failed receipt. Both local and remote
+startup reconcile desired state before draining pending work, and seed the
+runtime generation floor from durable desired-state generations.
 
 The `openslack.host_module.inspect` workflow capability is read-only. The
 `openslack.host_module.transition` capability is effectful, requires a trusted
 workflow, execute mode, authenticated workflow-effect authorization, and a
 host-injected approval port. A worker without a host transport fails closed.
+The v2 worker loader enables the durable local-dev transport only when
+`OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT=durable` is explicitly set;
+the CLI host bridge services those intents while a runner job is active.
 The local file store and `DurableHostModuleTransitionPort` remain explicit
 local-dev/offline adapters, not multi-host production authority.

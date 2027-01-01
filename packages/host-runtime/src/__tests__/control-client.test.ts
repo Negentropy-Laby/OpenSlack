@@ -110,7 +110,7 @@ class FakeControlClient {
       ...this.record,
       status: approved ? 'approved' : 'rejected',
       approvalRef,
-      ...(approved ? {} : { errorCode: approvalRef }),
+      ...(approved ? {} : { errorCode: 'HOST_MODULE_APPROVAL_DENIED' }),
     };
     return this.record;
   }
@@ -426,16 +426,20 @@ describe('RemoteHostModuleController', () => {
       version: '1.0.0',
       action: 'activate',
     });
-    expect(receipt.outcome).toBe('failed');
-    expect(receipt.errorCode).toBe('HOST_MODULE_INVALID_STATE');
+    expect(receipt.outcome).toBe('approved');
     expect(runtime.inspect('test.feature')).toBeUndefined();
-    expect(approvalCalls).toBe(1);
-    expect(fake.claimAttempts).toBe(1);
+    expect(approvalCalls).toBe(0);
+    expect(fake.claimAttempts).toBe(0);
     expect(fake.record.fencingToken).toBe(1);
     await controller.dispose();
 
     const reclaimRuntime = new HostRuntime();
     fake.reclaimExpired = true;
+    fake.record = {
+      ...fake.record,
+      status: 'claimed',
+      leaseExpiresAt: '2000-01-01T00:00:00.000Z',
+    };
     const reclaimController = new RemoteHostModuleController({
       runtime: reclaimRuntime,
       catalog: new HostModuleCatalog([registration()]),
@@ -452,7 +456,7 @@ describe('RemoteHostModuleController', () => {
     expect(reclaimed.outcome).toBe('failed');
     expect(reclaimed.errorCode).toBe('HOST_MODULE_APPROVAL_UNAVAILABLE');
     expect(fake.claimAttempts).toBe(1);
-    expect(fake.record.fencingToken).toBe(1);
+    expect(fake.record.fencingToken).toBe(2);
     expect(reclaimRuntime.inspect('test.feature')).toBeUndefined();
     await reclaimController.dispose();
   });
@@ -527,10 +531,10 @@ describe('RemoteHostModuleController', () => {
       action: 'activate',
     });
     expect(refused).toMatchObject({
-      outcome: 'rejected',
+      outcome: 'failed',
       errorCode: 'HOST_MODULE_APPROVAL_UNAVAILABLE',
     });
-    expect(approvedFake.claimAttempts).toBe(0);
+    expect(approvedFake.claimAttempts).toBe(1);
     expect(approvedRuntime.inspect(DESCRIPTOR.id)).toBeUndefined();
     await noPort.dispose();
   });

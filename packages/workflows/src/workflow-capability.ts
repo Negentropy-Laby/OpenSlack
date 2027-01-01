@@ -297,7 +297,7 @@ export interface WorkflowHostModulePort {
   ): Promise<unknown>;
   requestTransition(
     request: Record<string, unknown>,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly executionTimeoutMs?: number },
   ): Promise<unknown>;
 }
 
@@ -314,6 +314,41 @@ const HOST_MODULE_TRANSITION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u;
 const HOST_MODULE_ID = /^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$/u;
 const HOST_MODULE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 const HOST_MODULE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
+const SINGLE_LINE_CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
+
+function hasLoneSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validReason(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    [...value].length <= 500 &&
+    !hasLoneSurrogate(value) &&
+    !HOST_MODULE_CONTROL.test(value)
+  );
+}
+
+function validSingleLine(value: unknown, maximum: number): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    !hasLoneSurrogate(value) &&
+    [...value].length <= maximum &&
+    !SINGLE_LINE_CONTROL.test(value)
+  );
+}
 
 export function prepareHostModuleTransitionRequest(
   input: unknown,
@@ -336,11 +371,8 @@ export function prepareHostModuleTransitionRequest(
     raw.version.length > 80 ||
     !HOST_MODULE_VERSION.test(raw.version) ||
     (raw.action !== 'activate' && raw.action !== 'replace' && raw.action !== 'deactivate') ||
-    (raw.reason !== undefined &&
-      (typeof raw.reason !== 'string' ||
-        raw.reason.length === 0 ||
-        [...raw.reason].length > 500 ||
-        HOST_MODULE_CONTROL.test(raw.reason)))
+    !validSingleLine(runId, 160) ||
+    (raw.reason !== undefined && !validReason(raw.reason))
   ) {
     throw new Error(`WORKFLOW_CAPABILITY_INPUT_INVALID: ${definition.id}: input is invalid`);
   }

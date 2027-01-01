@@ -241,42 +241,67 @@ function canonicalAuditDetail(value: unknown): string {
 async function invokeHostModuleTransition(
   port: WorkflowHostModulePort,
   request: Record<string, unknown>,
-  timeoutMs: number,
+  executionTimeoutMs: number,
   signal: AbortSignal | undefined,
 ): Promise<unknown> {
   if (signal?.aborted) {
     throw new Error('WORKFLOW_CAPABILITY_ABORTED: openslack.host_module.transition');
   }
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
-  const guard = new Promise<never>((_, reject) => {
-    const fail = (code: string, suffix: string) => {
-      reject(new Error(`${code}: ${suffix}`));
-    };
-    onAbort = () => {
-      controller.abort();
-      fail('WORKFLOW_CAPABILITY_ABORTED', 'openslack.host_module.transition');
-    };
-    if (signal?.aborted) {
-      onAbort();
-      return;
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      controller.abort();
-      fail('WORKFLOW_CAPABILITY_TIMEOUT', 'openslack.host_module.transition');
-    }, timeoutMs);
-  });
   try {
-    return await Promise.race([
-      port.requestTransition(request, { signal: controller.signal }),
-      guard,
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener('abort', onAbort);
+    // The trusted port owns the execution deadline so a slow human approval
+    // does not consume the execution budget. The caller signal is propagated.
+    return await port.requestTransition(request, {
+      executionTimeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code === 'HOST_MODULE_OPERATION_TIMEOUT') {
+      throw new Error('WORKFLOW_CAPABILITY_TIMEOUT: openslack.host_module.transition');
+    }
+    if (
+      code === 'HOST_MODULE_OPERATION_ABORTED' ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
+      throw new Error('WORKFLOW_CAPABILITY_ABORTED: openslack.host_module.transition');
+    }
+    throw error;
   }
+}
+
+function hostModuleExecutionTimeoutMs(
+  capabilityTimeoutMs: number,
+  requestedTimeoutMs: number | undefined,
+  deadlineAtMs: number | undefined,
+): number {
+  const label = 'WORKFLOW_CAPABILITY_TIMEOUT_INVALID: openslack.host_module.transition';
+  if (
+    requestedTimeoutMs !== undefined &&
+    (!Number.isSafeInteger(requestedTimeoutMs) || requestedTimeoutMs <= 0)
+  ) {
+    throw new Error(label);
+  }
+  if (!Number.isSafeInteger(capabilityTimeoutMs) || capabilityTimeoutMs <= 0) {
+    throw new Error(label);
+  }
+  let timeoutMs = Math.min(capabilityTimeoutMs, requestedTimeoutMs ?? capabilityTimeoutMs);
+  if (deadlineAtMs !== undefined) {
+    if (typeof deadlineAtMs !== 'number' || !Number.isFinite(deadlineAtMs)) {
+      throw new Error(label);
+    }
+    const remaining = Math.floor(deadlineAtMs - Date.now());
+    if (remaining <= 0) {
+      throw new Error('WORKFLOW_CAPABILITY_TIMEOUT: openslack.host_module.transition');
+    }
+    timeoutMs = Math.min(timeoutMs, remaining);
+  }
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
+    throw new Error(label);
+  }
+  return timeoutMs;
 }
 
 export function createRuntime(options: RuntimeOptions): WorkflowRuntime {
@@ -826,14 +851,33 @@ function createRuntimeInternal(
           ...(prepared.reason !== undefined ? { reason: prepared.reason } : {}),
           workflowRunId: prepared.workflowRunId,
         });
+        const executionTimeoutMs = hostModuleExecutionTimeoutMs(
+          capability.timeoutMs,
+          toolOptions?.timeoutMs,
+          options.deadlineAtMs,
+        );
         return executeConfirmedEffect('workflow.host_module.transition', detail, async () => {
           const result = await invokeHostModuleTransition(
             options.hostModules!,
             prepared as unknown as Record<string, unknown>,
-            capability.timeoutMs,
+            executionTimeoutMs,
             options.signal,
           );
-          return validateWorkflowCapabilityResult(capabilityId, result);
+          const validated = validateWorkflowCapabilityResult(capabilityId, result);
+          const receipt = validated as Record<string, unknown>;
+          if (
+            receipt.transitionId !== prepared.transitionId ||
+            receipt.moduleId !== prepared.moduleId ||
+            receipt.version !== prepared.version ||
+            receipt.action !== prepared.action ||
+            receipt.workflowRunId !== prepared.workflowRunId ||
+            receipt.reason !== prepared.reason
+          ) {
+            throw new Error(
+              `WORKFLOW_CAPABILITY_OUTPUT_INVALID: ${capabilityId}: receipt does not match the prepared transition`,
+            );
+          }
+          return validated;
         });
       }
       repositoryCapabilityExecutor ??= createRepositoryCapabilityExecutor(rootDir, runId);

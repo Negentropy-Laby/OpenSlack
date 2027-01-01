@@ -884,6 +884,42 @@ export class HostRuntime {
     return record ? this.#toSnapshot(record) : undefined;
   }
 
+  /**
+   * Raise the next-generation floor after durable authority restores a module.
+   * This only moves the counter forward; it never creates or mutates a module.
+   */
+  ensureGenerationFloor(id: string, generation: number): void {
+    this.#assertNotDisposed();
+    if (
+      typeof id !== 'string' ||
+      !MODULE_ID_PATTERN.test(id) ||
+      id.length > 96 ||
+      typeof generation !== 'number' ||
+      !Number.isSafeInteger(generation) ||
+      generation < 0 ||
+      generation === Number.MAX_SAFE_INTEGER
+    ) {
+      throw new HostRuntimeError('HOST_RUNTIME_MODULE_INVALID');
+    }
+    const current = this.#generations.get(id) ?? 0;
+    if (generation > current) this.#generations.set(id, generation);
+  }
+
+  /** Allocate a generation for an idempotent observation without mutating modules. */
+  reserveGeneration(id: string): number {
+    this.#assertNotDisposed();
+    if (typeof id !== 'string' || !MODULE_ID_PATTERN.test(id) || id.length > 96) {
+      throw new HostRuntimeError('HOST_RUNTIME_MODULE_INVALID');
+    }
+    const current = this.#generations.get(id) ?? 0;
+    if (current >= Number.MAX_SAFE_INTEGER) {
+      throw new HostRuntimeError('HOST_RUNTIME_MODULE_INVALID');
+    }
+    const next = current + 1;
+    this.#generations.set(id, next);
+    return next;
+  }
+
   async deactivate(id: string): Promise<RuntimeModuleSnapshot> {
     this.#assertNotDisposed();
     this.#assertLifecycleAvailable();

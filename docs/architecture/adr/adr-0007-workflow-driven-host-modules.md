@@ -49,6 +49,11 @@ untrusted module code.
   port denies the request. The remote controller enforces this local host gate
   for pending, pre-approved, and reclaimed records and compares the full
   normalized catalog descriptor, not only its digest.
+- A remote controller may close a record only with a claim it just obtained (or
+  an expired claim it successfully reclaimed). Approval denial, binding
+  failure, and application failure are read back from Go; nonterminal or
+  transport-ambiguous outcomes remain reconciliation work rather than terminal
+  failed receipts.
 - Effectful workflow transitions require execute mode, trusted workflow
   permissions, and the existing authenticated Workflow effect authorization
   path.

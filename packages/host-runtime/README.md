@@ -136,3 +136,11 @@ A duplicate request for an already applied transition returns the stored
 receipt without replaying local module side effects. A claimed transition is
 executed only when this controller obtains the lease; an expired lease is
 reclaimed through a new claim and fencing token.
+
+Failure reporting never uses a replayed or foreign fencing token: an active
+claim belongs to its executor, and an already-`approved` record is closed only
+after this controller claims it. Domain errors are read back from the authority,
+so transport/proxy errors never become terminal receipts, and `appliedAt` is
+present only on `applied` receipts. Desired-state generations seed the runtime
+counter after restart; startup runs `reconcile()` before pending intents or
+transitions so restored modules are not removed as missing.

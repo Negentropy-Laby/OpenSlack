@@ -43,6 +43,7 @@ export interface HostModuleTransitionReceipt {
   readonly generation?: number;
   readonly observedState?: RuntimeModuleState;
   readonly errorCode?: string;
+  readonly approvalRef?: string;
   readonly workflowRunId?: string;
   readonly workflowStepId?: string;
   readonly reason?: string;
@@ -71,7 +72,7 @@ export interface HostModuleApprovalDecision {
 export interface HostModuleApprovalPort {
   authorize(
     request: HostModuleTransitionRequest,
-    context: { readonly descriptor: HostModuleDescriptor },
+    context: { readonly descriptor: HostModuleDescriptor; readonly signal?: AbortSignal },
   ): Promise<HostModuleApprovalDecision>;
 }
 
@@ -198,9 +199,11 @@ export function validateReceipt(value: unknown): HostModuleTransitionReceipt {
     typeof raw.moduleId !== 'string' ||
     !MODULE_ID_PATTERN.test(raw.moduleId) ||
     !validVersion(raw.version) ||
-    !['activate', 'replace', 'deactivate'].includes(String(raw.action)) ||
+    typeof raw.action !== 'string' ||
+    !['activate', 'replace', 'deactivate'].includes(raw.action) ||
+    typeof raw.outcome !== 'string' ||
     !['pending', 'approved', 'rejected', 'applied', 'failed', 'reconciliation_required'].includes(
-      String(raw.outcome),
+      raw.outcome,
     )
   ) {
     throw new HostModuleError('HOST_MODULE_STATE_INVALID');
@@ -211,6 +214,12 @@ export function validateReceipt(value: unknown): HostModuleTransitionReceipt {
     }
   }
   if (raw.reason !== undefined && !validMultilineText(raw.reason, 500)) {
+    throw new HostModuleError('HOST_MODULE_STATE_INVALID');
+  }
+  if (
+    raw.approvalRef !== undefined &&
+    (typeof raw.approvalRef !== 'string' || !boundedString(raw.approvalRef, 160))
+  ) {
     throw new HostModuleError('HOST_MODULE_STATE_INVALID');
   }
   if (
@@ -284,6 +293,7 @@ export function createReceipt(
     generation?: number;
     observedState?: RuntimeModuleState;
     errorCode?: string;
+    approvalRef?: string;
     appliedAt?: string;
   } = {},
 ): HostModuleTransitionReceipt {
@@ -299,6 +309,7 @@ export function createReceipt(
     ...(fields.errorCode !== undefined
       ? { errorCode: safeHostModuleCode(fields.errorCode, 'HOST_MODULE_TRANSITION_FAILED') }
       : {}),
+    ...(fields.approvalRef !== undefined ? { approvalRef: fields.approvalRef } : {}),
     ...(request.workflowRunId ? { workflowRunId: request.workflowRunId } : {}),
     ...(request.workflowStepId ? { workflowStepId: request.workflowStepId } : {}),
     ...(fields.appliedAt ? { appliedAt: fields.appliedAt } : {}),

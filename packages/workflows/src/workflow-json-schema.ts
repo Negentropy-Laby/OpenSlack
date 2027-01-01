@@ -283,10 +283,13 @@ function validateNode(schema: unknown, value: unknown, path = '$'): JsonSchemaVa
   }
 
   if (typeof value === 'string') {
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
+    // JSON Schema lengths count Unicode code points, matching Go rune counts
+    // and the host-module transition contract.
+    const length = [...value].length;
+    if (typeof schema.minLength === 'number' && length < schema.minLength) {
       issues.push({ path, message: `string is shorter than ${schema.minLength}` });
     }
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
+    if (typeof schema.maxLength === 'number' && length > schema.maxLength) {
       issues.push({ path, message: `string is longer than ${schema.maxLength}` });
     }
     if (typeof schema.pattern === 'string') {

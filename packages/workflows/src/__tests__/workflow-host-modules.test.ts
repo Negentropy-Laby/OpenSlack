@@ -112,6 +112,49 @@ describe('workflow host-module capabilities', () => {
       reason: 'line one\nline two',
       workflowRunId: 'run-1',
     });
+    const emojiReason = '😀'.repeat(300);
+    expect(
+      prepareHostModuleTransitionRequest(
+        {
+          transitionId: 'transition-emoji',
+          moduleId: 'test.feature',
+          version: '1.0.0',
+          action: 'activate',
+          reason: emojiReason,
+        },
+        'run-1',
+      ).reason,
+    ).toBe(emojiReason);
+    for (const badRunId of [
+      '',
+      'run\nline',
+      'x'.repeat(161),
+      `bad${String.fromCharCode(0xd800)}`,
+    ]) {
+      expect(() =>
+        prepareHostModuleTransitionRequest(
+          {
+            transitionId: 'transition-1',
+            moduleId: 'test.feature',
+            version: '1.0.0',
+            action: 'activate',
+          },
+          badRunId,
+        ),
+      ).toThrow(/WORKFLOW_CAPABILITY_INPUT_INVALID/);
+    }
+    expect(() =>
+      prepareHostModuleTransitionRequest(
+        {
+          transitionId: 'transition-1',
+          moduleId: 'test.feature',
+          version: '1.0.0',
+          action: 'activate',
+          reason: `bad${String.fromCharCode(0xd800)}`,
+        },
+        'run-1',
+      ),
+    ).toThrow(/WORKFLOW_CAPABILITY_INPUT_INVALID/);
     for (const invalid of [
       {
         transitionId: 'pending',
@@ -137,6 +180,61 @@ describe('workflow host-module capabilities', () => {
         /WORKFLOW_CAPABILITY_INPUT_INVALID/,
       );
     }
+  });
+
+  it('rejects invalid tool timeout and expired deadline before consuming effect authority', async () => {
+    const compiled = compileWorkflowSpec(hostModuleSpec());
+    const runtime = createRuntime({
+      runId: 'run-host-module-timeout',
+      mode: 'execute',
+      manifest: compiled.meta,
+      args: {},
+      permissions: {
+        declared: compiled.meta.permissions ?? {},
+        granted: compiled.meta.permissions ?? {},
+        trustLevel: 'trusted',
+      },
+      hostModules: {
+        inspectModule: async () => ({}),
+        requestTransition: async () => ({}),
+      },
+    });
+    await expect(
+      runtime.tool!(
+        'openslack.host_module.transition',
+        {
+          transitionId: 'transition-1',
+          moduleId: 'test.feature',
+          version: '1.0.0',
+          action: 'activate',
+        },
+        { timeoutMs: 0 },
+      ),
+    ).rejects.toThrow(/WORKFLOW_CAPABILITY_TIMEOUT_INVALID/);
+    const expired = createRuntime({
+      runId: 'run-host-module-expired',
+      mode: 'execute',
+      manifest: compiled.meta,
+      args: {},
+      deadlineAtMs: Date.now() - 1,
+      permissions: {
+        declared: compiled.meta.permissions ?? {},
+        granted: compiled.meta.permissions ?? {},
+        trustLevel: 'trusted',
+      },
+      hostModules: {
+        inspectModule: async () => ({}),
+        requestTransition: async () => ({}),
+      },
+    });
+    await expect(
+      expired.tool!('openslack.host_module.transition', {
+        transitionId: 'transition-1',
+        moduleId: 'test.feature',
+        version: '1.0.0',
+        action: 'activate',
+      }),
+    ).rejects.toThrow(/WORKFLOW_CAPABILITY_TIMEOUT/);
   });
 
   it('fails closed without effect authority and validates before confirmation', async () => {

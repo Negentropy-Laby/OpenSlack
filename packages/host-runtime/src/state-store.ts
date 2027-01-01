@@ -173,10 +173,42 @@ export class FileHostModuleStateStore implements HostModuleStateStore {
     }
     const intents: HostModuleTransitionRequest[] = [];
     for (const entry of entries.filter((name) => name.endsWith('.json')).sort()) {
-      const value = await readOptionalJson(join(directory, entry));
-      if (value !== undefined) intents.push(normalizeTransitionRequest(value));
+      const source = join(directory, entry);
+      const stem = entry.slice(0, -'.json'.length);
+      if (!TRANSITION_ID_PATTERN.test(stem)) {
+        await this.#quarantineRawIntentFile(source, entry);
+        continue;
+      }
+      let value: unknown;
+      try {
+        value = await readOptionalJson(source);
+        if (value === undefined) continue;
+        intents.push(normalizeTransitionRequest(value));
+      } catch (error) {
+        if (!(error instanceof HostModuleError)) throw error;
+        if (
+          error.code !== 'HOST_MODULE_STATE_INVALID' &&
+          error.code !== 'HOST_MODULE_REQUEST_INVALID' &&
+          error.code !== 'HOST_MODULE_TRANSITION_ID_INVALID'
+        ) {
+          throw error;
+        }
+        await this.#quarantineRawIntentFile(source, entry);
+      }
     }
     return Object.freeze(intents);
+  }
+
+  async #quarantineRawIntentFile(source: string, entry: string): Promise<void> {
+    const quarantine = join(this.#root, 'quarantine');
+    const safeName = entry.replace(/[^A-Za-z0-9._-]/gu, '_').slice(0, 180);
+    const destination = join(quarantine, `${safeName}.${process.pid}.${randomUUID()}.json`);
+    try {
+      await mkdir(quarantine, { recursive: true, mode: 0o700 });
+      await rename(source, destination);
+    } catch {
+      throw new HostModuleError('HOST_MODULE_STATE_READ_FAILED');
+    }
   }
 
   async deleteIntent(transitionId: string): Promise<void> {

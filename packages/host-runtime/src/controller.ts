@@ -16,7 +16,6 @@ import {
   type HostModuleAuditEvent,
   type HostModuleAuditPort,
   type HostModuleDesiredRecord,
-  type HostModuleDesiredState,
   type HostModuleTransitionReceipt,
   type HostModuleTransitionRequest,
 } from './transition-contract.js';
@@ -48,6 +47,12 @@ export interface HostModuleControllerOptions {
   readonly approvalPort?: HostModuleApprovalPort;
   readonly audit?: HostModuleAuditPort;
   readonly clock?: () => Date;
+}
+
+export interface HostModuleControllerRequestOptions {
+  readonly signal?: AbortSignal;
+  /** Post-approval execution budget; waiting for approval does not consume it. */
+  readonly executionTimeoutMs?: number;
 }
 
 function runtimeErrorCode(error: unknown, fallback: string): string {
@@ -152,12 +157,22 @@ export class HostModuleController {
 
   async requestTransition(
     input: HostModuleTransitionRequest,
-    options?: { readonly signal?: AbortSignal },
+    options?: HostModuleControllerRequestOptions,
   ): Promise<HostModuleTransitionReceipt> {
     throwIfAborted(options?.signal);
+    if (
+      options?.executionTimeoutMs !== undefined &&
+      (!Number.isSafeInteger(options.executionTimeoutMs) ||
+        options.executionTimeoutMs < 1 ||
+        options.executionTimeoutMs > 2_147_483_647)
+    ) {
+      throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
+    }
     const request = normalizeTransitionRequest(input);
     return this.#enqueue(async () => {
+      throwIfAborted(options?.signal);
       const existing = await this.#store.readReceipt(request.transitionId);
+      throwIfAborted(options?.signal);
       if (existing) {
         if (!sameTransition(request, existing)) {
           throw new HostModuleError('HOST_MODULE_TRANSITION_CONFLICT');
@@ -165,29 +180,19 @@ export class HostModuleController {
         if (existing.outcome !== 'pending') return existing;
       }
 
-      const registration = this.#catalog.resolve(request.moduleId, request.version);
-      if (!registration) {
-        return this.#finish(
-          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_FOUND' }),
-        );
-      }
-      const descriptor = registration.descriptor;
-      const active = this.#runtime.inspect(request.moduleId);
-
-      let previous: HostModuleDesiredState | undefined;
-      try {
-        previous = await this.#store.readDesiredState();
-      } catch (error) {
-        return this.#finish(
-          createReceipt(request, 'failed', {
-            errorCode: runtimeErrorCode(error, 'HOST_MODULE_STATE_INVALID'),
-          }),
-        );
-      }
+      // A desired record is durable evidence that a previous attempt may already
+      // have applied this transition. Read it before consulting the catalog so
+      // a later catalog removal cannot turn a completed transition into rejected.
+      const previous = await this.#store.readDesiredState();
+      throwIfAborted(options?.signal);
       const previousRecord =
         previous && Object.hasOwn(previous.records, request.moduleId)
           ? previous.records[request.moduleId]
           : undefined;
+      if (previousRecord?.generation !== undefined) {
+        this.#runtime.ensureGenerationFloor(request.moduleId, previousRecord.generation);
+      }
+      const active = this.#runtime.inspect(request.moduleId);
       if (previousRecord?.transitionId === request.transitionId) {
         const expectedState = request.action === 'deactivate' ? 'inactive' : 'active';
         const runtimeMatches =
@@ -214,6 +219,14 @@ export class HostModuleController {
         });
         return this.#finish(reconciliation);
       }
+
+      const registration = this.#catalog.resolve(request.moduleId, request.version);
+      if (!registration) {
+        return this.#finish(
+          createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_FOUND' }),
+        );
+      }
+      const descriptor = registration.descriptor;
 
       if (request.action === 'activate' && active) {
         return this.#finish(
@@ -242,12 +255,17 @@ export class HostModuleController {
       }
       let approval;
       try {
-        approval = await this.#approvalPort.authorize(request, { descriptor });
+        approval = await this.#approvalPort.authorize(request, {
+          descriptor,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        });
       } catch {
+        throwIfAborted(options?.signal);
         return this.#finish(
           createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_APPROVAL_FAILED' }),
         );
       }
+      throwIfAborted(options?.signal);
       if (!approval || approval.approved !== true) {
         return this.#finish(
           createReceipt(request, 'rejected', {
@@ -256,31 +274,43 @@ export class HostModuleController {
         );
       }
 
-      let appliedSnapshot: RuntimeModuleSnapshot;
+      // This is the commit boundary: after a runtime mutation succeeds we must
+      // persist and report its outcome even if the caller's signal is aborted.
+      throwIfAborted(options?.signal);
+      let appliedSnapshot: RuntimeModuleSnapshot | undefined;
+      const execution = this.#beginExecutionBudget(options);
       try {
-        if (request.action === 'activate') {
-          appliedSnapshot = await this.#runtime.activate(registration.module);
-        } else if (request.action === 'replace') {
-          const replaced = await this.#runtime.replace(request.moduleId, registration.module);
-          if (replaced.outcome !== 'replaced') {
-            return this.#finish(
-              createReceipt(request, 'failed', {
-                generation: replaced.module.generation,
-                observedState: replaced.module.state,
-                errorCode: replaced.errorCode ?? 'HOST_MODULE_REPLACE_FAILED',
-              }),
-            );
+        execution.assertActive();
+        try {
+          if (request.action === 'activate') {
+            appliedSnapshot = await this.#runtime.activate(registration.module);
+          } else if (request.action === 'replace') {
+            const replaced = await this.#runtime.replace(request.moduleId, registration.module);
+            if (replaced.outcome !== 'replaced') {
+              return this.#finish(
+                createReceipt(request, 'failed', {
+                  generation: replaced.module.generation,
+                  observedState: replaced.module.state,
+                  errorCode: replaced.errorCode ?? 'HOST_MODULE_REPLACE_FAILED',
+                }),
+              );
+            }
+            appliedSnapshot = replaced.module;
+          } else {
+            appliedSnapshot = await this.#runtime.deactivate(request.moduleId);
           }
-          appliedSnapshot = replaced.module;
-        } else {
-          appliedSnapshot = await this.#runtime.deactivate(request.moduleId);
+        } catch (error) {
+          return this.#finish(
+            createReceipt(request, 'failed', {
+              errorCode: runtimeErrorCode(error, 'HOST_MODULE_RUNTIME_FAILED'),
+            }),
+          );
         }
-      } catch (error) {
-        return this.#finish(
-          createReceipt(request, 'failed', {
-            errorCode: runtimeErrorCode(error, 'HOST_MODULE_RUNTIME_FAILED'),
-          }),
-        );
+      } finally {
+        execution.release();
+      }
+      if (!appliedSnapshot) {
+        throw new HostModuleError('HOST_MODULE_RUNTIME_FAILED');
       }
 
       const appliedAt = this.#now();
@@ -338,28 +368,57 @@ export class HostModuleController {
     }
   }
 
+  #beginExecutionBudget(options?: HostModuleControllerRequestOptions): {
+    assertActive(): void;
+    release(): void;
+  } {
+    const timeout = options?.executionTimeoutMs;
+    if (timeout === undefined) {
+      return {
+        assertActive: () => throwIfAborted(options?.signal),
+        release: () => undefined,
+      };
+    }
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+    }, timeout);
+    return {
+      assertActive: () => {
+        if (timedOut) throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+        throwIfAborted(options?.signal);
+      },
+      release: () => clearTimeout(timer),
+    };
+  }
+
   async consumePendingIntents(): Promise<readonly HostModuleTransitionReceipt[]> {
     const receipts: HostModuleTransitionReceipt[] = [];
+    let firstTransient: unknown;
     for (const intent of await this.#store.listIntents()) {
       try {
         const receipt = await this.requestTransition(intent);
         await this.#store.deleteIntent(intent.transitionId);
         receipts.push(receipt);
       } catch (error) {
-        try {
-          if (this.#store.quarantineIntent) {
-            await this.#store.quarantineIntent(
-              intent.transitionId,
-              runtimeErrorCode(error, 'HOST_MODULE_INTENT_FAILED'),
-            );
-          } else {
-            await this.#store.deleteIntent(intent.transitionId);
+        const code = runtimeErrorCode(error, 'HOST_MODULE_INTENT_FAILED');
+        if (code === 'HOST_MODULE_TRANSITION_CONFLICT' && this.#store.quarantineIntent) {
+          try {
+            await this.#store.quarantineIntent(intent.transitionId, code);
+          } catch (quarantineError) {
+            firstTransient ??= quarantineError;
           }
-        } catch {
-          // A poisoned intent must not terminate processing of later intents.
+        } else if (code === 'HOST_MODULE_TRANSITION_CONFLICT') {
+          firstTransient ??= error;
+        } else {
+          // Transient I/O and post-mutation persistence failures keep the intent
+          // durable for a later replay. Continue remaining intents, then surface
+          // the first retryable failure to the caller.
+          firstTransient ??= error;
         }
       }
     }
+    if (firstTransient !== undefined) throw firstTransient;
     return Object.freeze(receipts);
   }
 
@@ -373,6 +432,9 @@ export class HostModuleController {
       for (const [moduleId, desired] of Object.entries(state.records).sort(([left], [right]) =>
         left.localeCompare(right),
       )) {
+        if (desired.generation !== undefined) {
+          this.#runtime.ensureGenerationFloor(moduleId, desired.generation);
+        }
         const active = this.#runtime.inspect(moduleId);
         if (desired.state === 'inactive') {
           if (!active) {

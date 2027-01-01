@@ -19,6 +19,7 @@ export type {
 export { HostModuleController } from './controller.js';
 export type {
   HostModuleControllerOptions,
+  HostModuleControllerRequestOptions,
   HostModuleInspection,
   HostModuleReconcileIssue,
   HostModuleReconcileResult,
@@ -39,6 +40,9 @@ export { RemoteHostModuleController } from './remote-controller.js';
 export type {
   RemoteHostModuleControllerOptions,
   RemoteHostModuleInspection,
+  RemoteHostModuleReconcileIssue,
+  RemoteHostModuleReconcileResult,
+  RemoteHostModuleRequestOptions,
 } from './remote-controller.js';
 export {
   HOST_MODULE_DESIRED_STATE_SCHEMA,

@@ -4,6 +4,7 @@ import { validMultilineText, validSingleLineText } from './validation.js';
 
 const SAFE_TOKEN = /^[\x21-\x7e]{1,4096}$/;
 const BUILD_SHA = /^[0-9a-f]{64}$/;
+const IDENTITY = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$/u;
 
 export interface HostModuleControlClientOptions {
   readonly baseUrl: string;
@@ -89,6 +90,9 @@ function isLoopbackOrPrivateHost(hostname: string): boolean {
 }
 
 function normalizeBaseUrl(value: string): string {
+  if (/[?#]$/u.test(value.trim())) {
+    throw new HostModuleControlClientError('HOST_MODULE_CONTROL_URL_INVALID');
+  }
   let url: URL;
   try {
     url = new URL(value);
@@ -99,6 +103,7 @@ function normalizeBaseUrl(value: string): string {
     (url.protocol !== 'http:' && url.protocol !== 'https:') ||
     url.username !== '' ||
     url.password !== '' ||
+    /[?#]$/u.test(url.href) ||
     url.search !== '' ||
     url.hash !== '' ||
     !isLoopbackOrPrivateHost(url.hostname)
@@ -292,24 +297,28 @@ export class HostModuleControlClient {
 
   constructor(options: HostModuleControlClientOptions) {
     this.#baseUrl = normalizeBaseUrl(options.baseUrl);
+    const workspaceId = options.workspaceId.trim();
+    const callerId = options.callerId.trim();
+    const timeoutMs = options.timeoutMs ?? 10_000;
     if (
       !SAFE_TOKEN.test(options.token) ||
       !BUILD_SHA.test(options.buildSha) ||
-      options.workspaceId.length === 0 ||
-      options.workspaceId.length > 160 ||
-      options.callerId.length === 0 ||
-      options.callerId.length > 160
+      !IDENTITY.test(workspaceId) ||
+      !IDENTITY.test(callerId) ||
+      !Number.isSafeInteger(timeoutMs) ||
+      timeoutMs < 1 ||
+      timeoutMs > 2_147_483_647
     ) {
       throw new HostModuleControlClientError('HOST_MODULE_CONTROL_CONFIG_INVALID');
     }
-    this.#timeoutMs = options.timeoutMs ?? 10_000;
+    this.#timeoutMs = timeoutMs;
     this.#fetch = options.fetchImpl ?? fetch;
     this.#headers = Object.freeze({
       Authorization: `Bearer ${options.token}`,
       'Content-Type': 'application/json',
       'X-OpenSlack-Service-Build': options.buildSha,
-      'X-OpenSlack-Workspace': options.workspaceId,
-      'X-OpenSlack-Caller': options.callerId,
+      'X-OpenSlack-Workspace': workspaceId,
+      'X-OpenSlack-Caller': callerId,
     });
   }
 
