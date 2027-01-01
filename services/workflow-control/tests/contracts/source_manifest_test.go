@@ -370,7 +370,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowPackageSurface": {
 			Path:   "packages/workflows/package.json",
-			SHA256: "a1a85a3ac14efae5da1c14dd70a1988903b725b7171936ad5c5b5e4ef08250f0",
+			SHA256: "e6ca657080954162878ae7a7658007a9a5afd23e038ea5315b5452eb5de694ca",
 		},
 		"workflowRunStoreSource": {
 			Path:   "packages/workflows/src/run-store.ts",
@@ -434,15 +434,15 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowCLICompositionSource": {
 			Path:   "apps/cli/src/commands/collaboration.ts",
-			SHA256: "4b4ecd53054171495ddab072a726b18f768e3aac2b7a9cb996ce0bd67bf01ae4",
+			SHA256: "3ac6b525842e677cbb13688169393c38fffc9403d6fc7595a98bacff6979b42d",
 		},
 		"workflowTUIExecutorsSource": {
 			Path:   "apps/cli/src/commands/tui-executors.ts",
-			SHA256: "83131045ae7a75c99280304c77e17ef09cecc185ab0205b38806b045d3f22c63",
+			SHA256: "fb29a34f3f7dfc25aa88821aefbb63075c1ae1ecaa117779f48043d83ddfb8fb",
 		},
 		"workflowTUICompositionSource": {
 			Path:   "apps/cli/src/commands/tui.ts",
-			SHA256: "e323710f8b4568d79f9cbff835b666c9cf93a906ca3e4ece5ea6f5916ed4ce5f",
+			SHA256: "368875f2264c950313727f61cbe2230f94a170364e0d9b92d51fb6276767217a",
 		},
 		"workflowTUIRunsViewSource": {
 			Path:   "packages/tui/src/views/WorkflowRunsView.tsx",
@@ -482,7 +482,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerExecutionClientSource": {
 			Path:   "packages/workflows/src/workflow-runner-execution-client.ts",
-			SHA256: "4394a0aac043c6259a0102c649741c71ba87142bf800fc5e37f0ceeeed01b73e",
+			SHA256: "96147270e5cf5a85a78e0e7036526f2d7e6b01e7e4c48888c2013b512f01a9b2",
 		},
 		"workflowRunnerV2ControlClientSource": {
 			Path:   "packages/workflows/src/workflow-runner-v2-control-client.ts",
@@ -498,7 +498,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerWorkerSource": {
 			Path:   "packages/workflows/src/workflow-runner-worker.ts",
-			SHA256: "c89018597c50782ff88c7bc7cc9de3934b495efff0939b1f2e4ab1e4e116e509",
+			SHA256: "af67df92ce6e2a8135b16f7f296425c2293c48f0056444caeb0aad37975fe80d",
 		},
 		"workflowRunRoutingTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-run-routing.test.ts",
