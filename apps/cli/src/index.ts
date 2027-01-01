@@ -137,10 +137,18 @@ program.addCommand(
   setupCommands({ llmProviderRegistry: applicationContext.operator.llmProviderRegistry }),
 );
 program.addCommand(chatCommands(applicationContext.operator));
-program.addCommand(collaborationCommands());
+program.addCommand(
+  collaborationCommands(applicationContext.hostModules, applicationContext.consumeHostModules),
+);
 program.addCommand(conversationCommands());
 program.addCommand(guideCommands());
-program.addCommand(tuiCommands(applicationContext.operator, applicationContext.hostModules));
+program.addCommand(
+  tuiCommands(
+    applicationContext.operator,
+    applicationContext.hostModules,
+    applicationContext.consumeHostModules,
+  ),
+);
 program.addCommand(
   mcpCommands({
     workspaceRoot: applicationContext.workspaceRoot,

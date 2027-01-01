@@ -58,6 +58,7 @@ export function selectWorkflowLifecycleCurrentRun<T extends WorkflowLifecycleRun
 export function tuiCommands(
   operatorContext?: OperatorApplicationContext,
   hostModules?: WorkflowHostModulePort,
+  hostModuleConsumer?: () => Promise<unknown>,
 ): Command {
   return new Command('tui')
     .description('Launch the interactive TUI workbench')
@@ -688,7 +689,13 @@ export function tuiCommands(
         // Inject action handlers (side-effect execution stays in CLI layer)
         try {
           const { createActionHandlers } = await import('./tui-executors.js');
-          data.actionHandlers = createActionHandlers(root, actorId, operatorContext, hostModules);
+          data.actionHandlers = createActionHandlers(
+            root,
+            actorId,
+            operatorContext,
+            hostModules,
+            hostModuleConsumer,
+          );
         } catch {
           // Action handlers unavailable — TUI will show CLI fallbacks
         }

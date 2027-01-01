@@ -546,7 +546,10 @@ function readBusinessOutcomeEventQuery(
   };
 }
 
-export function collaborationCommands(): Command {
+export function collaborationCommands(
+  hostModules?: import('@openslack/workflows').WorkflowHostModulePort,
+  hostModuleConsumer?: () => Promise<unknown>,
+): Command {
   const cmd = new Command('collaboration').description('OpenSlack Collaboration Layer');
 
   const integration = new Command('integration').description('External collaboration integrations');
@@ -2170,6 +2173,7 @@ export function collaborationCommands(): Command {
             manifest: mod.meta,
             args,
             budget: { tokens: Number.isFinite(budgetTokens) ? budgetTokens : 50000, costUsd: 0 },
+            ...(hostModules ? { hostModules } : {}),
           });
 
           console.log('Dry-Run Result:');
@@ -2320,6 +2324,7 @@ export function collaborationCommands(): Command {
               runId,
               allowUnattended: true,
             },
+            ...(hostModuleConsumer ? { hostModuleConsumer } : {}),
           });
 
           console.log('Execution Result:');
@@ -2518,6 +2523,7 @@ export function collaborationCommands(): Command {
             runId,
             allowUnattended: true,
           },
+          ...(hostModuleConsumer ? { hostModuleConsumer } : {}),
         });
 
         console.log('Resume Result:');
@@ -3419,6 +3425,7 @@ export function collaborationCommands(): Command {
               runId,
               allowUnattended: true,
             },
+            ...(hostModuleConsumer ? { hostModuleConsumer } : {}),
           });
 
           console.log(JSON.stringify(result, null, 2));

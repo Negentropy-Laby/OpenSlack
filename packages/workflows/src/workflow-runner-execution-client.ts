@@ -61,6 +61,11 @@ export interface ExecuteWorkflowThroughRunnerInput {
   readonly wholeTimeoutMs?: number;
   readonly descriptorLifetimeMs?: number;
   readonly signal?: AbortSignal;
+  /**
+   * Host-owned bridge that services durable worker intents while the job runs.
+   * This callback is process-local and is never serialized into the job.
+   */
+  readonly hostModuleConsumer?: () => Promise<unknown>;
 }
 
 /** @internal Closed test/runtime seam; never exported from the package surface. */
@@ -753,10 +758,29 @@ export async function executeWorkflowThroughRunnerWithRuntime(
     resumeGeneration: v2Descriptor.resumeGeneration,
   });
   await v2Client.submit(prepared, input.signal);
-  const terminal = await client.waitForTerminal(jobId, {
-    timeoutMs: wholeTimeoutMs,
-    signal: input.signal,
-  });
+  let stopHostModuleConsumer = false;
+  const hostModuleLoop = input.hostModuleConsumer
+    ? (async () => {
+        while (!stopHostModuleConsumer && !input.signal?.aborted) {
+          try {
+            await input.hostModuleConsumer!();
+          } catch {
+            // A pending transition remains durable; the next tick retries it.
+          }
+          await new Promise<void>((resolve) => setTimeout(resolve, 50));
+        }
+      })()
+    : undefined;
+  let terminal;
+  try {
+    terminal = await client.waitForTerminal(jobId, {
+      timeoutMs: wholeTimeoutMs,
+      signal: input.signal,
+    });
+  } finally {
+    stopHostModuleConsumer = true;
+    await hostModuleLoop;
+  }
   assertTerminalIdentity({
     terminal,
     workspaceId: config.workspaceId,

@@ -313,6 +313,7 @@ export async function executeWorkflowRun(
   root: string,
   actorId: string = 'tui-user',
   hostModules?: WorkflowHostModulePort,
+  hostModuleConsumer?: () => Promise<unknown>,
 ): Promise<TuiActionResult> {
   const {
     findWorkflow,
@@ -416,6 +417,7 @@ export async function executeWorkflowRun(
         approvalManifest,
         onUnexpectedEffect: 'pause',
       },
+      ...(hostModuleConsumer ? { hostModuleConsumer } : {}),
     });
 
     return {
@@ -910,11 +912,13 @@ export function createActionHandlers(
   actorId: string = 'tui-user',
   operatorContext?: TuiOperatorContext,
   hostModules?: WorkflowHostModulePort,
+  hostModuleConsumer?: () => Promise<unknown>,
 ): TuiActionHandlers {
   return {
     executeApproval: (params, isApprove) => executeApproval(params, isApprove, root, actorId),
     executeTrustChange: (name, from, to) => executeTrustChange(name, from, to, root),
-    executeWorkflowRun: (name, mode) => executeWorkflowRun(name, mode, root, actorId, hostModules),
+    executeWorkflowRun: (name, mode) =>
+      executeWorkflowRun(name, mode, root, actorId, hostModules, hostModuleConsumer),
     startWorkflowFromPrompt: (prompt) => startWorkflowFromPrompt(prompt, root),
     startWorkflowFromPattern: (patternId) => startWorkflowFromPattern(patternId, root),
     saveWorkflowRunScript: (runId, target) => saveWorkflowRunScriptFromTui(runId, root, target),

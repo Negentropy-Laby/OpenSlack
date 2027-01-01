@@ -20,6 +20,7 @@ import type {
   ProviderUsageReceipt,
 } from '@openslack/agent-runtime';
 import { buildProviderUsageIdentityHashes } from '@openslack/agent-runtime';
+import { DurableHostModuleTransitionPort, FileHostModuleStateStore } from '@openslack/host-runtime';
 import {
   WORKFLOW_BINDING_HASH_REGEX,
   SAFE_IDENTIFIER_REGEX,
@@ -141,6 +142,8 @@ export const WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN' as const;
 export const WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN' as const;
+export const WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT_ENV =
+  'OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT' as const;
 
 export interface WorkflowRunnerV2WorkerConfig {
   readonly enabled: true;
@@ -331,6 +334,20 @@ export function loadWorkflowRunnerV2WorkerConfig(
     configuredStateRoot === undefined || configuredStateRoot.length === 0
       ? workspaceRoot
       : absolutePath(configuredStateRoot, 'V2 worker state root');
+  const hostModuleTransport = environment[WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT_ENV];
+  if (
+    hostModuleTransport !== undefined &&
+    hostModuleTransport !== '' &&
+    hostModuleTransport !== 'durable'
+  ) {
+    throw new WorkflowRunnerWorkerConfigError('V2 worker host-module transport is invalid.');
+  }
+  const hostModules =
+    hostModuleTransport === 'durable'
+      ? new DurableHostModuleTransitionPort({
+          store: new FileHostModuleStateStore({ rootDir: workspaceRoot }),
+        })
+      : undefined;
   const companionBearerToken =
     environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN ?? '';
   const expectedBearerHash =
@@ -411,6 +428,7 @@ export function loadWorkflowRunnerV2WorkerConfig(
       'V2 worker descriptor root',
     ),
     runnerBuildHash,
+    ...(hostModules ? { hostModules } : {}),
     ...(originGuard === undefined ? {} : { originGuard }),
     runtimeDelivery: Object.freeze({
       companionOrigin: workerOrigin(

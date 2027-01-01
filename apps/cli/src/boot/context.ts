@@ -60,6 +60,7 @@ export interface OpenSlackCliContext {
   readonly hostModuleRemoteController?: RemoteHostModuleController;
   readonly hostModules?: WorkflowHostModulePort;
   readonly initializeHostModules?: () => Promise<void>;
+  readonly consumeHostModules?: () => Promise<void>;
 }
 
 export interface OpenSlackCliHostModuleOptions {
@@ -152,7 +153,10 @@ function withHostRuntime(
   mode: HostRuntimeMode,
   options: OpenSlackCliContextOptions,
 ): OpenSlackCliContext {
-  if (mode === 'off') return context;
+  if (mode === 'off') {
+    if (options.hostModuleHost !== undefined) throw hostModuleBootstrapError();
+    return context;
+  }
   const hostRuntime = new HostRuntime({
     services: {
       workspace: Object.freeze({ root: context.workspaceRoot }),
@@ -216,6 +220,7 @@ function withHostRuntime(
           requestOptions,
         ),
     };
+    const durableStore = new FileHostModuleStateStore({ rootDir: context.workspaceRoot });
     return Object.freeze({
       ...context,
       hostRuntime,
@@ -224,6 +229,25 @@ function withHostRuntime(
       hostModuleRemoteController: remoteController,
       hostModules,
       initializeHostModules: async () => {
+        await remoteController.reconcile();
+        await remoteController.consumePendingTransitions();
+      },
+      consumeHostModules: async () => {
+        for (const intent of await durableStore.listIntents()) {
+          try {
+            const receipt = await remoteController.requestTransition(intent);
+            await durableStore.writeReceipt(receipt);
+            if (
+              receipt.outcome === 'applied' ||
+              receipt.outcome === 'rejected' ||
+              receipt.outcome === 'failed'
+            ) {
+              await durableStore.deleteIntent(intent.transitionId);
+            }
+          } catch {
+            // Keep the durable intent for a later bridge tick.
+          }
+        }
         await remoteController.consumePendingTransitions();
       },
     });
@@ -255,8 +279,11 @@ function withHostRuntime(
     hostModuleController,
     hostModules,
     initializeHostModules: async () => {
-      await hostModuleController.consumePendingIntents();
       await hostModuleController.reconcile();
+      await hostModuleController.consumePendingIntents();
+    },
+    consumeHostModules: async () => {
+      await hostModuleController.consumePendingIntents();
     },
   });
 }

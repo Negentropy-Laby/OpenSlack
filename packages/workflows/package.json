@@ -30,6 +30,7 @@
     "@openslack/collaboration": "workspace:*",
     "@openslack/core": "workspace:*",
     "@openslack/github": "workspace:*",
+    "@openslack/host-runtime": "workspace:*",
     "@openslack/kernel": "workspace:*",
     "@openslack/pr": "workspace:*",
     "@openslack/runtime": "workspace:*",

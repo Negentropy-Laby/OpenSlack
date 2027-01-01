@@ -12,6 +12,7 @@
     { "path": "../github" },
     { "path": "../pr" },
     { "path": "../collaboration" },
-    { "path": "../agent-runtime" }
+    { "path": "../agent-runtime" },
+    { "path": "../host-runtime" }
   ]
 }
