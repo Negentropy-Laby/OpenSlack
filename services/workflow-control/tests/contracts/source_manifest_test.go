@@ -382,7 +382,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowExecutionAuthoritySource": {
 			Path:   "packages/workflows/src/execute.ts",
-			SHA256: "e76850c0aafe1a96e878fba66cc1d89b21759393986136cad9a5556c59b90aeb",
+			SHA256: "e57228b212451a8a023f57d42c3b05152ca68304cdffad77ed0a9bed70fed7bd",
 		},
 		"workflowResumeReadOnlySource": {
 			Path:   "packages/workflows/src/resume.ts",
@@ -398,7 +398,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunRoutingPublicSurface": {
 			Path:   "packages/workflows/src/index.ts",
-			SHA256: "bd09514dc8aa5617606cf6f2fa63f6e852e0ecaae0365e00b4313b64e7719fc5",
+			SHA256: "c4087e5c81c83fcfe1961afc7f2dddfa5ca7ed4d9768eb6c40a29993eac28b25",
 		},
 		"workflowRunRoutingSource": {
 			Path:   "packages/workflows/src/workflow-run-routing.ts",
@@ -438,11 +438,11 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowTUIExecutorsSource": {
 			Path:   "apps/cli/src/commands/tui-executors.ts",
-			SHA256: "374e8c2f46c5e66f66b95eb812106ff8b215fe615a300bb5ecb04bad7edf387e",
+			SHA256: "83131045ae7a75c99280304c77e17ef09cecc185ab0205b38806b045d3f22c63",
 		},
 		"workflowTUICompositionSource": {
 			Path:   "apps/cli/src/commands/tui.ts",
-			SHA256: "d10c8c5442ed3509eb380558de6f8484f5251f9d01f359ac54184ea2edbe32c2",
+			SHA256: "e323710f8b4568d79f9cbff835b666c9cf93a906ca3e4ece5ea6f5916ed4ce5f",
 		},
 		"workflowTUIRunsViewSource": {
 			Path:   "packages/tui/src/views/WorkflowRunsView.tsx",
@@ -498,7 +498,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerWorkerSource": {
 			Path:   "packages/workflows/src/workflow-runner-worker.ts",
-			SHA256: "bf50b24e1d950dc3900caa064a1261e35ce766cde1c2740029084cd3b5f49f00",
+			SHA256: "c89018597c50782ff88c7bc7cc9de3934b495efff0939b1f2e4ab1e4e116e509",
 		},
 		"workflowRunRoutingTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-run-routing.test.ts",
