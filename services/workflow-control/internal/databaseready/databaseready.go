@@ -15,7 +15,7 @@ type Range struct {
 	Maximum int64
 }
 
-const CurrentSchemaVersion int64 = 12
+const CurrentSchemaVersion int64 = 13
 
 var (
 	ShadowProfile                  = Range{Minimum: 1, Maximum: CurrentSchemaVersion}
@@ -26,6 +26,7 @@ var (
 	BudgetProfile                  = Range{Minimum: 6, Maximum: CurrentSchemaVersion}
 	RunnerV2FoundationProfile      = Range{Minimum: 7, Maximum: CurrentSchemaVersion}
 	RunnerV2RuntimeDeliveryProfile = Range{Minimum: 10, Maximum: CurrentSchemaVersion}
+	HostModuleControlProfile       = Range{Minimum: 13, Maximum: CurrentSchemaVersion}
 )
 
 func RunnerRange(checkpointShadow, effectShadow bool) Range {

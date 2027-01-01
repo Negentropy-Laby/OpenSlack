@@ -8,7 +8,8 @@ observer. It also contains the GS9-E1 budget operational contract mirror and the
 PostgreSQL budget qualification authority, the GS9-F1 runner-v2 transport foundation, the GS9-F2a
 authority-binding contract mirror, and the default-off GS9-F2b runtime-delivery qualification
 profile. GS9-I removes the remaining public TypeScript writer and legacy worker execution paths;
-the six Go servers remain separate entry points with separate configuration and authority boundaries.
+the seven Go servers, including the default-off `host-module-control-server`, remain separate entry
+points with separate configuration and authority boundaries.
 
 The GS7-B service is observational only. It durably records exact TypeScript observations,
 idempotency receipts, parity mismatches, and ambiguous commit outcomes. A mismatch advances the
@@ -298,3 +299,68 @@ No service migration, database schema, stored record, route receipt, or routing 
 changed by this deletion. It activates no deployment and makes no production, release, or live claim.
 Authenticated external regression, hosted exact-head results, review approval, and merge are separate
 gates for the exact GS9-I head.
+
+## Host Module Control Server
+
+`cmd/host-module-control-server` is a separate, default-off Go entry point for
+the workflow-driven trusted host-module authority. It owns approved catalog
+metadata, desired state, transition intents, approval references, claims with
+lease/fencing tokens, receipts, and PostgreSQL-backed transition records. It
+does not load or execute JavaScript/Cordis modules; the TypeScript host applies
+a claimed local transition through `HostRuntime` and reports the observed
+result. Claiming an approved transition or reclaiming an expired lease
+increments the fencing token; stale results are rejected. An identical result
+replay returns the original receipt without changing desired state.
+
+`HOST_MODULE_CONTROL_MODE` accepts `disabled` (also the default when unset) or
+`local-qualification-v1`; any other value fails startup. The listener defaults
+to `127.0.0.1:8086` and is validated as a loopback bind in every mode. It does
+not share the budget authority's default port. `/health/live` and
+`/health/ready` return the shared exact newline-terminated bodies
+`{"status":"live"}\n` and `{"status":"ready"}\n` (the `\n` is the byte appended
+by the JSON encoder and expected by `container-healthcheck`). Explicitly
+disabled mode reports ready for its health-only routes, while enabled mode
+returns 503 with `{"status":"not_ready"}\n` when the store cannot be reached.
+The version endpoint is `/health/version`.
+
+The image contains `/host-module-control-server`; the default entry point is
+still `/server`. To enable the data routes, an operator must override the entry
+point and provide the closed bindings. The inherited image `HEALTHCHECK` calls
+`WORKFLOW_CONTROL_HEALTH_URL`, so an overridden entry point must point it at
+the host-module listener:
+
+```text
+HOST_MODULE_CONTROL_MODE=local-qualification-v1
+DATABASE_URL=postgres://...
+HOST_MODULE_CONTROL_HTTP_BIND=127.0.0.1:8086
+WORKFLOW_CONTROL_HEALTH_URL=http://127.0.0.1:8086/health/ready
+HOST_MODULE_CONTROL_SERVICE_BUILD_SHA=<64 lowercase hex>
+HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256=<sha256 of bearer token>
+HOST_MODULE_CONTROL_WORKSPACE_ID=<workspace id>
+HOST_MODULE_CONTROL_CALLER_ID=<caller id>
+```
+
+Every data route requires a matching bearer token and all three binding
+headers: `X-OpenSlack-Service-Build`, `X-OpenSlack-Workspace`, and
+`X-OpenSlack-Caller`. Missing or mismatched bindings return 403.
+
+When disabled, every `/v1` data route remains registered but returns 503
+`HOST_MODULE_CONTROL_DISABLED`; only the unauthenticated health and version
+routes are usable. When enabled, startup requires one clean schema-migration row
+at schema 13 or the current supported head. The migration is
+`000013_create_host_module_control`; it adds an isolated
+`host_module_control_*` namespace. Its down migration refuses to remove
+non-empty authority tables.
+
+A catalog entry with `requiresApproval=false` creates an already-approved
+transition; `requiresApproval=true` keeps the existing pending-approval flow.
+`replace` is rejected with `HOST_MODULE_NOT_REPLACEABLE` when the catalog entry
+is not replaceable. Rejections preserve `approvalRef` and record error code
+`HOST_MODULE_APPROVAL_DENIED`. Applied results carry a generation: receipts are
+recorded for every valid terminal result, but desired state only advances when
+the reported generation is strictly greater than the stored generation, so a
+late result cannot regress a newer desired state.
+
+The HTTP contract is `docs/api/host-module-control-openapi.yaml`. The
+TypeScript host client and local file-store adapters are separate follow-up
+integration work and are not part of this service slice.

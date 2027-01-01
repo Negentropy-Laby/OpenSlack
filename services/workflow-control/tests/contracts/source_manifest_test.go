@@ -135,11 +135,12 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 			"WORKFLOW_RUNNER_EXPLICIT_BINDING_RECONCILIATION",
 			"WORKFLOW_CONTROL_DURABLE_RESUME_SOURCE_FENCE",
 			"WORKFLOW_CONTROL_RECONCILED_ORPHAN_PAUSE",
+			"HOST_MODULE_CONTROL_LOCAL_QUALIFICATION_AUTHORITY",
 		}, "\n") {
 		t.Fatalf("source manifest widened authority: %#v", manifest)
 	}
 	if len(manifest.ContainerInputs) != 6 || manifest.ContainerInputs["goVersion"] != "1.26.5" ||
-		len(manifest.SourceInputs) != 233 || len(manifest.ContractInputs) != 17 {
+		len(manifest.SourceInputs) != 241 || len(manifest.ContractInputs) != 18 {
 		t.Fatal("source manifest input inventory drifted")
 	}
 	wantSourceInputs := map[string]manifestReference{
@@ -181,7 +182,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"dockerfile": {
 			Path:   "services/workflow-control/Dockerfile",
-			SHA256: "67d82836f02c2d6e4427de945bc8e166d36350de9272cefa682a11ea3b6fe5b4",
+			SHA256: "b2cd1b8069f4b69c90d25d5c7c154ba0865fbcb31e9dde8666d492d395ff9cc9",
 		},
 		"goMod": {
 			Path:   "services/workflow-control/go.mod",
@@ -457,7 +458,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowGoCheckSource": {
 			Path:   "scripts/go-check.sh",
-			SHA256: "dc5128fb01c8199fd3059528799f157a170e4ae2ca52dc8be5b173370d6ff9be",
+			SHA256: "2e954e17802445aabbb344a2bd8b905259d93b6d051c77ebaeef19417af9f82e",
 		},
 		"workflowHostedGateSource": {
 			Path:   ".github/workflows/notification-delivery-service.yml",
@@ -719,11 +720,11 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"runnerRecoverySchemaReadiness": {
 			Path:   "services/workflow-control/internal/databaseready/databaseready.go",
-			SHA256: "5968e97212b22d914f71131449e7c782bba38c749ef637eed90fb54d3e2f9a77",
+			SHA256: "2e0b214d4e9d56fd6facd4da83537d79347f0d0b67b9d835fed2ba6a3d5378d6",
 		},
 		"runnerRecoveryPostgresTestSupport": {
 			Path:   "services/workflow-control/internal/testsupport/postgres.go",
-			SHA256: "f2c492ed05d0e4ea972cc8a09d49bc84831e213e86ee911e2ba611887794c15b",
+			SHA256: "b1b57eaaf4a380e45577f55ec0134f6fd3219c2b9722ba22b5b08f1c86de8ee5",
 		},
 		"workflowRecoveryEvidence": {
 			Path:   "packages/workflows/src/workflow-run-recovery-evidence.ts",
@@ -779,7 +780,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"goCheckVerifierRegression": {
 			Path:   "packages/workspace/src/__tests__/go-check-script.test.ts",
-			SHA256: "f3720427a64e3650194f1f5255bc2edee20feb0ebe2b2df14ab18ce14bd13de1",
+			SHA256: "7de3dc696db49f21d20e3f4fb2d3f1c26dd5ca9b00719e5da1af2d29f185b1b8",
 		},
 		"workflowEvidenceFileSource": {
 			Path:   "packages/workflows/src/internal/workflow-evidence-file.ts",
@@ -915,7 +916,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"storageProofTests": {
 			Path:   "services/workflow-control/internal/storageproof/proof_test.go",
-			SHA256: "3e9bde47ee28e6fc84ee31ae1b928f11f80a37bad97a3e87c8a22668208efcb9",
+			SHA256: "6c35bf7fbebf2b591b127ac25d05480fee1ef4a270f9f3d784636f930ec63ee1",
 		},
 		"workflowBindingReconciliationCommandTests": {
 			Path:   "packages/workflows/src/__tests__/workflow-binding-reconciliation-command.test.ts",
@@ -1021,6 +1022,38 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 			Path:   "services/workflow-control/internal/authorityapp/network_mode_test.go",
 			SHA256: "3bae2a9c67c2cd4a51bada5d04d025b85c75b0ec45b6d5709168bb8b97799f98",
 		},
+		"hostModuleControlMigrationUp": {
+			Path:   "services/workflow-control/migrations/000013_create_host_module_control.up.sql",
+			SHA256: "95c53dfa4108175b4398973ae87affcd85f894efa7f1c8121c54b6fd67cc58df",
+		},
+		"hostModuleControlMigrationDown": {
+			Path:   "services/workflow-control/migrations/000013_create_host_module_control.down.sql",
+			SHA256: "390adcda99cfb6422f8dc9384e7c06c8c97c22047606a05c48341a27e171d40e",
+		},
+		"hostModuleControlServerMain": {
+			Path:   "services/workflow-control/cmd/host-module-control-server/main.go",
+			SHA256: "b406e1872175826d0bd478deaef1eeea1d2f4d2b64042284a6222b140c2e07c1",
+		},
+		"hostModuleControlConfig": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/config.go",
+			SHA256: "373e492d405c152af79dd45c2a1c2b62ad528fdc0688e88039b5a41e7f26573a",
+		},
+		"hostModuleControlHTTP": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/http.go",
+			SHA256: "4040a3f052d83d3bbc70933794f1b0e04d0b00cc6730dc93a90776b6716d930b",
+		},
+		"hostModuleControlMemoryStore": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/memory_store.go",
+			SHA256: "7b7d6e806e8ce620d92d5f1fa999c924b18096f4c0b395834eb2460f158eb145",
+		},
+		"hostModuleControlPostgresStore": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/postgres_store.go",
+			SHA256: "741f31cf3aed8098d16cfab1ade5d4e566bb1961f614b83a876bf748a6711655",
+		},
+		"hostModuleControlTypes": {
+			Path:   "services/workflow-control/internal/hostmodulecontrol/types.go",
+			SHA256: "1784fef0cbdad659e0ab0a7bdd453868c24048537da106b4423c6281491d1466",
+		},
 	}
 	if !reflect.DeepEqual(manifest.SourceInputs, wantSourceInputs) {
 		t.Fatalf("source manifest source inputs drifted: %#v", manifest.SourceInputs)
@@ -1086,6 +1119,10 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 			Path:   "services/workflow-control/docs/api/budget-authority-openapi.yaml",
 			SHA256: "cc9159dc76882c89276203157afe2db9ff1eabdb08f4a428063434b7b4952325",
 		},
+		"hostModuleControlOpenapi": {
+			Path:   "services/workflow-control/docs/api/host-module-control-openapi.yaml",
+			SHA256: "cbaa4ed04bcd8a68890850153c8f21e1ff2e3338e5e371c666d43efd19d31db0",
+		},
 		"workflowRecoveryContractManifest": {
 			Path:   "packages/workflows/contracts/workflow-recovery/v2/manifest.json",
 			SHA256: "3e8b88ccea716dd5e35ec08228b6020b58ece06ab6ce050da4d07f0865a27a22",
@@ -1105,6 +1142,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		"WORKFLOW_BUDGET_PRODUCTION_INITIAL_POLICY_SOURCE",
 		"WORKFLOW_EFFECT_APPROVAL_AUTHORITY",
 		"WORKFLOW_EFFECT_EXECUTION_AUTHORITY", "WORKFLOW_ROUTING_ALLOWLIST_EXPANSION",
+		"HOST_MODULE_RUNTIME_EXECUTION_AUTHORITY", "HOST_MODULE_PRODUCTION_AUTHORITY",
 	}
 	actualNonClaims := append([]string(nil), manifest.Scope.NonClaims...)
 	sort.Strings(actualNonClaims)

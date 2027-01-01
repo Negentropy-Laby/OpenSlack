@@ -1,0 +1,594 @@
+openapi: 3.1.0
+info:
+  title: OpenSlack Host Module Control Authority
+  version: 1.0.0
+  description: >
+    Default-off Go authority for approved trusted host-module descriptors,
+    durable desired state, transition claims, fencing tokens, and receipts.
+    The service never loads JavaScript or Cordis modules.
+servers:
+  - url: http://127.0.0.1:8086
+paths:
+  /health/live:
+    get:
+      operationId: healthLive
+      security: []
+      responses:
+        '200':
+          description: Service process is live.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Liveness' }
+  /health/ready:
+    get:
+      operationId: healthReady
+      security: []
+      responses:
+        '200':
+          description: >-
+            Service is ready. Health-only disabled mode is intentionally ready
+            without a database.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+        '503':
+          description: Enabled authority store is unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotReady' }
+  /health/version:
+    get:
+      operationId: healthVersion
+      security: []
+      responses:
+        '200':
+          description: Service identity and selected mode.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Version' }
+  /v1/catalog:
+    get:
+      operationId: listCatalog
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+      responses:
+        '200':
+          description: Approved catalog entries in canonical tuple order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      operationId: putCatalogEntry
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogEntry' }
+      responses:
+        '201':
+          description: Catalog entry registered or identical existing entry returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogEntry' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/desired-state:
+    get:
+      operationId: getDesiredState
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+      responses:
+        '200':
+          description: Desired state records grouped by host and module.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DesiredState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/transitions:
+    post:
+      operationId: createTransition
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransitionRequest' }
+      responses:
+        '201':
+          description: >-
+            Idempotent transition record. Catalog entries that do not require
+            approval are created directly as approved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >-
+            transitionId conflict with different request fields, or
+            HOST_MODULE_NOT_REPLACEABLE for a replace of a non-replaceable module.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/transitions/pending:
+    get:
+      operationId: listPendingTransitions
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+        - name: hostId
+          in: query
+          required: false
+          description: >-
+            Omit to target the default local host. When present it must be a
+            unique non-blank single-line value within the raw 160-code-point
+            limit.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 160
+            allOf:
+              - { pattern: '^[^\x00-\x1F\x7F-\x9F]*$' }
+              - { pattern: '.*\S.*' }
+      responses:
+        '200':
+          description: >-
+            Host-scoped transitions requiring action: pending approval, approved
+            awaiting claim, or claimed with an expired lease.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/transitions/{transitionId}:
+    get:
+      operationId: getTransition
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+        - { $ref: '#/components/parameters/TransitionIdPath' }
+      responses:
+        '200':
+          description: Transition record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/transitions/{transitionId}/approval:
+    post:
+      operationId: decideTransition
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+        - { $ref: '#/components/parameters/TransitionIdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApprovalRequest' }
+      responses:
+        '200':
+          description: Transition decision recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/transitions/{transitionId}/claim:
+    post:
+      operationId: claimTransition
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+        - { $ref: '#/components/parameters/TransitionIdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClaimRequest' }
+      responses:
+        '200':
+          description: >-
+            Claimed transition with a monotonically increasing fencingToken and
+            database-clock lease expiry. An approved transition or expired
+            lease owned by the same host may be claimed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+  /v1/transitions/{transitionId}/result:
+    post:
+      operationId: completeTransition
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/ServiceBuildHeader' }
+        - { $ref: '#/components/parameters/WorkspaceHeader' }
+        - { $ref: '#/components/parameters/CallerHeader' }
+        - { $ref: '#/components/parameters/TransitionIdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResultRequest' }
+      responses:
+        '200':
+          description: >-
+            Terminal transition and receipt recorded. Repeating an identical
+            result returns the original record. Applied receipts only advance
+            desired state when generation is strictly greater than the stored
+            generation; an older receipt is retained without regressing desired
+            state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    ServiceBuildHeader:
+      name: X-OpenSlack-Service-Build
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+    WorkspaceHeader:
+      name: X-OpenSlack-Workspace
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$'
+    CallerHeader:
+      name: X-OpenSlack-Caller
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$'
+    TransitionIdPath:
+      name: transitionId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$'
+        not: { const: pending }
+  responses:
+    BadRequest:
+      description: Request is malformed, missing a required field, or outside bounds.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: Service build, workspace, or caller binding does not match.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: Workflow host-module resource was not found or is not in the catalog.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: Request conflicts with stored state or catalog policy.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ServiceUnavailable:
+      description: Authority is disabled or its store is not ready.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Internal:
+      description: Authority store or server failed with a non-domain error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    Liveness:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { const: live }
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { const: ready }
+    NotReady:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { const: not_ready }
+    Version:
+      type: object
+      additionalProperties: false
+      required: [service, mode, buildSha]
+      properties:
+        service: { const: host-module-control }
+        mode: { enum: [disabled, local-qualification-v1] }
+        buildSha: { type: string, maxLength: 64 }
+    CatalogEntry:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          moduleId,
+          version,
+          description,
+          digest,
+          replaceable,
+          requiresApproval,
+          requiredCapabilities,
+          effects,
+          risk,
+        ]
+      properties:
+        moduleId:
+          type: string
+          pattern: '^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$'
+          maxLength: 96
+        version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$'
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        replaceable: { type: boolean }
+        requiresApproval: { type: boolean }
+        requiredCapabilities:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 160
+            pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        effects:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 160
+            pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        risk: { enum: [low, medium, high] }
+    CatalogList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogEntry' }
+    TransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [transitionId, moduleId, version, action]
+      properties:
+        transitionId:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$'
+          not: { const: pending }
+        moduleId:
+          type: string
+          maxLength: 96
+          pattern: '^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$'
+        version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
+        action: { enum: [activate, replace, deactivate] }
+        workflowRunId:
+          type: string
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        workflowStepId:
+          type: string
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        reason:
+          type: string
+          maxLength: 500
+          pattern: '^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$'
+        hostId:
+          type: string
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+          description: >-
+            Omitted or an exact empty string maps to local. A non-empty value
+            consisting only of whitespace is rejected; length is checked before
+            surrounding spaces are trimmed.
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [approved, approvalRef]
+      properties:
+        approved: { type: boolean }
+        approvalRef:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+    ClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [hostId]
+      properties:
+        hostId:
+          type: string
+          minLength: 1
+          maxLength: 160
+          allOf:
+            - { pattern: '^[^\x00-\x1F\x7F-\x9F]*$' }
+            - { pattern: '.*\S.*' }
+        leaseSeconds:
+          anyOf:
+            - { const: 0 }
+            - { type: integer, minimum: 5, maximum: 3600 }
+          description: Zero or omitted selects the 60 second default.
+    ResultRequest:
+      type: object
+      additionalProperties: false
+      required: [hostId, fencingToken, outcome, generation]
+      properties:
+        hostId:
+          type: string
+          minLength: 1
+          maxLength: 160
+          allOf:
+            - { pattern: '^[^\x00-\x1F\x7F-\x9F]*$' }
+            - { pattern: '.*\S.*' }
+        fencingToken: { type: integer, format: int64, minimum: 1 }
+        outcome: { enum: [applied, failed] }
+        generation: { type: integer, minimum: 0, maximum: 2147483647 }
+        observedState:
+          type: string
+          maxLength: 80
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        errorCode:
+          type: string
+          maxLength: 96
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+          description: Must be empty or omitted when outcome is applied.
+    TransitionRecord:
+      type: object
+      additionalProperties: false
+      required: [transitionId, moduleId, version, action, status, hostId, createdAt, updatedAt]
+      properties:
+        transitionId: { type: string }
+        moduleId: { type: string }
+        version: { type: string }
+        action: { enum: [activate, replace, deactivate] }
+        status:
+          enum: [pending_approval, approved, rejected, claimed, applied, failed]
+        outcome: { enum: [applied, failed] }
+        workflowRunId: { type: string }
+        workflowStepId: { type: string }
+        reason: { type: string }
+        hostId: { type: string }
+        approvalRef: { type: string }
+        fencingToken: { type: integer, format: int64, minimum: 0 }
+        generation: { type: integer, minimum: 0, maximum: 2147483647 }
+        observedState: { type: string }
+        errorCode: { type: string }
+        leaseExpiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TransitionList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TransitionRecord' }
+    DesiredRecord:
+      type: object
+      additionalProperties: false
+      required: [hostId, moduleId, version, state, generation, transitionId, updatedAt]
+      properties:
+        hostId: { type: string }
+        moduleId: { type: string }
+        version: { type: string }
+        state: { enum: [active, inactive] }
+        generation: { type: integer, minimum: 0, maximum: 2147483647 }
+        transitionId: { type: string }
+        updatedAt: { type: string, format: date-time }
+    DesiredState:
+      type: object
+      additionalProperties: false
+      required: [records]
+      properties:
+        records:
+          type: array
+          items: { $ref: '#/components/schemas/DesiredRecord' }
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,95}$' }
+            message: { type: string }

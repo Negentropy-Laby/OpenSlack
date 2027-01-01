@@ -42,6 +42,10 @@ ORDER BY table_name`)
 		t.Fatalf("iterate migrated tables: %v", err)
 	}
 	want := []string{
+		"host_module_control_catalog",
+		"host_module_control_desired_state",
+		"host_module_control_receipts",
+		"host_module_control_transitions",
 		"workflow_control_authority_epochs",
 		"workflow_control_budget_accounts",
 		"workflow_control_budget_ledger",
@@ -144,13 +148,178 @@ WHERE trigger_schema = current_schema()
 		      ,'workflow_runner_authority_control_acks'
 		      ,'workflow_runner_authority_reconciliations'
 		      ,'workflow_runner_v2_runtime_admissions'
+		      ,'host_module_control_catalog'
+		      ,'host_module_control_receipts'
 	  )
   AND action_timing = 'BEFORE'
   AND event_manipulation IN ('UPDATE','DELETE')`).Scan(&triggerEvents); err != nil {
 		t.Fatalf("count immutable trigger events: %v", err)
 	}
-	if triggerEvents != 71 {
-		t.Fatalf("immutable trigger coverage = %d, want 71 event rows", triggerEvents)
+	if triggerEvents != 75 {
+		t.Fatalf("immutable trigger coverage = %d, want 75 event rows", triggerEvents)
+	}
+}
+
+func TestHostModuleControlDownMigrationIsIsolated(t *testing.T) {
+	pool := testsupport.OpenPostgres(t)
+	ctx := context.Background()
+	down, err := os.ReadFile(filepath.Join(
+		"..", "..", "migrations", "000013_create_host_module_control.down.sql",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(down)); err != nil {
+		t.Fatalf("downgrade empty host-module namespace: %v", err)
+	}
+	var hostModuleTables, priorTables int
+	if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM information_schema.tables
+WHERE table_schema=current_schema() AND table_name LIKE 'host_module_control_%'`).Scan(&hostModuleTables); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM information_schema.tables
+WHERE table_schema=current_schema() AND table_name IN (
+	'workflow_control_runs', 'workflow_control_budget_accounts', 'workflow_runner_jobs'
+)`).Scan(&priorTables); err != nil {
+		t.Fatal(err)
+	}
+	if hostModuleTables != 0 || priorTables != 3 {
+		t.Fatalf("host-module=%d prior=%d", hostModuleTables, priorTables)
+	}
+}
+
+func TestHostModuleControlCatalogAndReceiptsRejectMutation(t *testing.T) {
+	pool := testsupport.OpenPostgres(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+INSERT INTO host_module_control_catalog
+    (workspace_id, module_id, version, description, digest, replaceable, requires_approval,
+     required_capabilities, effects, risk)
+VALUES ('workspace.immutable', 'test.module', '1.0.0', 'Immutable catalog',
+        'sha256:' || repeat('a', 64), true, true, '[]', '[]', 'low')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+UPDATE host_module_control_catalog SET description='changed'
+WHERE workspace_id='workspace.immutable' AND module_id='test.module' AND version='1.0.0'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("catalog update was not rejected as immutable: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+DELETE FROM host_module_control_catalog
+WHERE workspace_id='workspace.immutable' AND module_id='test.module' AND version='1.0.0'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("catalog delete was not rejected as immutable: %v", err)
+	}
+	var description string
+	if err := pool.QueryRow(ctx, `
+SELECT description FROM host_module_control_catalog
+WHERE workspace_id='workspace.immutable' AND module_id='test.module' AND version='1.0.0'`).Scan(&description); err != nil ||
+		description != "Immutable catalog" {
+		t.Fatalf("catalog row changed: description=%q err=%v", description, err)
+	}
+	if _, err := pool.Exec(ctx, `
+INSERT INTO host_module_control_receipts
+    (workspace_id, transition_id, outcome, generation, observed_state, error_code)
+VALUES ('workspace.immutable', 'receipt.immutable', 'applied', 1, 'active', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+UPDATE host_module_control_receipts SET outcome='failed'
+WHERE workspace_id='workspace.immutable' AND transition_id='receipt.immutable'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("receipt update was not rejected as immutable: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+DELETE FROM host_module_control_receipts
+WHERE workspace_id='workspace.immutable' AND transition_id='receipt.immutable'`); err == nil ||
+		!strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("receipt delete was not rejected as immutable: %v", err)
+	}
+	var outcome string
+	if err := pool.QueryRow(ctx, `
+SELECT outcome FROM host_module_control_receipts
+WHERE workspace_id='workspace.immutable' AND transition_id='receipt.immutable'`).Scan(&outcome); err != nil || outcome != "applied" {
+		t.Fatalf("receipt row changed: outcome=%q err=%v", outcome, err)
+	}
+}
+
+func TestHostModuleControlDownMigrationRefusesEvidence(t *testing.T) {
+	down, err := os.ReadFile(filepath.Join(
+		"..", "..", "migrations", "000013_create_host_module_control.down.sql",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const catalogRow = `
+INSERT INTO host_module_control_catalog
+    (workspace_id, module_id, version, description, digest, replaceable, requires_approval,
+     required_capabilities, effects, risk)
+VALUES ('workspace.down', 'test.module', '1.0.0', 'Down migration test',
+        'sha256:' || repeat('a', 64), true, true, '[]', '[]', 'low')`
+	cases := []struct {
+		name       string
+		seed       []string
+		countTable string
+	}{
+		{
+			name:       "catalog",
+			seed:       []string{catalogRow},
+			countTable: "host_module_control_catalog",
+		},
+		{
+			name: "transition",
+			seed: []string{catalogRow, `
+INSERT INTO host_module_control_transitions
+    (workspace_id, transition_id, module_id, version, action, host_id, status)
+VALUES ('workspace.down', 'transition.down', 'test.module', '1.0.0', 'activate', 'host.down', 'approved')`},
+			countTable: "host_module_control_transitions",
+		},
+		{
+			name: "receipt",
+			seed: []string{`
+INSERT INTO host_module_control_receipts
+    (workspace_id, transition_id, outcome, generation, observed_state, error_code)
+VALUES ('workspace.down', 'receipt.down', 'applied', 1, 'active', '')`},
+			countTable: "host_module_control_receipts",
+		},
+		{
+			name: "desired-state",
+			seed: []string{`
+INSERT INTO host_module_control_desired_state
+    (workspace_id, host_id, module_id, version, state, generation, transition_id)
+VALUES ('workspace.down', 'host.down', 'test.module', '1.0.0', 'active', 1, 'transition.down')`},
+			countTable: "host_module_control_desired_state",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := testsupport.OpenPostgres(t)
+			ctx := context.Background()
+			for _, statement := range tc.seed {
+				if _, err := pool.Exec(ctx, statement); err != nil {
+					t.Fatalf("seed %s evidence: %v", tc.name, err)
+				}
+			}
+			if _, err := pool.Exec(ctx, string(down)); err == nil ||
+				!strings.Contains(err.Error(), "authority records exist") {
+				t.Fatalf("down migration with %s evidence: %v", tc.name, err)
+			}
+			var tables, evidence int
+			if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM information_schema.tables
+WHERE table_schema=current_schema() AND table_name LIKE 'host_module_control_%'`).Scan(&tables); err != nil {
+				t.Fatal(err)
+			}
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+tc.countTable).Scan(&evidence); err != nil {
+				t.Fatal(err)
+			}
+			if tables != 4 || evidence == 0 {
+				t.Fatalf("failed down migration did not roll back atomically: tables=%d %s=%d", tables, tc.countTable, evidence)
+			}
+		})
 	}
 }
 

@@ -18,7 +18,7 @@
   "sourceInputs": {
     "dockerfile": {
       "path": "services/workflow-control/Dockerfile",
-      "sha256": "67d82836f02c2d6e4427de945bc8e166d36350de9272cefa682a11ea3b6fe5b4"
+      "sha256": "b2cd1b8069f4b69c90d25d5c7c154ba0865fbcb31e9dde8666d492d395ff9cc9"
     },
     "goMod": {
       "path": "services/workflow-control/go.mod",
@@ -310,7 +310,7 @@
     },
     "workflowGoCheckSource": {
       "path": "scripts/go-check.sh",
-      "sha256": "dc5128fb01c8199fd3059528799f157a170e4ae2ca52dc8be5b173370d6ff9be"
+      "sha256": "2e954e17802445aabbb344a2bd8b905259d93b6d051c77ebaeef19417af9f82e"
     },
     "workflowHostedGateSource": {
       "path": ".github/workflows/notification-delivery-service.yml",
@@ -514,11 +514,11 @@
     },
     "runnerRecoverySchemaReadiness": {
       "path": "services/workflow-control/internal/databaseready/databaseready.go",
-      "sha256": "5968e97212b22d914f71131449e7c782bba38c749ef637eed90fb54d3e2f9a77"
+      "sha256": "2e0b214d4e9d56fd6facd4da83537d79347f0d0b67b9d835fed2ba6a3d5378d6"
     },
     "runnerRecoveryPostgresTestSupport": {
       "path": "services/workflow-control/internal/testsupport/postgres.go",
-      "sha256": "f2c492ed05d0e4ea972cc8a09d49bc84831e213e86ee911e2ba611887794c15b"
+      "sha256": "b1b57eaaf4a380e45577f55ec0134f6fd3219c2b9722ba22b5b08f1c86de8ee5"
     },
     "workflowRecoveryEvidence": {
       "path": "packages/workflows/src/workflow-run-recovery-evidence.ts",
@@ -574,7 +574,7 @@
     },
     "goCheckVerifierRegression": {
       "path": "packages/workspace/src/__tests__/go-check-script.test.ts",
-      "sha256": "f3720427a64e3650194f1f5255bc2edee20feb0ebe2b2df14ab18ce14bd13de1"
+      "sha256": "7de3dc696db49f21d20e3f4fb2d3f1c26dd5ca9b00719e5da1af2d29f185b1b8"
     },
     "workflowEvidenceFileSource": {
       "path": "packages/workflows/src/internal/workflow-evidence-file.ts",
@@ -710,7 +710,7 @@
     },
     "storageProofTests": {
       "path": "services/workflow-control/internal/storageproof/proof_test.go",
-      "sha256": "3e9bde47ee28e6fc84ee31ae1b928f11f80a37bad97a3e87c8a22668208efcb9"
+      "sha256": "6c35bf7fbebf2b591b127ac25d05480fee1ef4a270f9f3d784636f930ec63ee1"
     },
     "workflowBindingReconciliationCommandTests": {
       "path": "packages/workflows/src/__tests__/workflow-binding-reconciliation-command.test.ts",
@@ -947,6 +947,38 @@
     "workflowControlAuthorityNetworkModeTest": {
       "path": "services/workflow-control/internal/authorityapp/network_mode_test.go",
       "sha256": "3bae2a9c67c2cd4a51bada5d04d025b85c75b0ec45b6d5709168bb8b97799f98"
+    },
+    "hostModuleControlMigrationUp": {
+      "path": "services/workflow-control/migrations/000013_create_host_module_control.up.sql",
+      "sha256": "95c53dfa4108175b4398973ae87affcd85f894efa7f1c8121c54b6fd67cc58df"
+    },
+    "hostModuleControlMigrationDown": {
+      "path": "services/workflow-control/migrations/000013_create_host_module_control.down.sql",
+      "sha256": "390adcda99cfb6422f8dc9384e7c06c8c97c22047606a05c48341a27e171d40e"
+    },
+    "hostModuleControlServerMain": {
+      "path": "services/workflow-control/cmd/host-module-control-server/main.go",
+      "sha256": "b406e1872175826d0bd478deaef1eeea1d2f4d2b64042284a6222b140c2e07c1"
+    },
+    "hostModuleControlConfig": {
+      "path": "services/workflow-control/internal/hostmodulecontrol/config.go",
+      "sha256": "373e492d405c152af79dd45c2a1c2b62ad528fdc0688e88039b5a41e7f26573a"
+    },
+    "hostModuleControlHTTP": {
+      "path": "services/workflow-control/internal/hostmodulecontrol/http.go",
+      "sha256": "4040a3f052d83d3bbc70933794f1b0e04d0b00cc6730dc93a90776b6716d930b"
+    },
+    "hostModuleControlMemoryStore": {
+      "path": "services/workflow-control/internal/hostmodulecontrol/memory_store.go",
+      "sha256": "7b7d6e806e8ce620d92d5f1fa999c924b18096f4c0b395834eb2460f158eb145"
+    },
+    "hostModuleControlPostgresStore": {
+      "path": "services/workflow-control/internal/hostmodulecontrol/postgres_store.go",
+      "sha256": "741f31cf3aed8098d16cfab1ade5d4e566bb1961f614b83a876bf748a6711655"
+    },
+    "hostModuleControlTypes": {
+      "path": "services/workflow-control/internal/hostmodulecontrol/types.go",
+      "sha256": "1784fef0cbdad659e0ab0a7bdd453868c24048537da106b4423c6281491d1466"
     }
   },
   "contractInputs": {
@@ -1017,6 +1049,10 @@
     "workflowRecoveryV3Manifest": {
       "path": "packages/workflows/contracts/workflow-recovery/v3/manifest.json",
       "sha256": "484f657dfa1d0d6dba5da7ad7e7ea3f73b8013420cc9956cbaff29a3458cf8e4"
+    },
+    "hostModuleControlOpenapi": {
+      "path": "services/workflow-control/docs/api/host-module-control-openapi.yaml",
+      "sha256": "cbaa4ed04bcd8a68890850153c8f21e1ff2e3338e5e371c666d43efd19d31db0"
     }
   },
   "legalInputs": {
@@ -1102,7 +1138,8 @@
       "WORKFLOW_RUNNER_V1_IMPLEMENTATION_DELETED",
       "WORKFLOW_RUNNER_EXPLICIT_BINDING_RECONCILIATION",
       "WORKFLOW_CONTROL_DURABLE_RESUME_SOURCE_FENCE",
-      "WORKFLOW_CONTROL_RECONCILED_ORPHAN_PAUSE"
+      "WORKFLOW_CONTROL_RECONCILED_ORPHAN_PAUSE",
+      "HOST_MODULE_CONTROL_LOCAL_QUALIFICATION_AUTHORITY"
     ],
     "nonClaims": [
       "CHECKPOINT_RESUME_AUTHORITY",
@@ -1119,7 +1156,9 @@
       "WORKFLOW_BUDGET_PRODUCTION_INITIAL_POLICY_SOURCE",
       "WORKFLOW_EFFECT_APPROVAL_AUTHORITY",
       "WORKFLOW_EFFECT_EXECUTION_AUTHORITY",
-      "WORKFLOW_ROUTING_ALLOWLIST_EXPANSION"
+      "WORKFLOW_ROUTING_ALLOWLIST_EXPANSION",
+      "HOST_MODULE_RUNTIME_EXECUTION_AUTHORITY",
+      "HOST_MODULE_PRODUCTION_AUTHORITY"
     ]
   }
 }
