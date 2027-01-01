@@ -183,7 +183,7 @@ func NormalizeHostID(value string) string {
 func ValidateCatalogEntry(entry CatalogEntry) error {
 	if !moduleIDPattern.MatchString(entry.ModuleID) || len(entry.ModuleID) > 96 ||
 		!versionPattern.MatchString(entry.Version) || len(entry.Version) > 80 ||
-		len(entry.Description) == 0 || !validText(entry.Description, 2000) ||
+		len(entry.Description) == 0 || !validMultilineText(entry.Description, 2000) ||
 		!digestPattern.MatchString(entry.Digest) ||
 		entry.RequiredCapabilities == nil || entry.Effects == nil ||
 		(entry.Risk != "low" && entry.Risk != "medium" && entry.Risk != "high") {
@@ -203,19 +203,19 @@ func ValidateCatalogEntry(entry CatalogEntry) error {
 }
 
 func ValidateTransitionRequest(request TransitionRequest) (TransitionRequest, error) {
-	if !transitionIDRe.MatchString(request.TransitionID) ||
-		request.TransitionID == "pending" ||
+	if !validTransitionID(request.TransitionID) ||
 		!moduleIDPattern.MatchString(request.ModuleID) || len(request.ModuleID) > 96 ||
 		!versionPattern.MatchString(request.Version) || len(request.Version) > 80 ||
 		(request.Action != "activate" && request.Action != "replace" && request.Action != "deactivate") ||
-		!validText(request.Reason, 500) || !validText(request.WorkflowRunID, 160) ||
-		!validText(request.WorkflowStepID, 160) || hasControlCharacter(request.HostID) {
+		!validMultilineText(request.Reason, 500) || !validText(request.WorkflowRunID, 160) ||
+		!validText(request.WorkflowStepID, 160) {
 		return request, NewError(400, "HOST_MODULE_REQUEST_INVALID", "transition request is invalid")
 	}
-	request.HostID = NormalizeHostID(request.HostID)
-	if !validText(request.HostID, 160) {
+	hostID, ok := normalizeOptionalHostID(request.HostID)
+	if !ok {
 		return request, NewError(400, "HOST_MODULE_REQUEST_INVALID", "hostId is invalid")
 	}
+	request.HostID = hostID
 	return request, nil
 }
 
@@ -238,13 +238,10 @@ func SafeErrorCode(value, fallback string) string {
 }
 
 func NormalizeCompletionError(outcome, errorCode string) string {
-	if errorCode != "" {
-		errorCode = SafeErrorCode(errorCode, "HOST_MODULE_TRANSITION_FAILED")
+	if outcome != "failed" {
+		return ""
 	}
-	if outcome == "failed" && errorCode == "" {
-		return "HOST_MODULE_TRANSITION_FAILED"
-	}
-	return errorCode
+	return SafeErrorCode(errorCode, "HOST_MODULE_TRANSITION_FAILED")
 }
 
 func CompletionMatches(record TransitionRecord, hostID string, fencingToken int64, outcome string, generation int, observedState, errorCode string) bool {
@@ -261,6 +258,35 @@ func CatalogKey(entry CatalogEntry) string {
 	return fmt.Sprintf("%s@%s", entry.ModuleID, entry.Version)
 }
 
+func validTransitionID(value string) bool {
+	return utf8.ValidString(value) && value != "pending" && transitionIDRe.MatchString(value)
+}
+
+func normalizeRequiredHostID(value string) (string, bool) {
+	if value == "" || !validText(value, 160) {
+		return "", false
+	}
+	normalized := strings.TrimSpace(value)
+	if normalized == "" {
+		return "", false
+	}
+	return normalized, true
+}
+
+func normalizeOptionalHostID(value string) (string, bool) {
+	if value == "" {
+		return "local", true
+	}
+	if !validText(value, 160) {
+		return "", false
+	}
+	normalized := strings.TrimSpace(value)
+	if normalized == "" {
+		return "", false
+	}
+	return normalized, true
+}
+
 func hasControlCharacter(value string) bool {
 	for _, character := range value {
 		if unicode.IsControl(character) {
@@ -271,7 +297,19 @@ func hasControlCharacter(value string) bool {
 }
 
 func validText(value string, maximumRunes int) bool {
-	return !hasControlCharacter(value) && utf8.RuneCountInString(value) <= maximumRunes
+	return utf8.ValidString(value) && !hasControlCharacter(value) && utf8.RuneCountInString(value) <= maximumRunes
+}
+
+func validMultilineText(value string, maximumRunes int) bool {
+	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maximumRunes {
+		return false
+	}
+	for _, character := range value {
+		if character != '\t' && character != '\n' && character != '\r' && unicode.IsControl(character) {
+			return false
+		}
+	}
+	return true
 }
 
 func IsNotFound(err error) bool {

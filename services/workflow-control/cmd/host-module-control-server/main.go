@@ -27,27 +27,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	var store hostmodulecontrol.Store
-	if config.Enabled() {
-		databaseURL := os.Getenv("DATABASE_URL")
-		if databaseURL == "" {
-			logger.Error("host_module_control_database_missing", "code", "CONFIG_INVALID")
-			os.Exit(1)
+	store, closeStore, err := openStore(ctx, config)
+	if err != nil {
+		code := "DATABASE_POOL_CREATE_FAILED"
+		var startup *storeStartupError
+		if errors.As(err, &startup) {
+			code = startup.code
 		}
-		startup, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		pool, err := pgxpool.New(startup, databaseURL)
-		if err != nil {
-			logger.Error("host_module_control_pool_failed", "code", "DATABASE_POOL_CREATE_FAILED")
-			os.Exit(1)
-		}
-		defer pool.Close()
-		if _, err := databaseready.RequireCleanSchemaVersion(startup, pool, databaseready.HostModuleControlProfile); err != nil {
-			logger.Error("host_module_control_database_not_ready", "code", "DATABASE_OR_SCHEMA_NOT_READY")
-			os.Exit(1)
-		}
-		store = hostmodulecontrol.NewPostgresStore(pool, config.WorkspaceID)
+		logger.Error("host_module_control_database_failed", "code", code)
+		os.Exit(1)
 	}
+	defer closeStore()
 
 	listener, err := net.Listen("tcp", config.HTTPBind)
 	if err != nil {
@@ -61,6 +51,35 @@ func main() {
 		logger.Error("host_module_control_stopped_with_error", "code", "SERVER_FAILED", "error", err)
 		os.Exit(1)
 	}
+}
+
+type storeStartupError struct {
+	code string
+	err  error
+}
+
+func (e *storeStartupError) Error() string { return e.err.Error() }
+func (e *storeStartupError) Unwrap() error { return e.err }
+
+func openStore(ctx context.Context, config hostmodulecontrol.Config) (hostmodulecontrol.Store, func(), error) {
+	if !config.Enabled() {
+		return nil, func() {}, nil
+	}
+	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	poolConfig, err := pgxpool.ParseConfig(config.DatabaseURL)
+	if err != nil {
+		return nil, nil, &storeStartupError{code: "DATABASE_POOL_CREATE_FAILED", err: err}
+	}
+	pool, err := pgxpool.NewWithConfig(startup, poolConfig)
+	if err != nil {
+		return nil, nil, &storeStartupError{code: "DATABASE_POOL_CREATE_FAILED", err: err}
+	}
+	if _, err := databaseready.RequireCleanSchemaVersion(startup, pool, databaseready.HostModuleControlProfile); err != nil {
+		pool.Close()
+		return nil, nil, &storeStartupError{code: "DATABASE_OR_SCHEMA_NOT_READY", err: err}
+	}
+	return hostmodulecontrol.NewPostgresStore(pool, config.WorkspaceID), pool.Close, nil
 }
 
 func newHTTPServer(config hostmodulecontrol.Config, handler http.Handler) *http.Server {

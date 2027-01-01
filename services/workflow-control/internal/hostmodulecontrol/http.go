@@ -10,8 +10,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"reflect"
 	"strings"
 	"time"
+
+	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/strictjson"
 )
 
 const maxBodyBytes = 1 << 20
@@ -203,9 +207,26 @@ func (s *Server) handleCreateTransition(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handlePending(w http.ResponseWriter, r *http.Request) {
-	rawHostID := r.URL.Query().Get("hostId")
-	hostID := strings.TrimSpace(rawHostID)
-	if hasControlCharacter(rawHostID) || !validText(hostID, 160) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeError(w, NewError(400, "HOST_MODULE_REQUEST_INVALID", "query string is invalid"))
+		return
+	}
+	hostValues, present := query["hostId"]
+	if present && len(hostValues) != 1 {
+		writeError(w, NewError(400, "HOST_MODULE_REQUEST_INVALID", "exactly one hostId is allowed"))
+		return
+	}
+	hostID := ""
+	if present {
+		var ok bool
+		hostID, ok = normalizeRequiredHostID(hostValues[0])
+		if !ok {
+			writeError(w, NewError(400, "HOST_MODULE_REQUEST_INVALID", "hostId is invalid"))
+			return
+		}
+	}
+	if hostID == "" && present {
 		writeError(w, NewError(400, "HOST_MODULE_REQUEST_INVALID", "hostId is invalid"))
 		return
 	}
@@ -218,7 +239,11 @@ func (s *Server) handlePending(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetTransition(w http.ResponseWriter, r *http.Request) {
-	record, err := s.store.GetTransition(r.Context(), r.PathValue("transitionID"))
+	transitionID, ok := transitionIDFromRequest(w, r)
+	if !ok {
+		return
+	}
+	record, err := s.store.GetTransition(r.Context(), transitionID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -227,6 +252,10 @@ func (s *Server) handleGetTransition(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
+	transitionID, ok := transitionIDFromRequest(w, r)
+	if !ok {
+		return
+	}
 	var input ApprovalInput
 	if err := decodeJSON(r, &input); err != nil {
 		writeError(w, err)
@@ -236,7 +265,7 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, NewError(400, "HOST_MODULE_APPROVAL_INVALID", "approval reference is invalid"))
 		return
 	}
-	record, err := s.store.DecideTransition(r.Context(), r.PathValue("transitionID"), *input.Approved, input.ApprovalRef)
+	record, err := s.store.DecideTransition(r.Context(), transitionID, *input.Approved, input.ApprovalRef)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -245,17 +274,20 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
+	transitionID, ok := transitionIDFromRequest(w, r)
+	if !ok {
+		return
+	}
 	var input ClaimInput
 	if err := decodeJSON(r, &input); err != nil {
 		writeError(w, err)
 		return
 	}
-	hostID := strings.TrimSpace(input.HostID)
-	if hostID == "" || hasControlCharacter(input.HostID) || !validText(hostID, 160) {
+	hostID, ok := normalizeRequiredHostID(input.HostID)
+	if !ok {
 		writeError(w, NewError(400, "HOST_MODULE_CLAIM_INVALID", "hostId is invalid"))
 		return
 	}
-	hostID = NormalizeHostID(hostID)
 	leaseSeconds := input.LeaseSeconds
 	if leaseSeconds == 0 {
 		leaseSeconds = 60
@@ -264,7 +296,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, NewError(400, "HOST_MODULE_CLAIM_INVALID", "leaseSeconds is invalid"))
 		return
 	}
-	record, err := s.store.ClaimTransition(r.Context(), r.PathValue("transitionID"), hostID, leaseSeconds)
+	record, err := s.store.ClaimTransition(r.Context(), transitionID, hostID, leaseSeconds)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -273,23 +305,28 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResult(w http.ResponseWriter, r *http.Request) {
+	transitionID, ok := transitionIDFromRequest(w, r)
+	if !ok {
+		return
+	}
 	var input ResultInput
 	if err := decodeJSON(r, &input); err != nil {
 		writeError(w, err)
 		return
 	}
-	hostID := strings.TrimSpace(input.HostID)
-	if hostID == "" || hasControlCharacter(input.HostID) || !validText(hostID, 160) || input.FencingToken <= 0 ||
+	hostID, ok := normalizeRequiredHostID(input.HostID)
+	if !ok || input.FencingToken <= 0 ||
 		(input.Outcome != "applied" && input.Outcome != "failed") ||
 		input.Generation == nil || *input.Generation < 0 || int64(*input.Generation) > MaxGeneration ||
-		!validText(input.ObservedState, 80) || !validText(input.ErrorCode, 96) {
+		!validText(input.ObservedState, 80) || !validText(input.ErrorCode, 96) ||
+		(input.Outcome == "applied" && input.ErrorCode != "") {
 		writeError(w, NewError(400, "HOST_MODULE_RESULT_INVALID", "result is invalid"))
 		return
 	}
 	record, err := s.store.CompleteTransition(
 		r.Context(),
-		r.PathValue("transitionID"),
-		NormalizeHostID(hostID),
+		transitionID,
+		hostID,
 		input.FencingToken,
 		input.Outcome,
 		*input.Generation,
@@ -307,6 +344,15 @@ type healthResponse struct {
 	Status string `json:"status"`
 }
 
+func transitionIDFromRequest(w http.ResponseWriter, r *http.Request) (string, bool) {
+	transitionID := r.PathValue("transitionID")
+	if !validTransitionID(transitionID) {
+		writeError(w, NewError(400, "HOST_MODULE_REQUEST_INVALID", "transitionId is invalid"))
+		return "", false
+	}
+	return transitionID, true
+}
+
 func writeHealth(w http.ResponseWriter, status int, value string) {
 	writeJSON(w, status, healthResponse{Status: value})
 }
@@ -319,20 +365,37 @@ func decodeJSON(r *http.Request, target any) error {
 	if err != nil {
 		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")
 	}
-	var object map[string]json.RawMessage
-	probe := json.NewDecoder(bytes.NewReader(body))
-	if err := probe.Decode(&object); err != nil || object == nil {
+	value, err := strictjson.Parse(body, strictjson.Limits{
+		MaxBytes:       maxBodyBytes,
+		MaxDepth:       8,
+		MaxNodes:       4096,
+		MaxStringBytes: maxBodyBytes,
+		NumberPolicy:   strictjson.NumberInt64,
+	})
+	if err != nil {
+		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
 		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body must be one JSON object")
 	}
-	if err := ensureNoExtraJSON(probe); err != nil {
-		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body must contain one JSON value")
+	allowed, err := allowedJSONFields(target)
+	if err != nil {
+		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")
 	}
-	for _, raw := range object {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+	for name, field := range object {
+		if _, ok := allowed[name]; !ok {
+			return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body contains an unknown field")
+		}
+		if field == nil {
 			return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request fields must not be null")
 		}
 	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
+	canonical, err := json.Marshal(object)
+	if err != nil {
+		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(canonical))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body is invalid")
@@ -341,6 +404,24 @@ func decodeJSON(r *http.Request, target any) error {
 		return NewError(400, "HOST_MODULE_REQUEST_INVALID", "request body must contain one JSON value")
 	}
 	return nil
+}
+
+func allowedJSONFields(target any) (map[string]struct{}, error) {
+	targetType := reflect.TypeOf(target)
+	if targetType.Kind() != reflect.Pointer || targetType.Elem().Kind() != reflect.Struct {
+		return nil, errors.New("JSON target must be a pointer to struct")
+	}
+	structType := targetType.Elem()
+	allowed := make(map[string]struct{}, structType.NumField())
+	for index := 0; index < structType.NumField(); index++ {
+		field := structType.Field(index)
+		name := strings.Split(field.Tag.Get("json"), ",")[0]
+		if name == "" || name == "-" {
+			continue
+		}
+		allowed[name] = struct{}{}
+	}
+	return allowed, nil
 }
 
 func ensureNoExtraJSON(decoder *json.Decoder) error {

@@ -85,17 +85,68 @@ func TestLoadConfigEnabledModeUsesClosedBindings(t *testing.T) {
 		"HOST_MODULE_CONTROL_SERVICE_BUILD_SHA":   strings.Repeat("a", 64),
 		"HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256": strings.Repeat("b", 64),
 		"HOST_MODULE_CONTROL_HTTP_BIND":           "[::1]:8086",
+		"DATABASE_URL":                            "  postgres://openslack:test@db.example:5432/workflow?sslmode=require  ",
 	}
 	config, err := LoadConfig(environment(values))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !config.Enabled() || config.Mode != ModeLocalQualification || config.HTTPBind != "[::1]:8086" {
+	if !config.Enabled() || config.Mode != ModeLocalQualification || config.HTTPBind != "[::1]:8086" ||
+		config.DatabaseURL != "postgres://openslack:test@db.example:5432/workflow?sslmode=require" {
 		t.Fatalf("unexpected enabled config: %+v", config)
 	}
-	delete(values, "HOST_MODULE_CONTROL_TOKEN_SHA256")
-	values["HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256"] = ""
+	delete(values, "HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256")
 	if _, err := LoadConfig(environment(values)); err == nil {
-		t.Fatal("enabled mode without token hash was accepted")
+		t.Fatal("enabled mode with missing token hash key was accepted")
+	}
+}
+
+func TestLoadConfigRejectsMalformedDatabaseURLAndIdentities(t *testing.T) {
+	base := func() map[string]string {
+		return map[string]string{
+			"HOST_MODULE_CONTROL_MODE":                ModeLocalQualification,
+			"HOST_MODULE_CONTROL_WORKSPACE_ID":        "workspace.test",
+			"HOST_MODULE_CONTROL_CALLER_ID":           "typescript:host-module-test",
+			"HOST_MODULE_CONTROL_SERVICE_BUILD_SHA":   strings.Repeat("a", 64),
+			"HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256": strings.Repeat("b", 64),
+			"DATABASE_URL":                            "postgresql://openslack:test@db.example/workflow",
+		}
+	}
+	for name, databaseURL := range map[string]string{
+		"missing":       "",
+		"bad scheme":    "mysql://openslack:test@db.example/workflow",
+		"missing host":  "postgres://",
+		"missing user":  "postgres://db.example/workflow",
+		"with fragment": "postgres://openslack:test@db.example/workflow#fragment",
+	} {
+		values := base()
+		values["DATABASE_URL"] = databaseURL
+		if _, err := LoadConfig(environment(values)); err == nil {
+			t.Fatalf("DATABASE_URL %s was accepted: %q", name, databaseURL)
+		}
+	}
+	for name, identity := range map[string]string{
+		"empty":       "",
+		"unicode":     strings.Repeat("宿", 160),
+		"control":     "workspace\nother",
+		"leading dot": ".workspace",
+		"too long":    "w" + strings.Repeat("a", 160),
+	} {
+		values := base()
+		values["HOST_MODULE_CONTROL_WORKSPACE_ID"] = identity
+		if _, err := LoadConfig(environment(values)); err == nil {
+			t.Fatalf("%s workspace identity was accepted", name)
+		}
+		values = base()
+		values["HOST_MODULE_CONTROL_CALLER_ID"] = identity
+		if _, err := LoadConfig(environment(values)); err == nil {
+			t.Fatalf("%s caller identity was accepted", name)
+		}
+	}
+	values := base()
+	values["HOST_MODULE_CONTROL_WORKSPACE_ID"] = strings.Repeat("w", 160)
+	values["HOST_MODULE_CONTROL_CALLER_ID"] = strings.Repeat("c", 160)
+	if _, err := LoadConfig(environment(values)); err != nil {
+		t.Fatalf("ASCII identities at 160 characters were rejected: %v", err)
 	}
 }

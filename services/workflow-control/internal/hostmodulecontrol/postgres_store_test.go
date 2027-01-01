@@ -3,11 +3,14 @@ package hostmodulecontrol_test
 import (
 	"context"
 	"errors"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/hostmodulecontrol"
 	"github.com/Negentropy-Laby/OpenSlack/services/workflow-control/internal/testsupport"
@@ -387,5 +390,58 @@ func TestPostgresStoreCancelledCompletionRollsBackAndKeepsPoolUsable(t *testing.
 	)
 	if err != nil || completed.Status != hostmodulecontrol.StatusApplied {
 		t.Fatalf("pool unusable after cancelled completion: %+v err=%v", completed, err)
+	}
+}
+
+func TestPostgresStoreClaimWorksWithDefaultPgxProtocol(t *testing.T) {
+	simplePool := testsupport.OpenPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var schema string
+	if err := simplePool.QueryRow(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+		t.Fatalf("resolve test schema: %v", err)
+	}
+	baseDatabaseURL := os.Getenv("DATABASE_URL")
+	parsedURL, err := url.Parse(baseDatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsedURL.Query()
+	query.Set("search_path", schema)
+	parsedURL.RawQuery = query.Encode()
+	config, err := pgxpool.ParseConfig(parsedURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.ConnConfig.DefaultQueryExecMode == pgx.QueryExecModeSimpleProtocol {
+		t.Fatal("default protocol regression pool must not force SimpleProtocol")
+	}
+	defaultPool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(defaultPool.Close)
+	store := hostmodulecontrol.NewPostgresStore(defaultPool, "workspace.host.control.default-protocol")
+	entry := hostmodulecontrol.CatalogEntry{
+		ModuleID: "test.protocol", Version: "1.0.0", Description: "Default pgx protocol",
+		Digest: "sha256:" + strings.Repeat("a", 64), Replaceable: true, RequiresApproval: false,
+		RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+	}
+	if _, err := store.PutCatalog(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTransition(ctx, hostmodulecontrol.TransitionRequest{
+		TransitionID: "default-protocol-claim", ModuleID: entry.ModuleID, Version: entry.Version,
+		Action: "activate", HostID: "host-default",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimTransition(ctx, "default-protocol-claim", "host-default", 60)
+	if err != nil || claimed.Status != hostmodulecontrol.StatusClaimed || claimed.FencingToken != 1 ||
+		claimed.LeaseExpiresAt == nil {
+		t.Fatalf("default pgx protocol claim failed: %+v err=%v", claimed, err)
+	}
+	if _, err := store.ClaimTransition(ctx, "default-protocol-claim", "host-default", 60); !errors.Is(err, hostmodulecontrol.ErrInvalidState) {
+		t.Fatalf("active lease reclaim did not return invalid state: %v", err)
 	}
 }

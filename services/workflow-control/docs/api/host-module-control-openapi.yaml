@@ -151,7 +151,17 @@ paths:
         - name: hostId
           in: query
           required: false
-          schema: { type: string, maxLength: 160 }
+          description: >-
+            Omit to target the default local host. When present it must be a
+            unique non-blank single-line value within the raw 160-code-point
+            limit.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 160
+            allOf:
+              - { pattern: '^[^\x00-\x1F\x7F-\x9F]*$' }
+              - { pattern: '.*\S.*' }
       responses:
         '200':
           description: >-
@@ -180,6 +190,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TransitionRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -289,12 +300,16 @@ components:
       name: X-OpenSlack-Workspace
       in: header
       required: true
-      schema: { type: string, minLength: 1, maxLength: 160 }
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$'
     CallerHeader:
       name: X-OpenSlack-Caller
       in: header
       required: true
-      schema: { type: string, minLength: 1, maxLength: 160 }
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$'
     TransitionIdPath:
       name: transitionId
       in: path
@@ -391,16 +406,28 @@ components:
           minLength: 1
           maxLength: 80
           pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
-        description: { type: string, minLength: 1, maxLength: 2000 }
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$'
         digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
         replaceable: { type: boolean }
         requiresApproval: { type: boolean }
         requiredCapabilities:
           type: array
-          items: { type: string, minLength: 1, maxLength: 160 }
+          items:
+            type: string
+            minLength: 1
+            maxLength: 160
+            pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
         effects:
           type: array
-          items: { type: string, minLength: 1, maxLength: 160 }
+          items:
+            type: string
+            minLength: 1
+            maxLength: 160
+            pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
         risk: { enum: [low, medium, high] }
     CatalogList:
       type: object
@@ -429,23 +456,49 @@ components:
           maxLength: 80
           pattern: '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$'
         action: { enum: [activate, replace, deactivate] }
-        workflowRunId: { type: string, maxLength: 160 }
-        workflowStepId: { type: string, maxLength: 160 }
-        reason: { type: string, maxLength: 500 }
-        hostId: { type: string, maxLength: 160 }
+        workflowRunId:
+          type: string
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        workflowStepId:
+          type: string
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        reason:
+          type: string
+          maxLength: 500
+          pattern: '^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$'
+        hostId:
+          type: string
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+          description: >-
+            Omitted or an exact empty string maps to local. A non-empty value
+            consisting only of whitespace is rejected; length is checked before
+            surrounding spaces are trimmed.
     ApprovalRequest:
       type: object
       additionalProperties: false
       required: [approved, approvalRef]
       properties:
         approved: { type: boolean }
-        approvalRef: { type: string, minLength: 1, maxLength: 160 }
+        approvalRef:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
     ClaimRequest:
       type: object
       additionalProperties: false
       required: [hostId]
       properties:
-        hostId: { type: string, minLength: 1, maxLength: 160 }
+        hostId:
+          type: string
+          minLength: 1
+          maxLength: 160
+          allOf:
+            - { pattern: '^[^\x00-\x1F\x7F-\x9F]*$' }
+            - { pattern: '.*\S.*' }
         leaseSeconds:
           anyOf:
             - { const: 0 }
@@ -456,12 +509,25 @@ components:
       additionalProperties: false
       required: [hostId, fencingToken, outcome, generation]
       properties:
-        hostId: { type: string, minLength: 1, maxLength: 160 }
+        hostId:
+          type: string
+          minLength: 1
+          maxLength: 160
+          allOf:
+            - { pattern: '^[^\x00-\x1F\x7F-\x9F]*$' }
+            - { pattern: '.*\S.*' }
         fencingToken: { type: integer, format: int64, minimum: 1 }
         outcome: { enum: [applied, failed] }
         generation: { type: integer, minimum: 0, maximum: 2147483647 }
-        observedState: { type: string, maxLength: 80 }
-        errorCode: { type: string, maxLength: 96 }
+        observedState:
+          type: string
+          maxLength: 80
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+        errorCode:
+          type: string
+          maxLength: 96
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*$'
+          description: Must be empty or omitted when outcome is applied.
     TransitionRecord:
       type: object
       additionalProperties: false

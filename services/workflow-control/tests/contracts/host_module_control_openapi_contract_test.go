@@ -206,6 +206,66 @@ func TestHostModuleControlOpenAPIContract(t *testing.T) {
 			t.Fatalf("TransitionRequest unexpectedly accepted %s", name)
 		}
 	}
+	for _, name := range []string{"WorkspaceHeader", "CallerHeader"} {
+		schema := document.Components.Parameters[name].Value.Schema.Value
+		if err := schema.VisitJSON("typescript:host-module-test"); err != nil {
+			t.Fatalf("%s rejected a valid ASCII identity: %v", name, err)
+		}
+		for _, invalid := range []string{strings.Repeat("宿", 160), "has space", ".leading"} {
+			if err := schema.VisitJSON(invalid); err == nil {
+				t.Fatalf("%s unexpectedly accepted %q", name, invalid)
+			}
+		}
+	}
+	validCatalog := map[string]any{
+		"moduleId": "test.valid", "version": "1.0.0", "description": "line one\nline two\tindented",
+		"digest": "sha256:" + strings.Repeat("a", 64), "replaceable": true,
+		"requiresApproval":     false,
+		"requiredCapabilities": []any{"capability.name"}, "effects": []any{"host_module.transition"}, "risk": "low",
+	}
+	if err := catalog.VisitJSON(validCatalog); err != nil {
+		t.Fatalf("CatalogEntry rejected documented multiline description: %v", err)
+	}
+	validCatalog["description"] = "bad\u0000description"
+	if err := catalog.VisitJSON(validCatalog); err == nil {
+		t.Fatal("CatalogEntry accepted NUL description")
+	}
+	validTransfer := map[string]any{
+		"transitionId": "transition-1", "moduleId": "test.valid", "version": "1.0.0",
+		"action": "activate", "reason": "line one\nline two\tindented", "hostId": "",
+	}
+	if err := transitionRequest.VisitJSON(validTransfer); err != nil {
+		t.Fatalf("TransitionRequest rejected documented multiline reason: %v", err)
+	}
+	for name, invalid := range map[string]map[string]any{
+		"single-line workflowRunId newline": {
+			"transitionId": "transition-1", "moduleId": "test.valid", "version": "1.0.0",
+			"action": "activate", "workflowRunId": "bad\nid",
+		},
+		"reason vertical tab": {
+			"transitionId": "transition-1", "moduleId": "test.valid", "version": "1.0.0",
+			"action": "activate", "reason": "bad\u000breason",
+		},
+	} {
+		if err := transitionRequest.VisitJSON(invalid); err == nil {
+			t.Fatalf("TransitionRequest unexpectedly accepted %s", name)
+		}
+	}
+	claim := document.Components.Schemas["ClaimRequest"].Value
+	for name, value := range map[string]any{
+		"whitespace-only host": map[string]any{"hostId": "   "},
+		"newline host":         map[string]any{"hostId": "host\nname"},
+	} {
+		if err := claim.VisitJSON(value); err == nil {
+			t.Fatalf("ClaimRequest unexpectedly accepted %s", name)
+		}
+	}
+	if err := claim.VisitJSON(map[string]any{"hostId": " host-name "}); err != nil {
+		t.Fatalf("ClaimRequest rejected a padded non-blank host: %v", err)
+	}
+	if document.Paths.Value("/v1/transitions/{transitionId}").Get.Responses.Value("400") == nil {
+		t.Fatal("GET transition is missing invalid identifier 400 response")
+	}
 }
 
 func hasRequiredHeader(operation *openapi3.Operation, name string) bool {

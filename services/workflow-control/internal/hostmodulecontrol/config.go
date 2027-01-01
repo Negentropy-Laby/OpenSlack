@@ -3,6 +3,7 @@ package hostmodulecontrol
 import (
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -17,12 +18,16 @@ const (
 	zeroBuildSHA           = "0000000000000000000000000000000000000000000000000000000000000000"
 )
 
-var hex64Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	hex64Pattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	identityPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$`)
+)
 
 type Config struct {
 	Mode             string
 	WorkspaceID      string
 	CallerID         string
+	DatabaseURL      string
 	BuildSHA         string
 	TokenSHA256      string
 	HTTPBind         string
@@ -62,12 +67,18 @@ func LoadConfig(environment []string) (Config, error) {
 	if !config.Enabled() {
 		return config, nil
 	}
+	config.DatabaseURL = strings.TrimSpace(values["DATABASE_URL"])
+	databaseURL, parseErr := url.Parse(config.DatabaseURL)
+	if parseErr != nil || (databaseURL.Scheme != "postgres" && databaseURL.Scheme != "postgresql") ||
+		databaseURL.Host == "" || databaseURL.User == nil || databaseURL.Fragment != "" {
+		return Config{}, fmt.Errorf("DATABASE_URL is invalid")
+	}
 	config.WorkspaceID = strings.TrimSpace(values["HOST_MODULE_CONTROL_WORKSPACE_ID"])
 	config.CallerID = strings.TrimSpace(values["HOST_MODULE_CONTROL_CALLER_ID"])
 	config.BuildSHA = strings.TrimSpace(values["HOST_MODULE_CONTROL_SERVICE_BUILD_SHA"])
 	config.TokenSHA256 = strings.TrimSpace(values["HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256"])
-	if config.WorkspaceID == "" || len(config.WorkspaceID) > 160 ||
-		config.CallerID == "" || len(config.CallerID) > 160 ||
+	if !identityPattern.MatchString(config.WorkspaceID) ||
+		!identityPattern.MatchString(config.CallerID) ||
 		!hex64Pattern.MatchString(config.BuildSHA) ||
 		!hex64Pattern.MatchString(config.TokenSHA256) {
 		return Config{}, fmt.Errorf("host module control local qualification bindings are incomplete")
@@ -89,6 +100,7 @@ func parseEnvironment(environment []string) (map[string]string, error) {
 		"HOST_MODULE_CONTROL_CALLER_ID":           {},
 		"HOST_MODULE_CONTROL_SERVICE_BUILD_SHA":   {},
 		"HOST_MODULE_CONTROL_BEARER_TOKEN_SHA256": {},
+		"DATABASE_URL":                            {},
 	}
 	values := make(map[string]string)
 	for _, entry := range environment {

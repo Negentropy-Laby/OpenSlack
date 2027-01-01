@@ -74,7 +74,10 @@ func (s *PostgresStore) ListCatalog(ctx context.Context) ([]CatalogEntry, error)
 		}
 		result = append(result, entry)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "catalog read failed")
+	}
+	return result, nil
 }
 
 func (s *PostgresStore) getCatalog(ctx context.Context, moduleID, version string) (CatalogEntry, error) {
@@ -245,7 +248,10 @@ func (s *PostgresStore) ListPendingTransitions(ctx context.Context, hostID strin
 		}
 		result = append(result, record)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "transition read failed")
+	}
+	return result, nil
 }
 
 func (s *PostgresStore) DecideTransition(ctx context.Context, transitionID string, approved bool, approvalRef string) (TransitionRecord, error) {
@@ -292,7 +298,7 @@ func (s *PostgresStore) ClaimTransition(ctx context.Context, transitionID, hostI
 			status='approved' OR
 			(status='claimed' AND lease_expires_at IS NOT NULL AND lease_expires_at <= clock_timestamp())
 		)
-		RETURNING `+transitionColumns, s.workspaceID, transitionID, hostID, leaseSeconds)
+		RETURNING `+transitionColumns, s.workspaceID, transitionID, hostID, float64(leaseSeconds))
 	record, err := scanTransition(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, getErr := s.GetTransition(ctx, transitionID); getErr != nil {
@@ -388,5 +394,8 @@ func (s *PostgresStore) DesiredState(ctx context.Context) ([]DesiredRecord, erro
 		}
 		result = append(result, record)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, NewError(500, "HOST_MODULE_CONTROL_INTERNAL", "desired state read failed")
+	}
+	return result, nil
 }

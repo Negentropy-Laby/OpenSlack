@@ -302,3 +302,20 @@ func TestMemoryStoreValidationOrderMatchesPostgresContract(t *testing.T) {
 		t.Fatalf("catalog policy did not take precedence over transition conflict: %v", err)
 	}
 }
+
+func TestNormalizeCompletionErrorOnlyAppliesToFailedTransitions(t *testing.T) {
+	for _, applied := range []string{"", "ok", "HOST_MODULE_SAFE_CODE"} {
+		if got := NormalizeCompletionError("applied", applied); got != "" {
+			t.Fatalf("applied errorCode %q normalized to %q", applied, got)
+		}
+	}
+	for input, want := range map[string]string{
+		"":                      "HOST_MODULE_TRANSITION_FAILED",
+		"not-a-safe-code":       "HOST_MODULE_TRANSITION_FAILED",
+		"HOST_MODULE_SAFE_CODE": "HOST_MODULE_SAFE_CODE",
+	} {
+		if got := NormalizeCompletionError("failed", input); got != want {
+			t.Fatalf("failed errorCode %q normalized to %q want %q", input, got, want)
+		}
+	}
+}

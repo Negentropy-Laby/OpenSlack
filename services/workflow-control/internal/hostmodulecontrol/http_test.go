@@ -54,6 +54,16 @@ func authedRequest(method, path string, body any) *http.Request {
 	return request
 }
 
+func authedRawRequest(method, path, body string) *http.Request {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+testToken)
+	request.Header.Set(headerServiceBuild, strings.Repeat("a", 64))
+	request.Header.Set(headerWorkspace, "workspace.test")
+	request.Header.Set(headerCaller, "typescript:host-module-test")
+	request.Header.Set("Content-Type", "application/json")
+	return request
+}
+
 func decodeBody(t *testing.T, recorder *httptest.ResponseRecorder, target any) {
 	t.Helper()
 	if err := json.Unmarshal(recorder.Body.Bytes(), target); err != nil {
@@ -497,13 +507,19 @@ func TestHostModuleControlAppliesCatalogPolicyAndDocumentsErrors(t *testing.T) {
 	}
 }
 
-type blockingPingStore struct {
+type readinessDeadlineStore struct {
 	Store
+	deadline  time.Time
+	remaining time.Duration
+	observed  bool
 }
 
-func (s *blockingPingStore) Ping(ctx context.Context) error {
-	<-ctx.Done()
-	return ctx.Err()
+func (s *readinessDeadlineStore) Ping(ctx context.Context) error {
+	s.deadline, s.observed = ctx.Deadline()
+	if s.observed {
+		s.remaining = time.Until(s.deadline)
+	}
+	return errors.New("store unavailable")
 }
 
 type deadlineObservingStore struct {
@@ -543,13 +559,16 @@ func TestHostModuleControlStrictHeadersAndRequestDeadlines(t *testing.T) {
 		})
 	}
 
-	handler = NewHandler(testConfig(), &blockingPingStore{})
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
-	defer cancel()
+	readiness := &readinessDeadlineStore{}
+	handler = NewHandler(testConfig(), readiness)
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health/ready", nil).WithContext(ctx))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
 	if recorder.Code != http.StatusServiceUnavailable || recorder.Body.String() != "{\"status\":\"not_ready\"}\n" {
 		t.Fatalf("bounded readiness status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+	if !readiness.observed || readiness.remaining < readinessTimeout-500*time.Millisecond ||
+		readiness.remaining > readinessTimeout {
+		t.Fatalf("readiness ping deadline drifted: observed=%v remaining=%s", readiness.observed, readiness.remaining)
 	}
 
 	observing := &deadlineObservingStore{}
@@ -705,5 +724,175 @@ func TestHostModuleControlRejectsControlsAndCountsUnicodeCodePoints(t *testing.T
 	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", overRequest))
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("over-rune reason status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestHostModuleControlDocumentedMultilineAndSingleLineTextRules(t *testing.T) {
+	handler := NewHandler(testConfig(), NewMemoryStore())
+	catalog := CatalogEntry{
+		ModuleID: "test.multiline", Version: "1.0.0", Description: "line one\nline two\tindented\rthird",
+		Digest: "sha256:" + strings.Repeat("a", 64), Replaceable: true, RequiresApproval: false,
+		RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/catalog", catalog))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("documented multiline description status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	request := TransitionRequest{
+		TransitionID: "multiline", ModuleID: catalog.ModuleID, Version: catalog.Version,
+		Action: "activate", Reason: "line one\nline two\tindented\rthird",
+	}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", request))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("documented multiline reason status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	for _, control := range []string{"\u0000", "\u000b", "\u0085"} {
+		badCatalog := catalog
+		badCatalog.Version = "1.0.1"
+		badCatalog.Description = "bad" + control + "description"
+		recorder = httptest.NewRecorder()
+		handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/catalog", badCatalog))
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("disallowed catalog control %q status=%d", control, recorder.Code)
+		}
+		badRequest := request
+		badRequest.TransitionID = "bad-multiline-" + string(rune('a'+len(control)))
+		badRequest.Reason = "bad" + control + "reason"
+		recorder = httptest.NewRecorder()
+		handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", badRequest))
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("disallowed reason control %q status=%d", control, recorder.Code)
+		}
+	}
+	singleLine := request
+	singleLine.TransitionID = "newline-workflow-id"
+	singleLine.WorkflowRunID = "bad\nid"
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", singleLine))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("single-line workflowRunId accepted newline: status=%d", recorder.Code)
+	}
+}
+
+func TestHostModuleControlRejectsInvalidPathIDsQueryAndHostBounds(t *testing.T) {
+	store := NewMemoryStore()
+	entry := CatalogEntry{
+		ModuleID: "test.hosts", Version: "1.0.0", Description: "Hosts",
+		Digest: "sha256:" + strings.Repeat("a", 64), Replaceable: true, RequiresApproval: false,
+		RequiredCapabilities: []string{}, Effects: []string{}, Risk: "low",
+	}
+	if _, err := store.PutCatalog(t.Context(), entry); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(testConfig(), store)
+	for _, path := range []string{
+		"/v1/transitions/bad%20id",
+		"/v1/transitions/%00",
+		"/v1/transitions/pending",
+	} {
+		request := authedRequest(http.MethodGet, path, nil)
+		request.URL.RawPath = ""
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if path == "/v1/transitions/pending" {
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("pending list route status=%d body=%s", recorder.Code, recorder.Body.String())
+			}
+			continue
+		}
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid transition path %q status=%d body=%s", path, recorder.Code, recorder.Body.String())
+		}
+	}
+	for _, action := range []string{"approval", "claim", "result"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, authedRawRequest(http.MethodPost, "/v1/transitions/%00/"+action, `{}`))
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid path id for %s status=%d body=%s", action, recorder.Code, recorder.Body.String())
+		}
+	}
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", map[string]any{
+		"transitionId": "spaces-host", "moduleId": entry.ModuleID, "version": entry.Version,
+		"action": "activate", "hostId": strings.Repeat(" ", 161),
+	}))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("oversized padded transition host status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", map[string]any{
+		"transitionId": "whitespace-host", "moduleId": entry.ModuleID, "version": entry.Version,
+		"action": "activate", "hostId": "   ",
+	}))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("whitespace-only transition host status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions", map[string]any{
+		"transitionId": "empty-host", "moduleId": entry.ModuleID, "version": entry.Version,
+		"action": "activate", "hostId": "",
+	}))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("empty host did not map local: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var created TransitionRecord
+	decodeBody(t, recorder, &created)
+	if created.HostID != "local" {
+		t.Fatalf("empty host mapped to %q", created.HostID)
+	}
+
+	for _, rawQuery := range []string{
+		"hostId=%zz",
+		"hostId=host-a;x",
+		"hostId=host-a&hostId=host-b",
+		"hostId=",
+		"hostId=%FF",
+		"hostId=" + strings.Repeat("%20", 161),
+	} {
+		request := authedRequest(http.MethodGet, "/v1/transitions/pending", nil)
+		request.URL.RawQuery = rawQuery
+		recorder = httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("malformed pending query %q status=%d body=%s", rawQuery, recorder.Code, recorder.Body.String())
+		}
+	}
+
+	claimBody := map[string]any{"hostId": "local"}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions/empty-host/claim", claimBody))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("claim setup status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, authedRequest(http.MethodPost, "/v1/transitions/empty-host/result", map[string]any{
+		"hostId": "local", "fencingToken": 1, "outcome": "applied", "generation": 1, "errorCode": "ok",
+	}))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("applied errorCode status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	pending, err := store.GetTransition(t.Context(), "empty-host")
+	if err != nil || pending.Status != StatusClaimed || pending.ErrorCode != "" {
+		t.Fatalf("applied errorCode mutated transition: %+v err=%v", pending, err)
+	}
+}
+
+func TestHostModuleControlRejectsNonCanonicalOrDuplicateJSONKeys(t *testing.T) {
+	handler := NewHandler(testConfig(), NewMemoryStore())
+	bodies := []string{
+		`{"transitionID":"t1","moduleId":"test.module","version":"1.0.0","action":"activate"}`,
+		`{"transitionId":"t1","MODULEID":"test.module","version":"1.0.0","action":"activate"}`,
+		`{"transitionId":"t1","transitionId":"t2","moduleId":"test.module","version":"1.0.0","action":"activate"}`,
+		`{"transitionId":"t1","moduleId":"test.module","version":"1.0.0","action":"activate","hostId":null,"hostId":"local"}`,
+	}
+	for _, body := range bodies {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, authedRawRequest(http.MethodPost, "/v1/transitions", body))
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("non-canonical JSON accepted: status=%d body=%s request=%s", recorder.Code, recorder.Body.String(), body)
+		}
 	}
 }
