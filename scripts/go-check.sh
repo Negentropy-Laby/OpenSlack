@@ -817,6 +817,7 @@ detect_capabilities() {
       internal/hostmodulecontrol/types.go \
       migrations/000013_create_host_module_control.up.sql \
       migrations/000013_create_host_module_control.down.sql \
+      tests/integration/migration_test.go \
       tests/contracts/host_module_control_openapi_contract_test.go; do
       [[ -f "${module_dir}/${host_module_evidence}" ]] ||
         fail "Workflow Control host-module authority is missing ${host_module_evidence}"
@@ -827,6 +828,26 @@ detect_capabilities() {
     grep -Eq '^func[[:space:]]+TestHostModuleControlImageDefaultOff\(' \
       "${module_dir}/cmd/host-module-control-server/qualification_test.go" ||
       fail "Workflow Control host-module authority is missing TestHostModuleControlImageDefaultOff"
+    local host_module_named_test
+    for host_module_named_test in \
+      'cmd/host-module-control-server/qualification_test.go:TestHostModuleControlLocalQualificationEndToEnd' \
+      'internal/hostmodulecontrol/config_test.go:TestLoadConfigDefaultsDisabledModeAndValidatesLoopback' \
+      'internal/hostmodulecontrol/config_test.go:TestLoadConfigRejectsMalformedDatabaseURLAndIdentities' \
+      'internal/hostmodulecontrol/authority_test.go:TestMemoryStoreLeaseReclaimFencingAndResultIdempotency' \
+      'internal/hostmodulecontrol/authority_test.go:TestMemoryStoreValidationOrderMatchesPostgresContract' \
+      'internal/hostmodulecontrol/http_test.go:TestHostModuleControlHealthContract' \
+      'internal/hostmodulecontrol/http_test.go:TestHostModuleControlStrictHeadersAndRequestDeadlines' \
+      'internal/hostmodulecontrol/http_test.go:TestHostModuleControlRejectsControlsAndCountsUnicodeCodePoints' \
+      'internal/hostmodulecontrol/postgres_store_test.go:TestPostgresStoreLifecycleIdempotencyAndFencing' \
+      'internal/hostmodulecontrol/postgres_store_test.go:TestPostgresStoreClaimWorksWithDefaultPgxProtocol' \
+      'tests/integration/migration_test.go:TestHostModuleControlDownMigrationIsIsolated' \
+      'tests/integration/migration_test.go:TestHostModuleControlCatalogAndReceiptsRejectMutation' \
+      'tests/integration/migration_test.go:TestHostModuleControlDownMigrationRefusesEvidence'; do
+      local host_named_path="${host_module_named_test%%:*}"
+      local host_named_function="${host_module_named_test#*:}"
+      grep -Eq "^func[[:space:]]+${host_named_function}\\(" "${module_dir}/${host_named_path}" ||
+        fail "Workflow Control host-module authority is missing ${host_named_function}"
+    done
   fi
 
   if [[ "${runtime_profile_ref}" == "workflow-control-runner-v2-runtime-delivery-v1" ]]; then

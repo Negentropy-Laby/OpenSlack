@@ -458,7 +458,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowGoCheckSource": {
 			Path:   "scripts/go-check.sh",
-			SHA256: "dc216e2ce07d2c8fada202efbd633551206d15698be77f5cdefc5e5d5f9f7719",
+			SHA256: "2e954e17802445aabbb344a2bd8b905259d93b6d051c77ebaeef19417af9f82e",
 		},
 		"workflowHostedGateSource": {
 			Path:   ".github/workflows/notification-delivery-service.yml",
@@ -780,7 +780,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"goCheckVerifierRegression": {
 			Path:   "packages/workspace/src/__tests__/go-check-script.test.ts",
-			SHA256: "c77c59e3002d631b97857a63c4eb7046a94785aa015794d93309feb63a28856c",
+			SHA256: "7de3dc696db49f21d20e3f4fb2d3f1c26dd5ca9b00719e5da1af2d29f185b1b8",
 		},
 		"workflowEvidenceFileSource": {
 			Path:   "packages/workflows/src/internal/workflow-evidence-file.ts",
@@ -1032,15 +1032,15 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"hostModuleControlServerMain": {
 			Path:   "services/workflow-control/cmd/host-module-control-server/main.go",
-			SHA256: "3cdf7abea20431996b65375cc2dd63bf3862669178fa137e74559f5034162d56",
+			SHA256: "b406e1872175826d0bd478deaef1eeea1d2f4d2b64042284a6222b140c2e07c1",
 		},
 		"hostModuleControlConfig": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/config.go",
-			SHA256: "ec5e07fe9fb388f649362985c3a7d5c3b0d1bf307c1db735b9612760a48154ef",
+			SHA256: "373e492d405c152af79dd45c2a1c2b62ad528fdc0688e88039b5a41e7f26573a",
 		},
 		"hostModuleControlHTTP": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/http.go",
-			SHA256: "9b9840f0402af34e4f083e815b32cfdb9fe1075a5acb7cbfdf4b64694037cd56",
+			SHA256: "4040a3f052d83d3bbc70933794f1b0e04d0b00cc6730dc93a90776b6716d930b",
 		},
 		"hostModuleControlMemoryStore": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/memory_store.go",
@@ -1048,11 +1048,11 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"hostModuleControlPostgresStore": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/postgres_store.go",
-			SHA256: "f9614a65aea1145d57a1a5208fd2331599462fb43dda3ec3cf60606fdcacb4fd",
+			SHA256: "741f31cf3aed8098d16cfab1ade5d4e566bb1961f614b83a876bf748a6711655",
 		},
 		"hostModuleControlTypes": {
 			Path:   "services/workflow-control/internal/hostmodulecontrol/types.go",
-			SHA256: "5a7a05d71e650cbe017f7fbbdbadf4c5b3331722535b66d93e3fdd65d12ba8c6",
+			SHA256: "1784fef0cbdad659e0ab0a7bdd453868c24048537da106b4423c6281491d1466",
 		},
 	}
 	if !reflect.DeepEqual(manifest.SourceInputs, wantSourceInputs) {
@@ -1121,7 +1121,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"hostModuleControlOpenapi": {
 			Path:   "services/workflow-control/docs/api/host-module-control-openapi.yaml",
-			SHA256: "1093fecd95b75f7fd7a7faba6210b15709e212c8e16772180ef92eecbe434906",
+			SHA256: "cbaa4ed04bcd8a68890850153c8f21e1ff2e3338e5e371c666d43efd19d31db0",
 		},
 		"workflowRecoveryContractManifest": {
 			Path:   "packages/workflows/contracts/workflow-recovery/v2/manifest.json",

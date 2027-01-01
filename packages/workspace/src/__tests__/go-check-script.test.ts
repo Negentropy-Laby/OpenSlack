@@ -2304,6 +2304,8 @@ function addWorkflowHostModuleEvidence(moduleRoot: string): void {
       '\t_ = "WORKFLOW_CONTROL_HOST_MODULE_DEFAULT_ORIGIN"',
       '}',
       '',
+      'func TestHostModuleControlLocalQualificationEndToEnd(t *testing.T) {}',
+      '',
     ].join('\n'),
     'utf8',
   );
@@ -2320,15 +2322,34 @@ function addWorkflowHostModuleEvidence(moduleRoot: string): void {
       'utf8',
     );
   }
-  for (const test of [
-    'config_test.go',
-    'http_test.go',
-    'authority_test.go',
-    'postgres_store_test.go',
-  ]) {
+  for (const [test, names] of Object.entries({
+    'config_test.go': [
+      'TestLoadConfigDefaultsDisabledModeAndValidatesLoopback',
+      'TestLoadConfigRejectsMalformedDatabaseURLAndIdentities',
+    ],
+    'http_test.go': [
+      'TestHostModuleControlHealthContract',
+      'TestHostModuleControlStrictHeadersAndRequestDeadlines',
+      'TestHostModuleControlRejectsControlsAndCountsUnicodeCodePoints',
+    ],
+    'authority_test.go': [
+      'TestMemoryStoreLeaseReclaimFencingAndResultIdempotency',
+      'TestMemoryStoreValidationOrderMatchesPostgresContract',
+    ],
+    'postgres_store_test.go': [
+      'TestPostgresStoreLifecycleIdempotencyAndFencing',
+      'TestPostgresStoreClaimWorksWithDefaultPgxProtocol',
+    ],
+  })) {
     writeFileSync(
       join(moduleRoot, 'internal/hostmodulecontrol', test),
-      'package hostmodulecontrol\n',
+      [
+        'package hostmodulecontrol',
+        '',
+        'import "testing"',
+        '',
+        ...names.flatMap((name) => [`func ${name}(t *testing.T) {}`, '']),
+      ].join('\n'),
       'utf8',
     );
   }
@@ -2347,6 +2368,12 @@ function addWorkflowHostModuleEvidence(moduleRoot: string): void {
   writeFileSync(
     join(moduleRoot, 'tests/contracts/host_module_control_openapi_contract_test.go'),
     'package contracts\n\nimport "testing"\n\nfunc TestHostModuleControlOpenAPIContract(t *testing.T) {}\n',
+    'utf8',
+  );
+  const migrationTestPath = join(moduleRoot, 'tests/integration/migration_test.go');
+  writeFileSync(
+    migrationTestPath,
+    `${readFileSync(migrationTestPath, 'utf8')}\nfunc TestHostModuleControlDownMigrationIsIsolated(t *testing.T) {}\nfunc TestHostModuleControlCatalogAndReceiptsRejectMutation(t *testing.T) {}\nfunc TestHostModuleControlDownMigrationRefusesEvidence(t *testing.T) {}\n`,
     'utf8',
   );
 }
