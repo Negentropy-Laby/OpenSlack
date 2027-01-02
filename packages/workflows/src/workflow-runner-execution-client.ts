@@ -65,7 +65,10 @@ export interface ExecuteWorkflowThroughRunnerInput {
    * Host-owned bridge that services durable worker intents while the job runs.
    * This callback is process-local and is never serialized into the job.
    */
-  readonly hostModuleConsumer?: () => Promise<unknown>;
+  readonly hostModuleConsumer?: (options: {
+    readonly signal: AbortSignal;
+    readonly executionTimeoutMs: number;
+  }) => Promise<unknown>;
 }
 
 /** @internal Closed test/runtime seam; never exported from the package surface. */
@@ -486,6 +489,15 @@ export async function executeWorkflowThroughRunnerWithRuntime(
     args: input.args === undefined ? undefined : cloneWorkflowArguments(input.args),
   };
   const wholeTimeoutMs = input.wholeTimeoutMs ?? 60 * 60_000;
+  if (
+    input.manifest.sideEffects?.includes('openslack.host_module.transition') === true &&
+    !input.hostModuleConsumer
+  ) {
+    throw new WorkflowRunnerControlError(
+      'WORKFLOW_RUNNER_CONTROL_CONFIG_INVALID',
+      'HOST_MODULE_COMPOSITION_REQUIRED: this workflow requires a host-owned trust-module coordinator and consumer.',
+    );
+  }
   const descriptorLifetimeMs = input.descriptorLifetimeMs ?? wholeTimeoutMs;
   const workflowRunId = input.workflowRunId ?? safeGeneratedId('run');
   const jobId = safeGeneratedId('job');
@@ -758,19 +770,53 @@ export async function executeWorkflowThroughRunnerWithRuntime(
     resumeGeneration: v2Descriptor.resumeGeneration,
   });
   await v2Client.submit(prepared, input.signal);
-  let stopHostModuleConsumer = false;
-  const hostModuleLoop = input.hostModuleConsumer
-    ? (async () => {
-        while (!stopHostModuleConsumer && !input.signal?.aborted) {
-          try {
-            await input.hostModuleConsumer!();
-          } catch {
-            // A pending transition remains durable; the next tick retries it.
+  const needsHostModuleBridge =
+    input.manifest.sideEffects?.includes('openslack.host_module.transition') === true;
+  const bridge =
+    needsHostModuleBridge && input.hostModuleConsumer ? new AbortController() : undefined;
+  let wakeBridgeDelay: (() => void) | undefined;
+  const delayBridge = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      if (signal.aborted) return resolve();
+      const timer = setTimeout(() => {
+        wakeBridgeDelay = undefined;
+        resolve();
+      }, ms);
+      wakeBridgeDelay = () => {
+        clearTimeout(timer);
+        wakeBridgeDelay = undefined;
+        resolve();
+      };
+    });
+  const hostModuleLoop =
+    bridge && input.hostModuleConsumer
+      ? (async () => {
+          let idleRounds = 0;
+          while (!bridge.signal.aborted) {
+            try {
+              const result = (await input.hostModuleConsumer!({
+                signal: bridge.signal,
+                executionTimeoutMs: Math.min(30_000, wholeTimeoutMs),
+              })) as
+                | { readonly blocked?: boolean; readonly receipts?: readonly unknown[] }
+                | undefined;
+              if (result?.blocked === true) {
+                idleRounds = 0;
+              } else if ((result?.receipts?.length ?? 0) > 0) {
+                idleRounds = 1;
+              } else {
+                idleRounds += 1;
+              }
+            } catch {
+              idleRounds += 1;
+            }
+            const backoff = Math.min(5_000, 100 * 2 ** Math.min(6, idleRounds));
+            await delayBridge(backoff, bridge.signal);
           }
-          await new Promise<void>((resolve) => setTimeout(resolve, 50));
-        }
-      })()
-    : undefined;
+        })()
+      : undefined;
+  const onInputAbortForBridge = () => bridge?.abort();
+  input.signal?.addEventListener('abort', onInputAbortForBridge, { once: true });
   let terminal;
   try {
     terminal = await client.waitForTerminal(jobId, {
@@ -778,8 +824,55 @@ export async function executeWorkflowThroughRunnerWithRuntime(
       signal: input.signal,
     });
   } finally {
-    stopHostModuleConsumer = true;
-    await hostModuleLoop;
+    bridge?.abort();
+    wakeBridgeDelay?.();
+    if (hostModuleLoop) {
+      await Promise.race([
+        hostModuleLoop,
+        new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+      ]);
+    }
+    input.signal?.removeEventListener('abort', onInputAbortForBridge);
+  }
+  if (bridge && input.hostModuleConsumer && !input.signal?.aborted) {
+    const cleanup = new AbortController();
+    const cleanupTimer = setTimeout(() => cleanup.abort(), 2_000);
+    try {
+      const finalResult = await Promise.race([
+        input.hostModuleConsumer({
+          signal: cleanup.signal,
+          executionTimeoutMs: 2_000,
+        }) as Promise<{ readonly blocked?: boolean } | undefined>,
+        new Promise<never>((_, reject) =>
+          cleanup.signal.addEventListener(
+            'abort',
+            () =>
+              reject(
+                new WorkflowRunnerControlError(
+                  'WORKFLOW_RUNNER_CONTROL_RECONCILIATION_REQUIRED',
+                  'Host-module bridge cleanup exceeded its bounded final-drain budget.',
+                ),
+              ),
+            { once: true },
+          ),
+        ),
+      ]);
+      if (finalResult?.blocked === true) {
+        throw new WorkflowRunnerControlError(
+          'WORKFLOW_RUNNER_CONTROL_RECONCILIATION_REQUIRED',
+          'Host-module transitions remain pending or require reconciliation after the job ended.',
+        );
+      }
+    } catch (error) {
+      if (error instanceof WorkflowRunnerControlError) throw error;
+      throw new WorkflowRunnerControlError(
+        'WORKFLOW_RUNNER_CONTROL_RECONCILIATION_REQUIRED',
+        'Host-module bridge final drain failed.',
+        { cause: error },
+      );
+    } finally {
+      clearTimeout(cleanupTimer);
+    }
   }
   assertTerminalIdentity({
     terminal,

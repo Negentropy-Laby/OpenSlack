@@ -1560,6 +1560,14 @@ export async function executeWorkflowRunnerV2AuthorityJob(
   const costLimitNanoUsd = BigInt(descriptor.budgetPolicy.costLimitNanoUsd);
   const costUsd = Number(costLimitNanoUsd) / 1_000_000_000;
   const unattended = descriptor.confirmationPolicy.mode === 'unattended-explicit';
+  if (
+    workflow.meta.sideEffects?.includes('openslack.host_module.transition') === true &&
+    !hostModules
+  ) {
+    throw new Error(
+      'HOST_MODULE_TRANSPORT_REQUIRED: configure OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT=durable',
+    );
+  }
   const common = {
     manifest: workflow.meta,
     args: { ...descriptor.input },

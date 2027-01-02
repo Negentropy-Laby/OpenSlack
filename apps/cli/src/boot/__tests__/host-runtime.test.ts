@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HostRuntimeError } from '@openslack/host-runtime';
 import { describe, expect, it } from 'vitest';
@@ -73,6 +76,7 @@ describe('OpenSlack CLI trusted host runtime', () => {
 
   it('constructs host modules only from explicit trusted composition and classifies partial config', async () => {
     const previous = process.env.OPENSLACK_HOST_MODULE_CONTROL_URL;
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'openslack-cli-host-'));
     try {
       process.env.OPENSLACK_HOST_MODULE_CONTROL_URL = 'http://127.0.0.1:8080';
       let partial: unknown;
@@ -89,7 +93,7 @@ describe('OpenSlack CLI trusted host runtime', () => {
       delete process.env.OPENSLACK_HOST_MODULE_CONTROL_URL;
 
       const context = createOpenSlackCliContext({
-        workspaceRoot: '.',
+        workspaceRoot,
         openslackVersion: '0.2.0',
         hostRuntime: 'cordis',
         hostModuleHost: {
@@ -125,6 +129,7 @@ describe('OpenSlack CLI trusted host runtime', () => {
     } finally {
       if (previous === undefined) delete process.env.OPENSLACK_HOST_MODULE_CONTROL_URL;
       else process.env.OPENSLACK_HOST_MODULE_CONTROL_URL = previous;
+      rmSync(workspaceRoot, { recursive: true, force: true });
     }
   });
 

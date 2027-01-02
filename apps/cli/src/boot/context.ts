@@ -15,6 +15,7 @@ import {
 import type { HostPlanStep, HostPolicyPort } from '@openslack/plugin-api';
 import {
   FileHostModuleStateStore,
+  HostModuleHostCoordinator,
   HostModuleCatalog,
   HostModuleControlClient,
   HostModuleController,
@@ -59,8 +60,11 @@ export interface OpenSlackCliContext {
   readonly hostModuleControlClient?: HostModuleControlClient;
   readonly hostModuleRemoteController?: RemoteHostModuleController;
   readonly hostModules?: WorkflowHostModulePort;
-  readonly initializeHostModules?: () => Promise<void>;
-  readonly consumeHostModules?: () => Promise<void>;
+  readonly initializeHostModules?: () => Promise<unknown>;
+  readonly consumeHostModules?: (options?: {
+    readonly signal?: AbortSignal;
+    readonly executionTimeoutMs?: number;
+  }) => Promise<unknown>;
 }
 
 export interface OpenSlackCliHostModuleOptions {
@@ -220,7 +224,10 @@ function withHostRuntime(
           requestOptions,
         ),
     };
-    const durableStore = new FileHostModuleStateStore({ rootDir: context.workspaceRoot });
+    const coordinator = new HostModuleHostCoordinator({
+      workspaceRoot: context.workspaceRoot,
+      controller: remoteController,
+    });
     return Object.freeze({
       ...context,
       hostRuntime,
@@ -228,28 +235,9 @@ function withHostRuntime(
       hostModuleControlClient: client,
       hostModuleRemoteController: remoteController,
       hostModules,
-      initializeHostModules: async () => {
-        await remoteController.reconcile();
-        await remoteController.consumePendingTransitions();
-      },
-      consumeHostModules: async () => {
-        for (const intent of await durableStore.listIntents()) {
-          try {
-            const receipt = await remoteController.requestTransition(intent);
-            await durableStore.writeReceipt(receipt);
-            if (
-              receipt.outcome === 'applied' ||
-              receipt.outcome === 'rejected' ||
-              receipt.outcome === 'failed'
-            ) {
-              await durableStore.deleteIntent(intent.transitionId);
-            }
-          } catch {
-            // Keep the durable intent for a later bridge tick.
-          }
-        }
-        await remoteController.consumePendingTransitions();
-      },
+      initializeHostModules: async () => coordinator.initialize(),
+      consumeHostModules: (options?: { signal?: AbortSignal; executionTimeoutMs?: number }) =>
+        coordinator.consumeOnce(options),
     });
   }
   let hostModuleController: HostModuleController;
@@ -272,19 +260,19 @@ function withHostRuntime(
         requestOptions,
       ),
   };
+  const coordinator = new HostModuleHostCoordinator({
+    workspaceRoot: context.workspaceRoot,
+    controller: hostModuleController,
+  });
   return Object.freeze({
     ...context,
     hostRuntime,
     disposeHostRuntime: () => hostRuntime.dispose(),
     hostModuleController,
     hostModules,
-    initializeHostModules: async () => {
-      await hostModuleController.reconcile();
-      await hostModuleController.consumePendingIntents();
-    },
-    consumeHostModules: async () => {
-      await hostModuleController.consumePendingIntents();
-    },
+    initializeHostModules: async () => coordinator.initialize(),
+    consumeHostModules: (options?: { signal?: AbortSignal; executionTimeoutMs?: number }) =>
+      coordinator.consumeOnce(options),
   });
 }
 
