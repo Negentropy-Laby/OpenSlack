@@ -20,6 +20,7 @@ import type {
   ProviderUsageReceipt,
 } from '@openslack/agent-runtime';
 import { buildProviderUsageIdentityHashes } from '@openslack/agent-runtime';
+import { DurableHostModuleTransitionPort, FileHostModuleStateStore } from '@openslack/host-runtime';
 import {
   WORKFLOW_BINDING_HASH_REGEX,
   SAFE_IDENTIFIER_REGEX,
@@ -42,6 +43,7 @@ import {
 } from './internal/workflow-send-admission.js';
 import type { RunStore } from './run-store.js';
 import type { RunResult, WorkflowMeta, WorkflowModule } from './types.js';
+import type { WorkflowHostModulePort } from './workflow-capability.js';
 import {
   WORKFLOW_BUDGET_AUTHORITY,
   WORKFLOW_BUDGET_AUTHORITY_CONTRACT_VERSION,
@@ -140,6 +142,8 @@ export const WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_BUDGET_ORIGIN_PIN' as const;
 export const WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN_ENV =
   'OPENSLACK_WORKFLOW_RUNNER_V2_RUN_AUTHORITY_ORIGIN_PIN' as const;
+export const WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT_ENV =
+  'OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT' as const;
 
 export interface WorkflowRunnerV2WorkerConfig {
   readonly enabled: true;
@@ -165,6 +169,8 @@ export interface WorkflowRunnerV2WorkerConfig {
     readonly callerId: string;
     readonly expectedBuildHash: string;
   };
+  /** Explicit host-owned module port injected by the worker composition; never serialized. */
+  readonly hostModules?: WorkflowHostModulePort;
 }
 
 export class WorkflowRunnerWorkerConfigError extends Error {
@@ -328,6 +334,20 @@ export function loadWorkflowRunnerV2WorkerConfig(
     configuredStateRoot === undefined || configuredStateRoot.length === 0
       ? workspaceRoot
       : absolutePath(configuredStateRoot, 'V2 worker state root');
+  const hostModuleTransport = environment[WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT_ENV];
+  if (
+    hostModuleTransport !== undefined &&
+    hostModuleTransport !== '' &&
+    hostModuleTransport !== 'durable'
+  ) {
+    throw new WorkflowRunnerWorkerConfigError('V2 worker host-module transport is invalid.');
+  }
+  const hostModules =
+    hostModuleTransport === 'durable'
+      ? new DurableHostModuleTransitionPort({
+          store: new FileHostModuleStateStore({ rootDir: workspaceRoot }),
+        })
+      : undefined;
   const companionBearerToken =
     environment.OPENSLACK_WORKFLOW_RUNNER_V2_RUNTIME_DELIVERY_BEARER_TOKEN ?? '';
   const expectedBearerHash =
@@ -408,6 +428,7 @@ export function loadWorkflowRunnerV2WorkerConfig(
       'V2 worker descriptor root',
     ),
     runnerBuildHash,
+    ...(hostModules ? { hostModules } : {}),
     ...(originGuard === undefined ? {} : { originGuard }),
     runtimeDelivery: Object.freeze({
       companionOrigin: workerOrigin(
@@ -1472,6 +1493,7 @@ export async function executeWorkflowRunnerV2AuthorityJob(
   runAuthority: WorkflowControlAuthorityPort,
   recovery?: WorkflowRunRecoveryEvidencePort,
   stateRoot?: string,
+  hostModules?: WorkflowHostModulePort,
 ): Promise<RunResult> {
   if (
     descriptor.authorityRoute.backend !== 'go' ||
@@ -1538,6 +1560,14 @@ export async function executeWorkflowRunnerV2AuthorityJob(
   const costLimitNanoUsd = BigInt(descriptor.budgetPolicy.costLimitNanoUsd);
   const costUsd = Number(costLimitNanoUsd) / 1_000_000_000;
   const unattended = descriptor.confirmationPolicy.mode === 'unattended-explicit';
+  if (
+    workflow.meta.sideEffects?.includes('openslack.host_module.transition') === true &&
+    !hostModules
+  ) {
+    throw new Error(
+      'HOST_MODULE_TRANSPORT_REQUIRED: configure OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT=durable',
+    );
+  }
   const common = {
     manifest: workflow.meta,
     args: { ...descriptor.input },
@@ -1548,6 +1578,7 @@ export async function executeWorkflowRunnerV2AuthorityJob(
       : { confirmationPolicy: descriptor.confirmationPolicy }),
     signal: context.signal,
     rootDir: workspaceRoot,
+    ...(hostModules ? { hostModules } : {}),
     agentLauncher: await (async () => {
       const { createOpenSlackAgentLauncher, createRunStore } =
         await import('@openslack/agent-runtime');
@@ -1766,6 +1797,7 @@ export async function runWorkflowRunnerV2Worker(
           bearerToken: config.runtimeDelivery.companionBearerToken,
         }),
         config.stateRoot,
+        config.hostModules,
       ),
     runtimeDelivery,
   });

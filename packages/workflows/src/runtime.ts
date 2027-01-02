@@ -49,6 +49,9 @@ import {
   createRepositoryCapabilityExecutor,
   getWorkflowCapabilityDefinition,
   invokeWorkflowCapability,
+  prepareHostModuleTransitionRequest,
+  validateWorkflowCapabilityResult,
+  type WorkflowHostModulePort,
 } from './workflow-capability.js';
 import { executeWorkflowSpec, previewWorkflowSpec } from './workflow-spec-executor.js';
 
@@ -114,6 +117,8 @@ export interface RuntimeOptions {
   deadlineAtMs?: number;
   /** Durable runner observation only; never an approval or execution authority. */
   effectBoundary?: WorkflowEffectBoundary;
+  /** Host-owned trusted host-module port; never available to untrusted or sealed worker contexts by default. */
+  hostModules?: WorkflowHostModulePort;
 }
 
 export interface RuntimeWithPersistence extends WorkflowRuntime {
@@ -231,6 +236,76 @@ function canonicalAuditDetail(value: unknown): string {
       error instanceof CanonicalJsonError ? error : undefined,
     );
   }
+}
+
+async function invokeHostModuleTransition(
+  port: WorkflowHostModulePort,
+  request: Record<string, unknown>,
+  executionTimeoutMs: number,
+  signal: AbortSignal | undefined,
+): Promise<unknown> {
+  if (signal?.aborted) {
+    throw new Error('WORKFLOW_CAPABILITY_ABORTED: openslack.host_module.transition');
+  }
+  try {
+    // The trusted port owns the execution deadline so a slow human approval
+    // does not consume the execution budget. The caller signal is propagated.
+    return await port.requestTransition(request, {
+      executionTimeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code === 'HOST_MODULE_OPERATION_TIMEOUT') {
+      throw new Error('WORKFLOW_CAPABILITY_TIMEOUT: openslack.host_module.transition');
+    }
+    if (
+      code === 'HOST_MODULE_OPERATION_ABORTED' ||
+      code === 'HOST_MODULE_CONTROL_ABORTED' ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
+      throw new Error('WORKFLOW_CAPABILITY_ABORTED: openslack.host_module.transition');
+    }
+    if (code === 'HOST_MODULE_CONTROL_TIMEOUT') {
+      throw new Error('WORKFLOW_CAPABILITY_TIMEOUT: openslack.host_module.transition');
+    }
+    throw error;
+  }
+}
+
+function hostModuleExecutionTimeoutMs(
+  capabilityTimeoutMs: number,
+  requestedTimeoutMs: number | undefined,
+  deadlineAtMs: number | undefined,
+): number {
+  const label = 'WORKFLOW_CAPABILITY_TIMEOUT_INVALID: openslack.host_module.transition';
+  if (
+    requestedTimeoutMs !== undefined &&
+    (!Number.isSafeInteger(requestedTimeoutMs) || requestedTimeoutMs <= 0)
+  ) {
+    throw new Error(label);
+  }
+  if (!Number.isSafeInteger(capabilityTimeoutMs) || capabilityTimeoutMs <= 0) {
+    throw new Error(label);
+  }
+  let timeoutMs = Math.min(capabilityTimeoutMs, requestedTimeoutMs ?? capabilityTimeoutMs);
+  if (deadlineAtMs !== undefined) {
+    if (typeof deadlineAtMs !== 'number' || !Number.isFinite(deadlineAtMs)) {
+      throw new Error(label);
+    }
+    const remaining = Math.floor(deadlineAtMs - Date.now());
+    if (remaining <= 0) {
+      throw new Error('WORKFLOW_CAPABILITY_TIMEOUT: openslack.host_module.transition');
+    }
+    timeoutMs = Math.min(timeoutMs, remaining);
+  }
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
+    throw new Error(label);
+  }
+  return timeoutMs;
 }
 
 export function createRuntime(options: RuntimeOptions): WorkflowRuntime {
@@ -766,29 +841,134 @@ function createRuntimeInternal(
           }
         }
       }
-      repositoryCapabilityExecutor ??= createRepositoryCapabilityExecutor(rootDir, runId);
-      return invokeWorkflowCapability(
-        {
+      if (capabilityId === 'openslack.host_module.transition') {
+        if (mode !== 'execute' || !options.hostModules) {
+          throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${capabilityId}`);
+        }
+        const prepared = prepareHostModuleTransitionRequest(input, runId);
+        const detail = JSON.stringify({
           capabilityId,
-          input,
-          ...(toolOptions?.timeoutMs !== undefined ? { timeoutMs: toolOptions.timeoutMs } : {}),
-          repositoryExecutor: repositoryCapabilityExecutor,
-        },
-        {
-          rootDir,
-          runId,
-          mode,
-          ...(options.signal ? { signal: options.signal } : {}),
-          prmsClassify: async (paths) => {
-            if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
-            return runtimeRef.openslack.prms.classify(paths);
+          transitionId: prepared.transitionId,
+          moduleId: prepared.moduleId,
+          version: prepared.version,
+          action: prepared.action,
+          ...(prepared.reason !== undefined ? { reason: prepared.reason } : {}),
+          workflowRunId: prepared.workflowRunId,
+        });
+        const totalTimeoutMs = hostModuleExecutionTimeoutMs(
+          capability.timeoutMs,
+          toolOptions?.timeoutMs,
+          options.deadlineAtMs,
+        );
+        const absoluteDeadlineAtMs = Date.now() + totalTimeoutMs;
+        const controller = new AbortController();
+        let timedOut = false;
+        let rejectGuard: ((error: Error) => void) | undefined;
+        const guard = new Promise<never>((_, reject) => {
+          rejectGuard = reject;
+        });
+        const onExternalAbort = () => {
+          controller.abort();
+          rejectGuard?.(new Error('WORKFLOW_CAPABILITY_ABORTED: openslack.host_module.transition'));
+        };
+        if (options.signal?.aborted) onExternalAbort();
+        else options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+        const timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+          rejectGuard?.(new Error('WORKFLOW_CAPABILITY_TIMEOUT: openslack.host_module.transition'));
+        }, totalTimeoutMs);
+        try {
+          const operation = executeConfirmedEffect(
+            'workflow.host_module.transition',
+            detail,
+            async () => {
+              if (timedOut || controller.signal.aborted || Date.now() >= absoluteDeadlineAtMs) {
+                throw new Error(
+                  `WORKFLOW_CAPABILITY_${timedOut ? 'TIMEOUT' : 'ABORTED'}: openslack.host_module.transition`,
+                );
+              }
+              // Recompute after confirmation/authorization so slow approval
+              // cannot consume or exceed the remaining absolute budget.
+              const remainingTimeoutMs = hostModuleExecutionTimeoutMs(
+                capability.timeoutMs,
+                toolOptions?.timeoutMs,
+                absoluteDeadlineAtMs,
+              );
+              const result = await invokeHostModuleTransition(
+                options.hostModules!,
+                prepared as unknown as Record<string, unknown>,
+                remainingTimeoutMs,
+                controller.signal,
+              );
+              const validated = validateWorkflowCapabilityResult(capabilityId, result);
+              const receipt = validated as Record<string, unknown>;
+              if (
+                receipt.transitionId !== prepared.transitionId ||
+                receipt.moduleId !== prepared.moduleId ||
+                receipt.version !== prepared.version ||
+                receipt.action !== prepared.action ||
+                receipt.workflowRunId !== prepared.workflowRunId ||
+                receipt.reason !== prepared.reason
+              ) {
+                throw new Error(
+                  `WORKFLOW_CAPABILITY_OUTPUT_INVALID: ${capabilityId}: receipt does not match the prepared transition`,
+                );
+              }
+              return validated;
+            },
+          );
+          return await Promise.race([operation, guard]);
+        } finally {
+          clearTimeout(timer);
+          options.signal?.removeEventListener('abort', onExternalAbort);
+        }
+      }
+      repositoryCapabilityExecutor ??= createRepositoryCapabilityExecutor(rootDir, runId);
+      const invoke = () =>
+        invokeWorkflowCapability(
+          {
+            capabilityId,
+            input,
+            ...(toolOptions?.timeoutMs !== undefined ? { timeoutMs: toolOptions.timeoutMs } : {}),
+            repositoryExecutor: repositoryCapabilityExecutor,
           },
-          taskPreview: async (issueData) => {
-            if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
-            return runtimeRef.openslack.task.createPreview(issueData);
+          {
+            rootDir,
+            runId,
+            mode,
+            ...(options.signal ? { signal: options.signal } : {}),
+            prmsClassify: async (paths) => {
+              if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
+              return runtimeRef.openslack.prms.classify(paths);
+            },
+            taskPreview: async (issueData) => {
+              if (!runtimeRef) throw new Error('WORKFLOW_CAPABILITY_RUNTIME_UNAVAILABLE');
+              return runtimeRef.openslack.task.createPreview(issueData);
+            },
+            ...(options.hostModules
+              ? {
+                  hostModuleInspect: (
+                    request: Record<string, unknown>,
+                    inspectOptions?: { readonly signal?: AbortSignal },
+                  ) =>
+                    options.hostModules!.inspectModule(
+                      {
+                        moduleId: String(request.moduleId),
+                        ...(typeof request.version === 'string'
+                          ? { version: request.version }
+                          : {}),
+                      },
+                      inspectOptions,
+                    ),
+                }
+              : {}),
           },
-        },
-      );
+        );
+      if (!capability.readOnly || capability.effects.length > 0) {
+        throw new Error(`WORKFLOW_CAPABILITY_WRITE_DISABLED: ${capabilityId}`);
+      }
+      return invoke();
     },
 
     phase(name: string): void {

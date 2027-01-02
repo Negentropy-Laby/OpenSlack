@@ -3,6 +3,7 @@ import {
   workflowSourceEvidenceCause,
   renderWorkflowSourceEvidence,
   workflowSourceEvidenceDiagnostic,
+  type WorkflowHostModulePort,
 } from '@openslack/workflows';
 import type { ConversationActionCard, TuiActionResult, TuiAskResult } from '@openslack/tui';
 import type { ActionRegistryPort, LLMPlannerProviderRegistryPort } from '@openslack/operator';
@@ -311,6 +312,8 @@ export async function executeWorkflowRun(
   mode: 'preview' | 'dry-run' | 'run',
   root: string,
   actorId: string = 'tui-user',
+  hostModules?: WorkflowHostModulePort,
+  hostModuleConsumer?: () => Promise<unknown>,
 ): Promise<TuiActionResult> {
   const {
     findWorkflow,
@@ -344,7 +347,11 @@ export async function executeWorkflowRun(
     }
 
     if (mode === 'dry-run') {
-      const result = await executeDryRun(mod, { manifest: mod.meta, args: {} });
+      const result = await executeDryRun(mod, {
+        manifest: mod.meta,
+        args: {},
+        ...(hostModules ? { hostModules } : {}),
+      });
       return {
         success: true,
         message: `Dry-run complete for "${workflowName}". ${result.simulatedEffects.length} effect(s) simulated.`,
@@ -369,7 +376,11 @@ export async function executeWorkflowRun(
     }
 
     // Step 1: Dry-run to discover side effects
-    const dryResult = await executeDryRun(mod, { manifest: mod.meta, args: {} });
+    const dryResult = await executeDryRun(mod, {
+      manifest: mod.meta,
+      args: {},
+      ...(hostModules ? { hostModules } : {}),
+    });
 
     const sourceBytes = await readWorkflowRunnerSourceBytes({
       workflowName: mod.meta.name,
@@ -406,6 +417,7 @@ export async function executeWorkflowRun(
         approvalManifest,
         onUnexpectedEffect: 'pause',
       },
+      ...(hostModuleConsumer ? { hostModuleConsumer } : {}),
     });
 
     return {
@@ -899,11 +911,14 @@ export function createActionHandlers(
   root: string,
   actorId: string = 'tui-user',
   operatorContext?: TuiOperatorContext,
+  hostModules?: WorkflowHostModulePort,
+  hostModuleConsumer?: () => Promise<unknown>,
 ): TuiActionHandlers {
   return {
     executeApproval: (params, isApprove) => executeApproval(params, isApprove, root, actorId),
     executeTrustChange: (name, from, to) => executeTrustChange(name, from, to, root),
-    executeWorkflowRun: (name, mode) => executeWorkflowRun(name, mode, root, actorId),
+    executeWorkflowRun: (name, mode) =>
+      executeWorkflowRun(name, mode, root, actorId, hostModules, hostModuleConsumer),
     startWorkflowFromPrompt: (prompt) => startWorkflowFromPrompt(prompt, root),
     startWorkflowFromPattern: (patternId) => startWorkflowFromPattern(patternId, root),
     saveWorkflowRunScript: (runId, target) => saveWorkflowRunScriptFromTui(runId, root, target),

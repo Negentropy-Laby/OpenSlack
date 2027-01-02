@@ -533,6 +533,7 @@ export class HostRuntime {
   #disposePromise: Promise<void> | undefined;
   #tail: Promise<unknown> = Promise.resolve();
   readonly #pending = new Set<string>();
+  readonly #generations = new Map<string, number>();
   readonly #facade: HostRuntimeContext;
 
   constructor(options: { readonly services?: Readonly<Record<string, unknown>> } = {}) {
@@ -773,10 +774,12 @@ export class HostRuntime {
           await this.#disposeFiber(fiber);
           throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
         }
+        const generation = (this.#generations.get(spec.id) ?? 0) + 1;
+        this.#generations.set(spec.id, generation);
         const record: RuntimeModuleRecord = {
           input: spec,
           fiber,
-          generation: 1,
+          generation,
           state: fiberStateName(Number(fiber.state)),
         };
         this.#records.set(spec.id, record);
@@ -858,16 +861,86 @@ export class HostRuntime {
           await this.#disposeFiber(nextFiber);
           throw new HostRuntimeError('HOST_RUNTIME_DISPOSED');
         }
+        const generation = (this.#generations.get(id) ?? previous.generation) + 1;
+        this.#generations.set(id, generation);
         const replaced: RuntimeModuleRecord = {
           input: spec,
           fiber: nextFiber,
-          generation: previous.generation + 1,
+          generation,
           state: fiberStateName(Number(nextFiber.state)),
         };
         if (previousFiber) this.#fiberIds.delete(previousFiber);
         this.#fiberIds.set(nextFiber, id);
         this.#records.set(id, replaced);
         return Object.freeze({ outcome: 'replaced' as const, module: this.#toSnapshot(replaced) });
+      });
+    } finally {
+      this.#pending.delete(id);
+    }
+  }
+
+  inspect(id: string): RuntimeModuleSnapshot | undefined {
+    const record = this.#records.get(id);
+    return record ? this.#toSnapshot(record) : undefined;
+  }
+
+  /**
+   * Raise the next-generation floor after durable authority restores a module.
+   * This only moves the counter forward; it never creates or mutates a module.
+   */
+  ensureGenerationFloor(id: string, generation: number): void {
+    this.#assertNotDisposed();
+    if (
+      typeof id !== 'string' ||
+      !MODULE_ID_PATTERN.test(id) ||
+      id.length > 96 ||
+      typeof generation !== 'number' ||
+      !Number.isSafeInteger(generation) ||
+      generation < 0 ||
+      generation === Number.MAX_SAFE_INTEGER
+    ) {
+      throw new HostRuntimeError('HOST_RUNTIME_MODULE_INVALID');
+    }
+    const current = this.#generations.get(id) ?? 0;
+    if (generation > current) this.#generations.set(id, generation);
+  }
+
+  /** Allocate a generation for an idempotent observation without mutating modules. */
+  reserveGeneration(id: string): number {
+    this.#assertNotDisposed();
+    if (typeof id !== 'string' || !MODULE_ID_PATTERN.test(id) || id.length > 96) {
+      throw new HostRuntimeError('HOST_RUNTIME_MODULE_INVALID');
+    }
+    const current = this.#generations.get(id) ?? 0;
+    if (current >= Number.MAX_SAFE_INTEGER) {
+      throw new HostRuntimeError('HOST_RUNTIME_MODULE_INVALID');
+    }
+    const next = current + 1;
+    this.#generations.set(id, next);
+    return next;
+  }
+
+  async deactivate(id: string): Promise<RuntimeModuleSnapshot> {
+    this.#assertNotDisposed();
+    this.#assertLifecycleAvailable();
+    if (this.#pending.has(id)) throw new HostRuntimeError('HOST_RUNTIME_MODULE_DUPLICATE');
+    this.#pending.add(id);
+    try {
+      return await this.#enqueue(async () => {
+        this.#assertNotDisposed();
+        const record = this.#records.get(id);
+        if (!record) throw new HostRuntimeError('HOST_RUNTIME_MODULE_NOT_FOUND');
+        await this.#disposeFiber(record.fiber);
+        this.#records.delete(id);
+        const generation = (this.#generations.get(id) ?? record.generation) + 1;
+        this.#generations.set(id, generation);
+        return Object.freeze({
+          id: record.input.id,
+          version: record.input.version,
+          generation,
+          state: 'disposed' as const,
+          replaceable: record.input.replaceable === true,
+        });
       });
     } finally {
       this.#pending.delete(id);

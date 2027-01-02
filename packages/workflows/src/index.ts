@@ -1193,6 +1193,7 @@ export type {
   WorkflowCapabilityDescriptor,
   WorkflowCapabilityBinding,
   WorkflowCapabilityHost,
+  WorkflowHostModulePort,
 } from './workflow-capability.js';
 export { validateWorkflowSpec } from './workflow-spec-validator.js';
 export { compileWorkflowSpec, WorkflowSpecCompileError } from './workflow-spec-compiler.js';

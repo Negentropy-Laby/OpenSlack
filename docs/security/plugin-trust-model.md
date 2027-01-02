@@ -60,6 +60,14 @@ file watcher, package installer, `node:vm`, workspace module loader, or
 agent-callable activation surface. Executable third-party runtime remains
 outside this v1 contract.
 
+`openslack.host_module.transition` is a trusted-workflow capability governed by
+ADR-0007. It accepts only a catalog module identity and version, requires an
+injected host approval port and the authenticated workflow-effect authorization
+path, and fails closed in dry-run, preview, validate, untrusted, or
+transport-less worker contexts. It cannot supply module paths, URLs, source
+code, or configuration and does not change the declarative plugin provider
+contract.
+
 ## A3 — Strict JSON Manifest, No Source-Code Extraction
 
 Auto-discovered plugins use a standalone UTF-8 `plugin.json`. The loader must:

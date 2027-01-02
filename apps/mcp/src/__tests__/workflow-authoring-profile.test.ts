@@ -77,7 +77,7 @@ describe('workflow-authoring MCP profile', () => {
     expect(tools.isError).toBe(false);
     expect(validateOpenSlackMcpResultV2(tools.structuredContent)).toBe(true);
     const capabilities = (tools.structuredContent.data as { capabilities: unknown[] }).capabilities;
-    expect(capabilities).toHaveLength(5);
+    expect(capabilities).toHaveLength(7);
 
     const created = await core.callTool('openslack_create_workflow_draft', {
       prompt: 'read one file',

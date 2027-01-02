@@ -46,6 +46,8 @@ const TRUSTED_AVAILABLE = new Set([
   'openslack.prms.doctor',
   'openslack.prms.classify',
   'openslack.task.preview',
+  'openslack.host_module.inspect',
+  'openslack.host_module.transition',
   'openslack.collaboration.recordEvent',
   'openslack.collaboration.createHandoff',
   'openslack.collaboration.recordDecision',

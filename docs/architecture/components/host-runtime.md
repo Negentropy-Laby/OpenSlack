@@ -11,6 +11,7 @@ owner: architecture
 updated: 2026-12-24
 sources:
   - docs/architecture/adr/adr-0006-trusted-host-runtime.md
+  - docs/architecture/adr/adr-0007-workflow-driven-host-modules.md
   - packages/host-runtime/README.md
   - packages/host-runtime/src/runtime.ts
 ---
@@ -114,3 +115,34 @@ objects.
 Automatic source-file HMR, installing plugin bundles, third-party module
 execution, and external MCP runtime administration require separate ADR,
 threat-model, isolation, and governance work.
+
+## Workflow-driven Host Modules
+
+The higher-level host-module layer adds an explicit trusted module catalog and
+approval-gated transitions. The durable transition ledger, desired state,
+claims, fencing tokens, and receipts live in the Go
+`host-module-control-server` entry point in `services/workflow-control`. The TS
+`RemoteHostModuleController` executes claimed transitions against the local
+Cordis runtime and reports observed results back to Go. It never re-executes an
+already applied transition, and a claimed transition is applied only by the
+caller that successfully claims its lease. Reclaiming an expired lease
+increments the Go fencing token; stale results are rejected.
+Remote claims and failures are read back from the authority before they become
+terminal receipts; transport errors and nonterminal records map to retry or
+reconciliation, never a fabricated failed receipt. Both local and remote
+startup reconcile desired state before draining pending work, and seed the
+runtime generation floor from durable desired-state generations.
+
+The `openslack.host_module.inspect` workflow capability is read-only. The
+`openslack.host_module.transition` capability is effectful, requires a trusted
+workflow, execute mode, authenticated workflow-effect authorization, and a
+host-injected approval port. A worker without a host transport fails closed.
+The v2 worker loader enables the durable local-dev transport only when
+`OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT=durable` is explicitly set;
+the CLI host bridge services those intents while a runner job is active.
+The host coordinator reconciles before draining sequenced intents and stops at
+the first transient failure to preserve dependency order. Worker bridges start
+only for workflows declaring the host-module transition effect, use idle
+backoff, and perform a bounded final drain after the job terminates.
+The local file store and `DurableHostModuleTransitionPort` remain explicit
+local-dev/offline adapters, not multi-host production authority.

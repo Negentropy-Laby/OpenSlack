@@ -13,7 +13,9 @@ export type WorkflowCapabilityBinding =
   | 'repo.search'
   | 'repo.diff'
   | 'openslack.prms.classify'
-  | 'openslack.task.preview';
+  | 'openslack.task.preview'
+  | 'openslack.host_module.inspect'
+  | 'openslack.host_module.transition';
 
 export interface WorkflowCapabilityDefinition {
   id: string;
@@ -167,6 +169,90 @@ const WORKFLOW_CAPABILITY_DEFINITIONS: readonly WorkflowCapabilityDefinition[] =
     maxOutputBytes: 128 * 1024,
     binding: 'openslack.task.preview',
   },
+  {
+    id: 'openslack.host_module.inspect',
+    description: 'Inspect the trusted host module catalog, active state, and desired state.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['moduleId'],
+      properties: {
+        moduleId: { type: 'string', minLength: 1, maxLength: 96 },
+        version: { type: 'string', minLength: 1, maxLength: 80 },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['moduleId'],
+      properties: { moduleId: { type: 'string' } },
+    },
+    permissions: { openslack: ['host_module:inspect'] },
+    effects: [],
+    risk: 'low',
+    readOnly: true,
+    supportsDryRun: true,
+    idempotency: 'not_applicable',
+    timeoutMs: 5_000,
+    maxOutputBytes: 64 * 1024,
+    binding: 'openslack.host_module.inspect',
+  },
+  {
+    id: 'openslack.host_module.transition',
+    description:
+      'Request one governed trusted host-module transition (activate, replace, or deactivate) by catalog identity.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['transitionId', 'moduleId', 'version', 'action'],
+      properties: {
+        transitionId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 160,
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$',
+        },
+        moduleId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 96,
+          pattern: '^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$',
+        },
+        version: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 80,
+          pattern: '^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$',
+        },
+        action: { type: 'string', enum: ['activate', 'replace', 'deactivate'] },
+        reason: { type: 'string', minLength: 1, maxLength: 500 },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['schema', 'transitionId', 'moduleId', 'version', 'action', 'outcome'],
+      properties: {
+        schema: { const: 'openslack.host_module_transition_receipt.v1' },
+        transitionId: { type: 'string' },
+        moduleId: { type: 'string' },
+        version: { type: 'string' },
+        action: { enum: ['activate', 'replace', 'deactivate'] },
+        outcome: {
+          enum: ['pending', 'approved', 'rejected', 'applied', 'failed', 'reconciliation_required'],
+        },
+      },
+    },
+    permissions: { openslack: ['host_module:transition'] },
+    effects: ['openslack.host_module.transition'],
+    risk: 'medium',
+    readOnly: false,
+    supportsDryRun: false,
+    idempotency: 'required',
+    timeoutMs: 120_000,
+    maxOutputBytes: 64 * 1024,
+    binding: 'openslack.host_module.transition',
+  },
 ] as WorkflowCapabilityDefinition[]);
 
 const BY_ID = new Map(
@@ -198,6 +284,122 @@ export interface WorkflowCapabilityHost {
   readonly signal?: AbortSignal;
   readonly prmsClassify: (paths: string[]) => Promise<unknown>;
   readonly taskPreview: (issueData: unknown) => Promise<unknown>;
+  readonly hostModuleInspect?: (
+    input: Record<string, unknown>,
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<unknown>;
+}
+
+export interface WorkflowHostModulePort {
+  inspectModule(
+    input: { readonly moduleId: string; readonly version?: string },
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<unknown>;
+  requestTransition(
+    request: Record<string, unknown>,
+    options?: { readonly signal?: AbortSignal; readonly executionTimeoutMs?: number },
+  ): Promise<unknown>;
+}
+
+export interface PreparedHostModuleTransitionRequest {
+  readonly transitionId: string;
+  readonly moduleId: string;
+  readonly version: string;
+  readonly action: 'activate' | 'replace' | 'deactivate';
+  readonly reason?: string;
+  readonly workflowRunId: string;
+}
+
+const HOST_MODULE_TRANSITION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u;
+const HOST_MODULE_ID = /^[a-z][a-zA-Z0-9]*(?:[.:-][a-zA-Z0-9]+)*$/u;
+const HOST_MODULE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+const HOST_MODULE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
+const SINGLE_LINE_CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
+
+function hasLoneSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validReason(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    [...value].length <= 500 &&
+    !hasLoneSurrogate(value) &&
+    !HOST_MODULE_CONTROL.test(value)
+  );
+}
+
+function validSingleLine(value: unknown, maximum: number): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    !hasLoneSurrogate(value) &&
+    [...value].length <= maximum &&
+    !SINGLE_LINE_CONTROL.test(value)
+  );
+}
+
+export function prepareHostModuleTransitionRequest(
+  input: unknown,
+  runId: string,
+): PreparedHostModuleTransitionRequest {
+  const definition = getWorkflowCapabilityDefinition('openslack.host_module.transition');
+  if (!definition) throw new Error('WORKFLOW_CAPABILITY_UNKNOWN: openslack.host_module.transition');
+  const issue = firstJsonSchemaIssue(definition.inputSchema, input, 'input');
+  if (issue) {
+    throw new Error(`WORKFLOW_CAPABILITY_INPUT_INVALID: ${definition.id}: ${issue}`);
+  }
+  const raw = input as Record<string, unknown>;
+  if (
+    typeof raw.transitionId !== 'string' ||
+    raw.transitionId === 'pending' ||
+    !HOST_MODULE_TRANSITION_ID.test(raw.transitionId) ||
+    typeof raw.moduleId !== 'string' ||
+    !HOST_MODULE_ID.test(raw.moduleId) ||
+    typeof raw.version !== 'string' ||
+    raw.version.length > 80 ||
+    !HOST_MODULE_VERSION.test(raw.version) ||
+    (raw.action !== 'activate' && raw.action !== 'replace' && raw.action !== 'deactivate') ||
+    !validSingleLine(runId, 160) ||
+    (raw.reason !== undefined && !validReason(raw.reason))
+  ) {
+    throw new Error(`WORKFLOW_CAPABILITY_INPUT_INVALID: ${definition.id}: input is invalid`);
+  }
+  return Object.freeze({
+    transitionId: raw.transitionId,
+    moduleId: raw.moduleId,
+    version: raw.version,
+    action: raw.action,
+    ...(raw.reason !== undefined ? { reason: raw.reason } : {}),
+    workflowRunId: runId,
+  });
+}
+
+export function validateWorkflowCapabilityResult(capabilityId: string, result: unknown): unknown {
+  const definition = getWorkflowCapabilityDefinition(capabilityId);
+  if (!definition) throw new Error(`WORKFLOW_CAPABILITY_UNKNOWN: ${capabilityId}`);
+  const outputIssues = validateJsonSchemaSubset(definition.outputSchema, result, 'output');
+  if (outputIssues.length > 0) {
+    throw new Error(
+      `WORKFLOW_CAPABILITY_OUTPUT_INVALID: ${definition.id}: ${outputIssues[0]!.path}: ${outputIssues[0]!.message}`,
+    );
+  }
+  const serializedBytes = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8');
+  if (serializedBytes > definition.maxOutputBytes) {
+    throw new Error(`WORKFLOW_CAPABILITY_OUTPUT_TOO_LARGE: ${definition.id}`);
+  }
+  return result;
 }
 
 function noopRecorder(): RunRecorder {
@@ -356,16 +558,20 @@ export async function invokeWorkflowCapability(
       );
       break;
     }
+    case 'openslack.host_module.inspect': {
+      if (!host.hostModuleInspect) {
+        throw new Error(`WORKFLOW_CAPABILITY_HOST_MODULE_UNAVAILABLE: ${definition.id}`);
+      }
+      result = await withTimeout(
+        host.hostModuleInspect(invocation.input as Record<string, unknown>, {
+          ...(host.signal ? { signal: host.signal } : {}),
+        }),
+        timeoutMs,
+        host.signal,
+        definition.id,
+      );
+      break;
+    }
   }
-  const outputIssues = validateJsonSchemaSubset(definition.outputSchema, result, 'output');
-  if (outputIssues.length > 0) {
-    throw new Error(
-      `WORKFLOW_CAPABILITY_OUTPUT_INVALID: ${definition.id}: ${outputIssues[0]!.path}: ${outputIssues[0]!.message}`,
-    );
-  }
-  const serializedBytes = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8');
-  if (serializedBytes > definition.maxOutputBytes) {
-    throw new Error(`WORKFLOW_CAPABILITY_OUTPUT_TOO_LARGE: ${definition.id}`);
-  }
-  return result;
+  return validateWorkflowCapabilityResult(definition.id, result);
 }

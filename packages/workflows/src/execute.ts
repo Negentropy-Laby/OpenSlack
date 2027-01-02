@@ -25,6 +25,7 @@ import type { RunStore } from './run-store.js';
 import type { RuntimeOptions, RuntimeWithPersistence } from './runtime.js';
 import { WorkflowBudgetPausedError } from './agent-shim.js';
 import type { WorkflowEffectBoundary } from './workflow-runner-effect-boundary.js';
+import type { WorkflowHostModulePort } from './workflow-capability.js';
 import type { WorkflowRunnerV2GoProjectionRunStore } from './workflow-runner-v2-go-projection-store.js';
 import {
   WORKFLOW_ARGUMENTS_SCHEMA,
@@ -120,6 +121,8 @@ export interface DryRunOptions {
   signal?: AbortSignal;
   /** Absolute wall-clock deadline in milliseconds since the epoch. */
   deadlineAtMs?: number;
+  /** Host-owned host-module port; dry-run may use only its read-only inspect method. */
+  hostModules?: WorkflowHostModulePort;
 }
 
 /**
@@ -174,6 +177,8 @@ export interface GoAuthorityWorkflowExecutionOptions {
   signal?: AbortSignal;
   /** Durable runner intent/outcome observation; never an approval or execution authority. */
   effectBoundary?: WorkflowEffectBoundary;
+  /** Explicit host-owned trusted module port; absent means host-module effects fail closed. */
+  hostModules?: WorkflowHostModulePort;
 }
 
 function throwIfExecutionAborted(
@@ -360,6 +365,7 @@ export async function executeDryRun(
     rootDir: options.rootDir,
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.deadlineAtMs !== undefined ? { deadlineAtMs: options.deadlineAtMs } : {}),
+    ...(options.hostModules ? { hostModules: options.hostModules } : {}),
   });
 
   let result: RunResult | undefined;
@@ -520,6 +526,7 @@ export async function executeGoAuthorityRun(
     runStore: store,
     signal: options.signal,
     effectBoundary: options.effectBoundary,
+    ...(options.hostModules ? { hostModules: options.hostModules } : {}),
     onBudgetChange: async (state) => {
       await store.persistBudgetState(runId, state);
     },
@@ -779,6 +786,7 @@ export async function executeGoAuthorityResume(
     runStore: store,
     signal: options.signal,
     effectBoundary: options.effectBoundary,
+    ...(options.hostModules ? { hostModules: options.hostModules } : {}),
     onBudgetChange: async (state) => {
       await store.persistBudgetState(runId, state);
     },

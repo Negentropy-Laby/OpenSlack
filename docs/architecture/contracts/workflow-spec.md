@@ -31,16 +31,21 @@ permissions. Permissions, side effects, risk, and trust requirement are derived 
 capability registry. Publishing writes an untrusted project definition; it never grants trust,
 approval, or execution authority.
 
-The first registered capability set is read-only:
+The registered capability set contains six read-only capabilities and one governed host-module
+transition capability:
 
 - `repo.read`
 - `repo.search`
 - `repo.diff`
 - `openslack.prms.classify`
 - `openslack.task.preview`
+- `openslack.host_module.inspect`
+- `openslack.host_module.transition` (effectful; trusted execute mode only, with host-module
+  approval and workflow effect authorization)
 
-Write capabilities, automatic trust, draft execution in preview mode, and direct agent execution
-of a draft are intentionally absent.
+Generic write capabilities, automatic trust, draft execution in preview mode, and direct agent
+execution of a draft remain absent. `openslack.host_module.transition` only accepts a trusted
+module catalog identity and cannot provide a path, URL, source code, or config.
 
 ## Document Shape
 

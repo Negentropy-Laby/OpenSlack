@@ -105,3 +105,50 @@ preempting request.
 
 `packages/host-runtime/**` is a Red governance path: changes require human
 approval and CODEOWNER review.
+
+## Workflow-driven trusted module transitions
+
+The package also provides:
+
+- `HostModuleCatalog`: an explicit composition-root registry of immutable
+  `HostModuleDescriptor` metadata and host-owned trusted module definitions;
+- `HostModuleController`: local-dev controller for approval-gated
+  `activate` / `replace` / `deactivate` transitions with idempotent
+  `transitionId` receipts, desired-state persistence, audit events, and startup
+  `reconcile()`;
+- `HostModuleControlClient`: HTTP client for the Go
+  `host-module-control-server` authority in `services/workflow-control`;
+- `RemoteHostModuleController`: production host-side reconciler that obtains
+  durable transition approval/claim state from the Go service, applies the
+  local Cordis module transition, and reports the observed result;
+- `FileHostModuleStateStore` and `DurableHostModuleTransitionPort`: explicit
+  local-dev/offline adapters under `.openslack.local/host-runtime/`. They are
+  not the multi-host production authority; use the Go control service when
+  durable cross-process state is required.
+
+Requests contain only catalog `moduleId`, `version`, `action`, and bounded
+correlation metadata. They cannot contain module paths, URLs, source code, or
+config. A controller without an injected approval port denies every transition.
+The remote controller also requires its host approval port before claiming or
+applying pending, pre-approved, or reclaimed transitions; catalog policy must
+match the full local descriptor, not only its digest.
+A duplicate request for an already applied transition returns the stored
+receipt without replaying local module side effects. A claimed transition is
+executed only when this controller obtains the lease; an expired lease is
+reclaimed through a new claim and fencing token.
+
+Failure reporting never uses a replayed or foreign fencing token: an active
+claim belongs to its executor, and an already-`approved` record is closed only
+after this controller claims it. Domain errors are read back from the authority,
+so transport/proxy errors never become terminal receipts, and `appliedAt` is
+present only on `applied` receipts. Desired-state generations seed the runtime
+counter after restart; startup runs `reconcile()` before pending intents or
+transitions so restored modules are not removed as missing.
+
+`HostModuleHostCoordinator` owns durable-worker orchestration for embedded
+hosts: it reconciles first, drains intents by persisted sequence, stops at the
+first retryable failure, writes receipts before terminal deletion, and leaves
+`reconciliation_required` retryable. Intent and receipt filenames are hashed
+for Windows portability; malformed or mismatched artifacts are quarantined
+individually. Execution deadlines bound caller-visible waiting while committed
+mutations finalize in the background under the controller queue and lease.
