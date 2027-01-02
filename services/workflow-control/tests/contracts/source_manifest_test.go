@@ -482,7 +482,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerExecutionClientSource": {
 			Path:   "packages/workflows/src/workflow-runner-execution-client.ts",
-			SHA256: "96147270e5cf5a85a78e0e7036526f2d7e6b01e7e4c48888c2013b512f01a9b2",
+			SHA256: "1e087d0e252f74b1fec7972b86d27316a81e83a160b295b261aba19550c20e0f",
 		},
 		"workflowRunnerV2ControlClientSource": {
 			Path:   "packages/workflows/src/workflow-runner-v2-control-client.ts",
@@ -498,7 +498,7 @@ func TestSourceManifestBindsOnlyUnreleasedGS9IInputs(t *testing.T) {
 		},
 		"workflowRunnerWorkerSource": {
 			Path:   "packages/workflows/src/workflow-runner-worker.ts",
-			SHA256: "af67df92ce6e2a8135b16f7f296425c2293c48f0056444caeb0aad37975fe80d",
+			SHA256: "75e63e91a74102f89b067cbb901570d9b53dbce28e948b04f40c3b0d9a12fb6c",
 		},
 		"workflowRunRoutingTest": {
 			Path:   "packages/workflows/src/__tests__/workflow-run-routing.test.ts",
