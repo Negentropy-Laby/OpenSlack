@@ -135,7 +135,9 @@ class FakeControlClient {
   }
 
   async getTransition(id: string) {
-    if (!this.record || this.record.transitionId !== id) throw new Error('missing record');
+    if (!this.record || this.record.transitionId !== id) {
+      throw new HostModuleControlClientError('HOST_MODULE_NOT_FOUND', undefined, 404);
+    }
     return this.record;
   }
 
@@ -428,8 +430,8 @@ describe('RemoteHostModuleController', () => {
     });
     expect(receipt.outcome).toBe('approved');
     expect(runtime.inspect('test.feature')).toBeUndefined();
-    expect(approvalCalls).toBe(0);
-    expect(fake.claimAttempts).toBe(0);
+    expect(approvalCalls).toBe(1);
+    expect(fake.claimAttempts).toBe(1);
     expect(fake.record.fencingToken).toBe(1);
     await controller.dispose();
 
@@ -455,7 +457,7 @@ describe('RemoteHostModuleController', () => {
     });
     expect(reclaimed.outcome).toBe('failed');
     expect(reclaimed.errorCode).toBe('HOST_MODULE_APPROVAL_UNAVAILABLE');
-    expect(fake.claimAttempts).toBe(1);
+    expect(fake.claimAttempts).toBe(2);
     expect(fake.record.fencingToken).toBe(2);
     expect(reclaimRuntime.inspect('test.feature')).toBeUndefined();
     await reclaimController.dispose();

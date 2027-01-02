@@ -18,6 +18,7 @@ export interface HostModuleControlClientOptions {
 
 export interface HostModuleControlRequestOptions {
   readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
 }
 
 export type HostModuleControlCatalogEntry = HostModuleDescriptor;
@@ -299,7 +300,7 @@ export class HostModuleControlClient {
     this.#baseUrl = normalizeBaseUrl(options.baseUrl);
     const workspaceId = options.workspaceId.trim();
     const callerId = options.callerId.trim();
-    const timeoutMs = options.timeoutMs ?? 10_000;
+    const timeoutMs = options.timeoutMs ?? 35_000;
     if (
       !SAFE_TOKEN.test(options.token) ||
       !BUILD_SHA.test(options.buildSha) ||
@@ -328,12 +329,16 @@ export class HostModuleControlClient {
     body?: unknown,
     options?: HostModuleControlRequestOptions,
   ): Promise<T> {
+    const timeoutMs = options?.timeoutMs ?? this.#timeoutMs;
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+      throw new HostModuleControlClientError('HOST_MODULE_CONTROL_CONFIG_INVALID');
+    }
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, this.#timeoutMs);
+    }, timeoutMs);
     const externalSignal = options?.signal;
     const abortFromExternal = () => controller.abort();
     if (externalSignal?.aborted) {

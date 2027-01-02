@@ -81,7 +81,9 @@ export interface RemoteHostModuleReconcileResult {
 
 interface RunScope {
   readonly options: HostModuleControlRequestOptions;
+  readonly leaseSeconds: number;
   assertActive(): void;
+  timedOut(): boolean;
   release(): void;
 }
 
@@ -175,10 +177,42 @@ function domainRejection(error: unknown): string | undefined {
   return GO_DOMAIN_ERROR_CODES.has(error.code) ? error.code : undefined;
 }
 
-function leaseExpired(record: HostModuleControlTransitionRecord, now = Date.now()): boolean {
-  if (record.status !== 'claimed' || !record.leaseExpiresAt) return false;
-  const expires = Date.parse(record.leaseExpiresAt);
-  return Number.isFinite(expires) && expires <= now;
+function isCancellation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { code?: unknown; name?: unknown };
+  return (
+    value.name === 'AbortError' ||
+    value.code === 'HOST_MODULE_OPERATION_ABORTED' ||
+    value.code === 'HOST_MODULE_CONTROL_ABORTED'
+  );
+}
+
+function validateExecutionOptions(options?: RemoteHostModuleRequestOptions): void {
+  const timeout = options?.executionTimeoutMs;
+  if (
+    timeout !== undefined &&
+    (!Number.isSafeInteger(timeout) ||
+      timeout < 1 ||
+      timeout > 2_147_483_647 ||
+      Math.ceil(timeout / 1000) + 30 > 3600)
+  ) {
+    throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
+  }
+}
+
+function recordMatchesRequest(
+  record: HostModuleControlTransitionRecord,
+  request: HostModuleTransitionRequest,
+): boolean {
+  return (
+    record.transitionId === request.transitionId &&
+    record.moduleId === request.moduleId &&
+    record.version === request.version &&
+    record.action === request.action &&
+    record.workflowRunId === request.workflowRunId &&
+    record.workflowStepId === request.workflowStepId &&
+    record.reason === request.reason
+  );
 }
 
 interface LocalApproval {
@@ -194,6 +228,17 @@ export class RemoteHostModuleController {
   readonly #approvalPort: HostModuleApprovalPort | undefined;
   readonly #hostId: string;
   readonly #leaseSeconds: number;
+  #queue: Promise<void> = Promise.resolve();
+  readonly #appliedTransitions = new Map<string, string>();
+
+  #enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(operation, operation);
+    this.#queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
 
   constructor(options: RemoteHostModuleControllerOptions) {
     this.#runtime = options.runtime;
@@ -252,19 +297,51 @@ export class RemoteHostModuleController {
     requestOptions?: RemoteHostModuleRequestOptions,
   ): Promise<HostModuleTransitionReceipt> {
     const request = normalizeTransitionRequest(input);
-    const timeout = requestOptions?.executionTimeoutMs;
-    if (
-      timeout !== undefined &&
-      (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647)
-    ) {
-      throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
+    validateExecutionOptions(requestOptions);
+    return this.#enqueue(() => {
+      throwIfAborted(requestOptions?.signal);
+      return this.#requestTransitionUnlocked(request, requestOptions);
+    }).catch((error: unknown) => {
+      throw this.#normalizeCallError(error, requestOptions?.signal);
+    });
+  }
+
+  async #requestTransitionUnlocked(
+    request: HostModuleTransitionRequest,
+    requestOptions?: RemoteHostModuleRequestOptions,
+  ): Promise<HostModuleTransitionReceipt> {
+    const callerOptions: HostModuleControlRequestOptions | undefined = requestOptions?.signal
+      ? { signal: requestOptions.signal }
+      : undefined;
+    // The authority is authoritative for already-created transitions. This
+    // lookup happens before local catalog gates so catalog removal cannot turn
+    // an already-applied transition replay into a fabricated local rejection.
+    try {
+      const existing = await this.#client.getTransition(request.transitionId, callerOptions);
+      if (!recordMatchesRequest(existing, request)) {
+        throw new HostModuleError('HOST_MODULE_TRANSITION_CONFLICT');
+      }
+      return this.#advance(request, existing, requestOptions);
+    } catch (error) {
+      if (error instanceof HostModuleError) throw error;
+      if (requestOptions?.signal?.aborted || isCancellation(error)) throw abortError();
+      if (
+        error instanceof HostModuleControlClientError &&
+        error.code === 'HOST_MODULE_CONTROL_TIMEOUT'
+      ) {
+        throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+      }
+      if (
+        !(error instanceof HostModuleControlClientError) ||
+        error.status !== 404 ||
+        error.code !== 'HOST_MODULE_NOT_FOUND'
+      ) {
+        throw error;
+      }
     }
     if (!this.#catalog.resolve(request.moduleId, request.version)) {
       return createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_FOUND' });
     }
-    const callerOptions: HostModuleControlRequestOptions | undefined = requestOptions?.signal
-      ? { signal: requestOptions.signal }
-      : undefined;
     const binding = await this.#catalogBinding(request, callerOptions);
     if (binding === 'missing') {
       return createReceipt(request, 'rejected', { errorCode: 'HOST_MODULE_NOT_FOUND' });
@@ -294,6 +371,18 @@ export class RemoteHostModuleController {
   async consumePendingTransitions(
     options?: RemoteHostModuleRequestOptions,
   ): Promise<readonly HostModuleTransitionReceipt[]> {
+    validateExecutionOptions(options);
+    return this.#enqueue(() => {
+      throwIfAborted(options?.signal);
+      return this.#consumePendingTransitionsUnlocked(options);
+    }).catch((error: unknown) => {
+      throw this.#normalizeCallError(error, options?.signal);
+    });
+  }
+
+  async #consumePendingTransitionsUnlocked(
+    options?: RemoteHostModuleRequestOptions,
+  ): Promise<readonly HostModuleTransitionReceipt[]> {
     const pending = await this.#client.pendingTransitions(this.#hostId, options);
     const receipts: HostModuleTransitionReceipt[] = [];
     for (const record of pending) {
@@ -310,8 +399,11 @@ export class RemoteHostModuleController {
       try {
         receipts.push(await this.#advance(request, record, options));
       } catch (error) {
+        if (options?.signal?.aborted || isCancellation(error)) {
+          throw isCancellation(error) ? error : abortError();
+        }
         // Leave the authority record untouched for retry. One unavailable
-        // transition must not starve later pending transitions or crash startup.
+        // transition blocks later dependent transitions and is retried.
         receipts.push(
           createReceipt(request, 'reconciliation_required', {
             errorCode: safeHostModuleCode(
@@ -320,6 +412,7 @@ export class RemoteHostModuleController {
             ),
           }),
         );
+        break;
       }
     }
     return Object.freeze(receipts);
@@ -328,89 +421,122 @@ export class RemoteHostModuleController {
   async reconcile(
     options?: RemoteHostModuleRequestOptions,
   ): Promise<RemoteHostModuleReconcileResult> {
-    const desiredRecords = (await this.#client.desiredState(options)).filter(
-      (entry) => entry.hostId === this.#hostId,
-    );
-    const applied: string[] = [];
-    const unchanged: string[] = [];
-    const reconciliationRequired: RemoteHostModuleReconcileIssue[] = [];
-    for (const desired of desiredRecords.sort((left, right) =>
-      left.moduleId.localeCompare(right.moduleId),
-    )) {
+    validateExecutionOptions(options);
+    return this.#enqueue(() => {
       throwIfAborted(options?.signal);
-      if (desired.generation !== undefined) {
-        this.#runtime.ensureGenerationFloor(desired.moduleId, desired.generation);
-      }
-      const active = this.#runtime.inspect(desired.moduleId);
-      if (desired.state === 'inactive') {
-        if (!active) {
-          unchanged.push(desired.moduleId);
+      return this.#reconcileUnlocked(options);
+    }).catch((error: unknown) => {
+      throw this.#normalizeCallError(error, options?.signal);
+    });
+  }
+
+  async #reconcileUnlocked(
+    options?: RemoteHostModuleRequestOptions,
+  ): Promise<RemoteHostModuleReconcileResult> {
+    return this.#withExecution(options, async (scope) => {
+      const desiredRecords = (await this.#client.desiredState(scope.options)).filter(
+        (entry) => entry.hostId === this.#hostId,
+      );
+      const applied: string[] = [];
+      const unchanged: string[] = [];
+      const reconciliationRequired: RemoteHostModuleReconcileIssue[] = [];
+      for (const desired of desiredRecords.sort((left, right) =>
+        left.moduleId.localeCompare(right.moduleId),
+      )) {
+        scope.assertActive();
+        if (desired.generation !== undefined) {
+          this.#runtime.ensureGenerationFloor(desired.moduleId, desired.generation);
+        }
+        const active = this.#runtime.inspect(desired.moduleId);
+        if (desired.state === 'inactive') {
+          if (!active) {
+            unchanged.push(desired.moduleId);
+            continue;
+          }
+          try {
+            scope.assertActive();
+            await this.#runtime.deactivate(desired.moduleId);
+            applied.push(desired.moduleId);
+          } catch (error) {
+            if (isCancellation(error) || scope.timedOut?.()) throw error;
+            reconciliationRequired.push({
+              moduleId: desired.moduleId,
+              errorCode: runtimeErrorCode(error, 'HOST_MODULE_RECONCILE_FAILED'),
+            });
+          }
+          continue;
+        }
+        const registration = this.#catalog.resolve(desired.moduleId, desired.version);
+        if (!registration) {
+          reconciliationRequired.push({
+            moduleId: desired.moduleId,
+            errorCode: 'HOST_MODULE_NOT_FOUND',
+          });
+          continue;
+        }
+        const binding = await this.#catalogBinding(
+          {
+            transitionId: desired.transitionId,
+            moduleId: desired.moduleId,
+            version: desired.version,
+            action: 'activate',
+          },
+          scope.options,
+        );
+        if (binding !== 'matched') {
+          reconciliationRequired.push({
+            moduleId: desired.moduleId,
+            errorCode:
+              binding === 'missing' ? 'HOST_MODULE_NOT_FOUND' : 'HOST_MODULE_CATALOG_MISMATCH',
+          });
           continue;
         }
         try {
-          throwIfAborted(options?.signal);
-          await this.#runtime.deactivate(desired.moduleId);
-          applied.push(desired.moduleId);
+          if (!active) {
+            scope.assertActive();
+            const snapshot = await this.#runtime.activate(registration.module);
+            if (snapshot.state === 'active') applied.push(desired.moduleId);
+            else {
+              reconciliationRequired.push({
+                moduleId: desired.moduleId,
+                errorCode: 'HOST_MODULE_NOT_ACTIVE',
+              });
+            }
+            continue;
+          }
+          if (active.version === desired.version && active.state === 'active') {
+            unchanged.push(desired.moduleId);
+            continue;
+          }
+          if (!active.replaceable || !registration.descriptor.replaceable) {
+            reconciliationRequired.push({
+              moduleId: desired.moduleId,
+              errorCode: 'HOST_MODULE_NOT_REPLACEABLE',
+            });
+            continue;
+          }
+          scope.assertActive();
+          const replaced = await this.#runtime.replace(desired.moduleId, registration.module);
+          if (replaced.outcome === 'replaced') applied.push(desired.moduleId);
+          else {
+            reconciliationRequired.push({
+              moduleId: desired.moduleId,
+              errorCode: runtimeErrorCode(replaced.errorCode, 'HOST_MODULE_RECONCILE_FAILED'),
+            });
+          }
         } catch (error) {
+          if (isCancellation(error) || scope.timedOut?.()) throw error;
           reconciliationRequired.push({
             moduleId: desired.moduleId,
             errorCode: runtimeErrorCode(error, 'HOST_MODULE_RECONCILE_FAILED'),
           });
         }
-        continue;
       }
-      const registration = this.#catalog.resolve(desired.moduleId, desired.version);
-      if (!registration) {
-        reconciliationRequired.push({
-          moduleId: desired.moduleId,
-          errorCode: 'HOST_MODULE_NOT_FOUND',
-        });
-        continue;
-      }
-      try {
-        if (!active) {
-          throwIfAborted(options?.signal);
-          const snapshot = await this.#runtime.activate(registration.module);
-          if (snapshot.state === 'active') applied.push(desired.moduleId);
-          else {
-            reconciliationRequired.push({
-              moduleId: desired.moduleId,
-              errorCode: 'HOST_MODULE_NOT_ACTIVE',
-            });
-          }
-          continue;
-        }
-        if (active.version === desired.version && active.state === 'active') {
-          unchanged.push(desired.moduleId);
-          continue;
-        }
-        if (!active.replaceable || !registration.descriptor.replaceable) {
-          reconciliationRequired.push({
-            moduleId: desired.moduleId,
-            errorCode: 'HOST_MODULE_NOT_REPLACEABLE',
-          });
-          continue;
-        }
-        throwIfAborted(options?.signal);
-        const replaced = await this.#runtime.replace(desired.moduleId, registration.module);
-        if (replaced.outcome === 'replaced') applied.push(desired.moduleId);
-        else {
-          reconciliationRequired.push({
-            moduleId: desired.moduleId,
-            errorCode: runtimeErrorCode(replaced.errorCode, 'HOST_MODULE_RECONCILE_FAILED'),
-          });
-        }
-      } catch (error) {
-        reconciliationRequired.push({
-          moduleId: desired.moduleId,
-          errorCode: runtimeErrorCode(error, 'HOST_MODULE_RECONCILE_FAILED'),
-        });
-      }
-    }
-    return Object.freeze({
-      applied: Object.freeze(applied),
-      unchanged: Object.freeze(unchanged),
-      reconciliationRequired: Object.freeze(reconciliationRequired),
+      return Object.freeze({
+        applied: Object.freeze(applied),
+        unchanged: Object.freeze(unchanged),
+        reconciliationRequired: Object.freeze(reconciliationRequired),
+      });
     });
   }
 
@@ -429,12 +555,22 @@ export class RemoteHostModuleController {
   }
 
   #beginExecution(options?: RemoteHostModuleRequestOptions): RunScope {
+    validateExecutionOptions(options);
     const caller = options?.signal;
     const timeout = options?.executionTimeoutMs;
+    const leaseSeconds =
+      timeout === undefined
+        ? this.#leaseSeconds
+        : Math.max(this.#leaseSeconds, Math.ceil(timeout / 1000) + 30);
+    if (leaseSeconds > 3600) {
+      throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
+    }
     if (timeout === undefined) {
       return {
         options: caller ? { signal: caller } : {},
+        leaseSeconds,
         assertActive: () => throwIfAborted(caller),
+        timedOut: () => false,
         release: () => undefined,
       };
     }
@@ -450,10 +586,12 @@ export class RemoteHostModuleController {
     let released = false;
     return {
       options: { signal: controller.signal },
+      leaseSeconds,
       assertActive: () => {
         if (timedOut) throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
         if (controller.signal.aborted) throw abortError();
       },
+      timedOut: () => timedOut,
       release: () => {
         if (released) return;
         released = true;
@@ -470,6 +608,12 @@ export class RemoteHostModuleController {
     const scope = this.#beginExecution(options);
     try {
       return await operation(scope);
+    } catch (error) {
+      if (scope.timedOut()) {
+        throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+      }
+      if (isCancellation(error)) throw abortError();
+      throw error;
     } finally {
       scope.release();
     }
@@ -562,6 +706,36 @@ export class RemoteHostModuleController {
     return this.#client.getTransition(record.transitionId, options);
   }
 
+  #mapError(error: unknown, scope: RunScope): void {
+    if (scope.timedOut()) throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+    if (isCancellation(error)) throw abortError();
+    if (
+      error instanceof HostModuleControlClientError &&
+      error.code === 'HOST_MODULE_CONTROL_TIMEOUT'
+    ) {
+      throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+    }
+    scope.assertActive();
+  }
+
+  #normalizeCallError(error: unknown, signal: AbortSignal | undefined): unknown {
+    if (
+      error instanceof HostModuleError &&
+      (error.code === 'HOST_MODULE_OPERATION_TIMEOUT' ||
+        error.code === 'HOST_MODULE_OPERATION_ABORTED')
+    ) {
+      return error.code === 'HOST_MODULE_OPERATION_TIMEOUT' ? error : abortError();
+    }
+    if (signal?.aborted || isCancellation(error)) return abortError();
+    if (
+      error instanceof HostModuleControlClientError &&
+      error.code === 'HOST_MODULE_CONTROL_TIMEOUT'
+    ) {
+      return new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+    }
+    return error;
+  }
+
   async #claimForExecution(
     record: HostModuleControlTransitionRecord,
     scope: RunScope,
@@ -570,7 +744,7 @@ export class RemoteHostModuleController {
       const claimed = await this.#client.claimTransition(
         record.transitionId,
         this.#hostId,
-        this.#leaseSeconds,
+        scope.leaseSeconds,
         scope.options,
       );
       if (claimed.status !== 'claimed') {
@@ -596,14 +770,14 @@ export class RemoteHostModuleController {
     } catch (error) {
       const code = domainRejection(error);
       if (!code) {
-        scope.assertActive();
+        this.#mapError(error, scope);
         throw error;
       }
       let latest: HostModuleControlTransitionRecord;
       try {
         latest = await this.#latest(record, scope.options);
       } catch {
-        scope.assertActive();
+        this.#mapError(error, scope);
         return {
           acquired: false,
           receipt: createReceipt(
@@ -639,11 +813,12 @@ export class RemoteHostModuleController {
           scope.options,
         );
       } catch (error) {
-        scope.assertActive();
+        this.#mapError(error, scope);
         if (!domainRejection(error)) throw error;
         try {
           closed = await this.#latest(record, scope.options);
-        } catch {
+        } catch (latestError) {
+          this.#mapError(latestError, scope);
           return createReceipt(request, 'reconciliation_required', {
             errorCode: 'HOST_MODULE_RESULT_REPORT_FAILED',
           });
@@ -656,8 +831,7 @@ export class RemoteHostModuleController {
       }
       return toReceipt(closed);
     }
-    if (record.status !== 'approved' && !(record.status === 'claimed' && leaseExpired(record))) {
-      // A live lease belongs to another executor. Never complete its claim.
+    if (record.status !== 'approved' && record.status !== 'claimed') {
       return toReceipt(record);
     }
     const claim = await this.#claimForExecution(record, scope);
@@ -777,12 +951,19 @@ export class RemoteHostModuleController {
     if (record.status === 'rejected' || record.status === 'applied' || record.status === 'failed') {
       return toReceipt(record);
     }
-    if (record.status === 'claimed' && !leaseExpired(record)) {
-      // The lease belongs to an executor whose claim is still live. Do not
-      // authorize, reclaim, or report on its behalf.
-      return toReceipt(record);
+    let binding: 'matched' | 'missing' | 'mismatch';
+    try {
+      binding = await this.#catalogBinding(request, options);
+    } catch (error) {
+      if (options?.signal?.aborted || isCancellation(error)) throw abortError();
+      if (
+        error instanceof HostModuleControlClientError &&
+        error.code === 'HOST_MODULE_CONTROL_TIMEOUT'
+      ) {
+        throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
+      }
+      throw error;
     }
-    const binding = await this.#catalogBinding(request, options);
     if (binding !== 'matched') {
       const code = binding === 'missing' ? 'HOST_MODULE_NOT_FOUND' : 'HOST_MODULE_CATALOG_MISMATCH';
       return this.#withExecution(options, (scope) =>
@@ -815,8 +996,8 @@ export class RemoteHostModuleController {
         );
       }
     }
-    // Approval is outside the execution timeout and receives only the caller's
-    // cancellation signal. An aborted approval leaves a pending record intact.
+    // Approval is bounded by the runtime's total caller deadline signal, while
+    // the post-approval execution budget starts inside #withExecution below.
     throwIfAborted(options?.signal);
     const decision = await this.#authorize(request, options?.signal);
     throwIfAborted(options?.signal);
@@ -840,14 +1021,14 @@ export class RemoteHostModuleController {
             scope.options,
           );
         } catch (error) {
-          scope.assertActive();
+          this.#mapError(error, scope);
           const code = domainRejection(error);
           if (!code) throw error;
           try {
             const latest = await this.#latest(record, scope.options);
             return toReceipt(latest);
-          } catch {
-            scope.assertActive();
+          } catch (latestError) {
+            this.#mapError(latestError, scope);
             return createReceipt(request, 'reconciliation_required', {
               errorCode: 'HOST_MODULE_RESULT_REPORT_FAILED',
             });
@@ -855,45 +1036,65 @@ export class RemoteHostModuleController {
         }
       }
       if (record.status === 'rejected') return toReceipt(record);
-      if (record.status === 'claimed' && !leaseExpired(record)) return toReceipt(record);
+      if (record.status !== 'approved' && record.status !== 'claimed') return toReceipt(record);
 
-      let claimedRecord: HostModuleControlTransitionRecord;
-      if (record.status === 'approved' || record.status === 'claimed') {
-        const claim = await this.#claimForExecution(record, scope);
-        if (!claim.acquired) return claim.receipt;
-        claimedRecord = claim.record;
-      } else {
-        return toReceipt(record);
-      }
-
+      // Read desired state and raise the generation floor before claiming.
+      // A transient failure here leaves the record unclaimed and retryable.
       scope.assertActive();
       let desiredFloor = 0;
+      let desiredRecord:
+        | {
+            readonly transitionId: string;
+            readonly state: 'active' | 'inactive';
+            readonly generation?: number;
+          }
+        | undefined;
       try {
         const desired = await this.#client.desiredState(scope.options);
-        const recordForModule = desired.find(
+        desiredRecord = desired.find(
           (entry) => entry.hostId === this.#hostId && entry.moduleId === request.moduleId,
         );
-        desiredFloor = recordForModule?.generation ?? 0;
+        desiredFloor = desiredRecord?.generation ?? 0;
         this.#runtime.ensureGenerationFloor(request.moduleId, desiredFloor);
       } catch (error) {
-        scope.assertActive();
+        this.#mapError(error, scope);
         throw error;
       }
+      scope.assertActive();
+
+      const claim = await this.#claimForExecution(record, scope);
+      if (!claim.acquired) return claim.receipt;
+      const claimedRecord = claim.record;
 
       const before = this.#runtime.inspect(request.moduleId);
-      if (this.#matchesTarget(request, before)) {
+      const matches = this.#matchesTarget(request, before);
+      const proof =
+        desiredRecord?.transitionId === request.transitionId ||
+        this.#appliedTransitions.get(request.moduleId) === request.transitionId;
+      if (matches && proof) {
         const snapshot = this.#syntheticSnapshot(request, local, before);
+        this.#appliedTransitions.set(request.moduleId, request.transitionId);
         scope.release();
         return this.#reportApplied(request, claimedRecord, snapshot);
       }
+      if (matches) {
+        scope.release();
+        return this.#reportFailed(request, claimedRecord, {
+          generation: desiredFloor,
+          errorCode:
+            request.action === 'deactivate'
+              ? 'HOST_MODULE_NOT_ACTIVE'
+              : 'HOST_MODULE_ALREADY_ACTIVE',
+        });
+      }
 
+      scope.assertActive();
       let snapshot: RuntimeModuleSnapshot | undefined;
       let failedGeneration = desiredFloor;
       let failedObserved: RuntimeModuleState | undefined;
       let failedCode: string | undefined;
       let attempted = false;
       try {
-        scope.assertActive();
         attempted = true;
         if (request.action === 'activate') {
           snapshot = await this.#runtime.activate(local.module);
@@ -912,8 +1113,8 @@ export class RemoteHostModuleController {
       } catch (error) {
         failedCode = runtimeErrorCode(error, 'HOST_MODULE_RUNTIME_FAILED');
       }
-      // The mutation attempt crossed the commit boundary. Reporting must not be
-      // cancelled by a workflow timeout or caller abort.
+      // The runtime mutation has crossed the commit boundary. Reporting is
+      // deliberately independent of caller timeout/abort from this point on.
       scope.release();
       if (!snapshot) {
         const current = this.#runtime.inspect(request.moduleId);
@@ -928,6 +1129,7 @@ export class RemoteHostModuleController {
           errorCode: failedCode ?? 'HOST_MODULE_RUNTIME_FAILED',
         });
       }
+      this.#appliedTransitions.set(request.moduleId, request.transitionId);
       return this.#reportApplied(request, claimedRecord, snapshot);
     });
   }

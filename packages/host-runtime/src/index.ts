@@ -37,6 +37,8 @@ export type {
   HostModuleControlTransitionRecord,
 } from './control-client.js';
 export { RemoteHostModuleController } from './remote-controller.js';
+export { HostModuleHostCoordinator } from './host-coordinator.js';
+export type { HostModuleDrainOptions, HostModuleDrainResult } from './host-coordinator.js';
 export type {
   RemoteHostModuleControllerOptions,
   RemoteHostModuleInspection,

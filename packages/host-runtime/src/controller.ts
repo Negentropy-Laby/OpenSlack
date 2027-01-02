@@ -55,6 +55,12 @@ export interface HostModuleControllerRequestOptions {
   readonly executionTimeoutMs?: number;
 }
 
+interface ExecutionBudget {
+  start(): void;
+  assertActive(): void;
+  race<T>(operation: Promise<T>): Promise<T>;
+}
+
 function runtimeErrorCode(error: unknown, fallback: string): string {
   if (error && typeof error === 'object' && 'code' in error) {
     const code = (error as { code?: unknown }).code;
@@ -68,6 +74,16 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
   const error = new Error('HOST_MODULE_OPERATION_ABORTED');
   error.name = 'AbortError';
   throw error;
+}
+
+function isCancellationError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { code?: unknown; name?: unknown };
+  return (
+    value.name === 'AbortError' ||
+    value.code === 'HOST_MODULE_OPERATION_ABORTED' ||
+    value.code === 'HOST_MODULE_CONTROL_ABORTED'
+  );
 }
 
 export class HostModuleController {
@@ -169,7 +185,8 @@ export class HostModuleController {
       throw new HostModuleError('HOST_MODULE_REQUEST_INVALID');
     }
     const request = normalizeTransitionRequest(input);
-    return this.#enqueue(async () => {
+    const budget = this.#createExecutionBudget(options);
+    const operation = this.#enqueue(async () => {
       throwIfAborted(options?.signal);
       const existing = await this.#store.readReceipt(request.transitionId);
       throwIfAborted(options?.signal);
@@ -177,7 +194,13 @@ export class HostModuleController {
         if (!sameTransition(request, existing)) {
           throw new HostModuleError('HOST_MODULE_TRANSITION_CONFLICT');
         }
-        if (existing.outcome !== 'pending') return existing;
+        if (
+          existing.outcome === 'applied' ||
+          existing.outcome === 'rejected' ||
+          existing.outcome === 'failed'
+        ) {
+          return existing;
+        }
       }
 
       // A desired record is durable evidence that a previous attempt may already
@@ -277,37 +300,33 @@ export class HostModuleController {
       // This is the commit boundary: after a runtime mutation succeeds we must
       // persist and report its outcome even if the caller's signal is aborted.
       throwIfAborted(options?.signal);
+      budget.start();
+      budget.assertActive();
       let appliedSnapshot: RuntimeModuleSnapshot | undefined;
-      const execution = this.#beginExecutionBudget(options);
       try {
-        execution.assertActive();
-        try {
-          if (request.action === 'activate') {
-            appliedSnapshot = await this.#runtime.activate(registration.module);
-          } else if (request.action === 'replace') {
-            const replaced = await this.#runtime.replace(request.moduleId, registration.module);
-            if (replaced.outcome !== 'replaced') {
-              return this.#finish(
-                createReceipt(request, 'failed', {
-                  generation: replaced.module.generation,
-                  observedState: replaced.module.state,
-                  errorCode: replaced.errorCode ?? 'HOST_MODULE_REPLACE_FAILED',
-                }),
-              );
-            }
-            appliedSnapshot = replaced.module;
-          } else {
-            appliedSnapshot = await this.#runtime.deactivate(request.moduleId);
+        if (request.action === 'activate') {
+          appliedSnapshot = await this.#runtime.activate(registration.module);
+        } else if (request.action === 'replace') {
+          const replaced = await this.#runtime.replace(request.moduleId, registration.module);
+          if (replaced.outcome !== 'replaced') {
+            return this.#finish(
+              createReceipt(request, 'failed', {
+                generation: replaced.module.generation,
+                observedState: replaced.module.state,
+                errorCode: replaced.errorCode ?? 'HOST_MODULE_REPLACE_FAILED',
+              }),
+            );
           }
-        } catch (error) {
-          return this.#finish(
-            createReceipt(request, 'failed', {
-              errorCode: runtimeErrorCode(error, 'HOST_MODULE_RUNTIME_FAILED'),
-            }),
-          );
+          appliedSnapshot = replaced.module;
+        } else {
+          appliedSnapshot = await this.#runtime.deactivate(request.moduleId);
         }
-      } finally {
-        execution.release();
+      } catch (error) {
+        return this.#finish(
+          createReceipt(request, 'failed', {
+            errorCode: runtimeErrorCode(error, 'HOST_MODULE_RUNTIME_FAILED'),
+          }),
+        );
       }
       if (!appliedSnapshot) {
         throw new HostModuleError('HOST_MODULE_RUNTIME_FAILED');
@@ -356,6 +375,7 @@ export class HostModuleController {
         );
       }
     });
+    return budget.race(operation);
   }
 
   async #persistPostMutationReconciliation(
@@ -368,57 +388,92 @@ export class HostModuleController {
     }
   }
 
-  #beginExecutionBudget(options?: HostModuleControllerRequestOptions): {
-    assertActive(): void;
-    release(): void;
-  } {
+  #createExecutionBudget(options?: HostModuleControllerRequestOptions): ExecutionBudget {
     const timeout = options?.executionTimeoutMs;
-    if (timeout === undefined) {
-      return {
-        assertActive: () => throwIfAborted(options?.signal),
-        release: () => undefined,
-      };
-    }
+    let started = false;
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-    }, timeout);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let rejectTimeout: ((error: Error) => void) | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      rejectTimeout = reject;
+    });
+    let timeoutStarted: (() => void) | undefined;
+    const startSignal = new Promise<void>((resolve) => {
+      if (timeout === undefined) resolve();
+      else timeoutStarted = resolve;
+    });
     return {
+      start: () => {
+        if (started) return;
+        started = true;
+        timeoutStarted?.();
+        if (timeout !== undefined) {
+          timer = setTimeout(() => {
+            timedOut = true;
+            rejectTimeout?.(
+              new HostModuleError(
+                'HOST_MODULE_OPERATION_TIMEOUT',
+                'Host-module execution timed out.',
+              ),
+            );
+          }, timeout);
+        }
+      },
       assertActive: () => {
         if (timedOut) throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
         throwIfAborted(options?.signal);
       },
-      release: () => clearTimeout(timer),
+      race: <T>(operation: Promise<T>): Promise<T> => {
+        if (timeout === undefined) return operation;
+        return Promise.race([operation, startSignal.then(() => timeoutPromise)]).finally(() => {
+          if (timer !== undefined) clearTimeout(timer);
+        }) as Promise<T>;
+      },
     };
   }
 
-  async consumePendingIntents(): Promise<readonly HostModuleTransitionReceipt[]> {
+  async consumePendingIntents(
+    options?: HostModuleControllerRequestOptions,
+  ): Promise<readonly HostModuleTransitionReceipt[]> {
     const receipts: HostModuleTransitionReceipt[] = [];
-    let firstTransient: unknown;
     for (const intent of await this.#store.listIntents()) {
+      throwIfAborted(options?.signal);
       try {
-        const receipt = await this.requestTransition(intent);
-        await this.#store.deleteIntent(intent.transitionId);
+        const receipt = await this.requestTransition(intent, options);
         receipts.push(receipt);
+        if (
+          receipt.outcome === 'applied' ||
+          receipt.outcome === 'rejected' ||
+          receipt.outcome === 'failed'
+        ) {
+          await this.#store.deleteIntent(intent.transitionId);
+        } else {
+          // A nonterminal receipt (including reconciliation_required) blocks
+          // later intents so dependencies cannot overtake it.
+          break;
+        }
       } catch (error) {
+        if (isCancellationError(error) || options?.signal?.aborted) throw error;
         const code = runtimeErrorCode(error, 'HOST_MODULE_INTENT_FAILED');
-        if (code === 'HOST_MODULE_TRANSITION_CONFLICT' && this.#store.quarantineIntent) {
+        if (
+          (code === 'HOST_MODULE_TRANSITION_CONFLICT' ||
+            code === 'HOST_MODULE_REQUEST_INVALID' ||
+            code === 'HOST_MODULE_TRANSITION_ID_INVALID') &&
+          this.#store.quarantineIntent
+        ) {
           try {
             await this.#store.quarantineIntent(intent.transitionId, code);
           } catch (quarantineError) {
-            firstTransient ??= quarantineError;
+            throw quarantineError;
           }
-        } else if (code === 'HOST_MODULE_TRANSITION_CONFLICT') {
-          firstTransient ??= error;
+          continue;
         } else {
-          // Transient I/O and post-mutation persistence failures keep the intent
-          // durable for a later replay. Continue remaining intents, then surface
-          // the first retryable failure to the caller.
-          firstTransient ??= error;
+          // Stop at the first retryable failure. Later intents may depend on
+          // this one (activate before replace/deactivate) and must stay queued.
+          throw error;
         }
       }
     }
-    if (firstTransient !== undefined) throw firstTransient;
     return Object.freeze(receipts);
   }
 

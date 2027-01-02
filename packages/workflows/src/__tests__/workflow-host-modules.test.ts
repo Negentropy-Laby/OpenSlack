@@ -8,6 +8,7 @@ import {
 } from '../index.js';
 import { createRuntime } from '../runtime.js';
 import { prepareHostModuleTransitionRequest } from '../workflow-capability.js';
+import { firstJsonSchemaIssueIsolated } from '../workflow-json-schema-isolated.js';
 
 function hostModuleSpec() {
   return {
@@ -65,6 +66,13 @@ describe('workflow host-module capabilities', () => {
     });
     const compiled = compileWorkflowSpec(hostModuleSpec());
     expect(compiled.meta.sideEffects).toEqual(['openslack.host_module.transition']);
+  });
+
+  it('counts isolated worker schema lengths by Unicode code point', async () => {
+    const schema = { type: 'string', minLength: 2, maxLength: 3 };
+    expect(await firstJsonSchemaIssueIsolated(schema, '😀😀')).toBeUndefined();
+    expect(await firstJsonSchemaIssueIsolated(schema, '😀')).toBeDefined();
+    expect(await firstJsonSchemaIssueIsolated(schema, '😀😀😀😀')).toBeDefined();
   });
 
   it('denies direct execution of effectful capability helpers', async () => {

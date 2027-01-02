@@ -1,5 +1,6 @@
 import type { HostModuleStateStore } from './state-store.js';
 import {
+  HostModuleError,
   createReceipt,
   normalizeTransitionRequest,
   sameTransition,
@@ -72,7 +73,7 @@ export class DurableHostModuleTransitionPort {
     const checkBudget = () => {
       throwIfAborted(options?.signal);
       if (deadline !== undefined && Date.now() > deadline) {
-        throw new Error('HOST_MODULE_OPERATION_TIMEOUT');
+        throw new HostModuleError('HOST_MODULE_OPERATION_TIMEOUT');
       }
     };
     const normalized = normalizeTransitionRequest(request);
@@ -84,8 +85,8 @@ export class DurableHostModuleTransitionPort {
       }
       return existing;
     }
-    const intentCreated = await this.#store.writeIntentIfAbsent(normalized);
     checkBudget();
+    const intentCreated = await this.#store.writeIntentIfAbsent(normalized);
     if (!intentCreated) {
       const existingIntent = await this.#store.readIntent(normalized.transitionId);
       if (
@@ -95,9 +96,11 @@ export class DurableHostModuleTransitionPort {
         throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
       }
     }
+    // The durable intent write is the acceptance commit point. A deadline
+    // expiring while it settles must not report failure after the host may
+    // already observe and apply the intent.
     const pending = createReceipt(normalized, 'pending');
     const reservation = await this.#store.writeReceiptIfAbsent(pending);
-    checkBudget();
     if (!sameTransition(normalized, reservation.receipt)) {
       throw new Error('HOST_MODULE_TRANSITION_CONFLICT');
     }

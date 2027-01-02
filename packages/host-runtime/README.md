@@ -144,3 +144,11 @@ so transport/proxy errors never become terminal receipts, and `appliedAt` is
 present only on `applied` receipts. Desired-state generations seed the runtime
 counter after restart; startup runs `reconcile()` before pending intents or
 transitions so restored modules are not removed as missing.
+
+`HostModuleHostCoordinator` owns durable-worker orchestration for embedded
+hosts: it reconciles first, drains intents by persisted sequence, stops at the
+first retryable failure, writes receipts before terminal deletion, and leaves
+`reconciliation_required` retryable. Intent and receipt filenames are hashed
+for Windows portability; malformed or mismatched artifacts are quarantined
+individually. Execution deadlines bound caller-visible waiting while committed
+mutations finalize in the background under the controller queue and lease.

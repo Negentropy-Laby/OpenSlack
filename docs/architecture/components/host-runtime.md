@@ -140,5 +140,9 @@ host-injected approval port. A worker without a host transport fails closed.
 The v2 worker loader enables the durable local-dev transport only when
 `OPENSLACK_WORKFLOW_RUNNER_HOST_MODULE_TRANSPORT=durable` is explicitly set;
 the CLI host bridge services those intents while a runner job is active.
+The host coordinator reconciles before draining sequenced intents and stops at
+the first transient failure to preserve dependency order. Worker bridges start
+only for workflows declaring the host-module transition effect, use idle
+backoff, and perform a bounded final drain after the job terminates.
 The local file store and `DurableHostModuleTransitionPort` remain explicit
 local-dev/offline adapters, not multi-host production authority.

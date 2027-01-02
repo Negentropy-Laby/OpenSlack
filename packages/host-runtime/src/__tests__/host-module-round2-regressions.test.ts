@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +87,7 @@ class ScriptedClient {
   }> = [];
   pending: HostModuleControlTransitionRecord[] = [];
   claimCalls = 0;
+  lastLeaseSeconds: number | undefined;
   createError?: Error;
   claimError?: Error;
   failReportError?: Error;
@@ -122,8 +123,9 @@ class ScriptedClient {
     };
     return this.record;
   }
-  async claimTransition(id: string, hostId: string) {
+  async claimTransition(id: string, hostId: string, leaseSeconds?: number) {
     this.claimCalls += 1;
+    this.lastLeaseSeconds = leaseSeconds;
     if (this.claimError) throw this.claimError;
     if (!this.record || this.record.transitionId !== id) {
       this.record = this.pending.find((entry) => entry.transitionId === id);
@@ -139,7 +141,9 @@ class ScriptedClient {
   }
   async getTransition() {
     if (this.readRecord) return this.readRecord;
-    if (!this.record) throw new Error('missing record');
+    if (!this.record) {
+      throw new HostModuleControlClientError('HOST_MODULE_NOT_FOUND', undefined, 404);
+    }
     return this.record;
   }
   async completeTransition(
@@ -212,14 +216,15 @@ describe('host-module round-two remote authority regressions', () => {
       fencingToken: 4,
       leaseExpiresAt: '2999-01-01T00:00:00.000Z',
     });
+    fake.claimError = new HostModuleControlClientError('HOST_MODULE_INVALID_STATE', undefined, 409);
     const runtime = new HostRuntime();
     const authorize = vi.fn(async () => ({ approved: true }));
     const controller = remote(fake, runtime, { authorize });
     const receipt = await controller.requestTransition(input);
     expect(receipt.outcome).toBe('approved');
-    expect(fake.claimCalls).toBe(0);
+    expect(fake.claimCalls).toBe(1);
     expect(fake.record.fencingToken).toBe(4);
-    expect(authorize).not.toHaveBeenCalled();
+    expect(authorize).toHaveBeenCalledTimes(1);
     await controller.dispose();
   });
 
@@ -280,7 +285,7 @@ describe('host-module round-two remote authority regressions', () => {
         version: DESCRIPTOR.version,
         state: 'active',
         generation: 5,
-        transitionId: 'previous-transition',
+        transitionId: input.transitionId,
         updatedAt: '2026-01-01T00:00:00.000Z',
       },
     ];
@@ -312,6 +317,7 @@ describe('host-module round-two remote authority regressions', () => {
 
   it('does not classify a control protocol error as a domain rejection', async () => {
     const fake = new ScriptedClient();
+    fake.record = undefined;
     fake.createError = new HostModuleControlClientError(
       'HOST_MODULE_CONTROL_RESPONSE_INVALID',
       'proxy returned text',
@@ -342,12 +348,12 @@ describe('host-module round-two remote authority regressions', () => {
     const runtime = new HostRuntime();
     const controller = remote(fake, runtime);
     const receipts = await controller.consumePendingTransitions();
-    expect(receipts).toHaveLength(2);
+    expect(receipts).toHaveLength(1);
     expect(receipts[0]).toMatchObject({
       transitionId: 'a',
       outcome: 'reconciliation_required',
     });
-    expect(fake.record).toMatchObject({ transitionId: 'b', status: 'applied' });
+    expect(fake.record).toMatchObject({ transitionId: 'a', status: 'approved' });
     await controller.dispose();
   });
 
@@ -453,7 +459,7 @@ describe('host-module round-two contract, client and persistence regressions', (
     expect(intents).toEqual([expect.objectContaining(input)]);
     const quarantine = join(root, '.openslack.local', 'host-runtime', 'quarantine');
     expect(readdirSync(quarantine).some((entry) => entry.startsWith('broken.json.'))).toBe(true);
-    expect(readdirSync(directory)).toEqual(['transition-1.json']);
+    expect(readdirSync(directory)).toHaveLength(1);
   });
 
   it('recovers applied desired state before a removed catalog version is consulted', async () => {
@@ -611,5 +617,153 @@ describe('host-module round-two contract, client and persistence regressions', (
     expect(await store.readReceipt('transition-2')).toBeUndefined();
     expect(runtime.inspect(DESCRIPTOR.id)?.version).toBe(DESCRIPTOR.version);
     await runtime.dispose();
+  });
+
+  it('times out local execution promptly but finalizes the committed mutation in order', async () => {
+    const root = tempRoot();
+    const runtime = new HostRuntime();
+    vi.spyOn(runtime, 'activate').mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return {
+        id: DESCRIPTOR.id,
+        version: DESCRIPTOR.version,
+        generation: 1,
+        state: 'active' as const,
+        replaceable: true,
+      };
+    });
+    const store = new FileHostModuleStateStore({ rootDir: root });
+    const controller = new HostModuleController({
+      runtime,
+      catalog: new HostModuleCatalog([registration()]),
+      store,
+      approvalPort: { authorize: async () => ({ approved: true }) },
+    });
+    const started = Date.now();
+    await expect(
+      controller.requestTransition(input, { executionTimeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: 'HOST_MODULE_OPERATION_TIMEOUT' });
+    expect(Date.now() - started).toBeLessThan(55);
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(await store.readReceipt(input.transitionId)).toMatchObject({
+      outcome: 'applied',
+      generation: 1,
+    });
+    await runtime.dispose();
+  });
+
+  it('reads durable intents in persisted write order with portable hashed paths', async () => {
+    const root = tempRoot();
+    const store = new FileHostModuleStateStore({ rootDir: root });
+    const ids = ['z:first', 'a-second', 'CON', 'feature:activate'];
+    for (const transitionId of ids) await store.writeIntent({ ...input, transitionId });
+    expect((await store.listIntents()).map((entry) => entry.transitionId)).toEqual(ids);
+    const names = readdirSync(join(root, '.openslack.local', 'host-runtime', 'intents'));
+    expect(names).toHaveLength(4);
+    expect(names.every((name) => /^[0-9a-f]{64}\.json$/u.test(name))).toBe(true);
+  });
+
+  it('quarantines an intent whose filename hash does not match its body identity', async () => {
+    const root = tempRoot();
+    const store = new FileHostModuleStateStore({ rootDir: root });
+    await store.writeIntent(input);
+    const intents = join(root, '.openslack.local', 'host-runtime', 'intents');
+    const [file] = readdirSync(intents);
+    const path = join(intents, file!);
+    const envelope = JSON.parse(readFileSync(path, 'utf8')) as {
+      request: { transitionId: string };
+    };
+    envelope.request.transitionId = 'different-transition';
+    writeFileSync(path, JSON.stringify(envelope));
+    expect(await store.listIntents()).toEqual([]);
+    expect(readdirSync(intents)).toEqual([]);
+    expect(readdirSync(join(root, '.openslack.local', 'host-runtime', 'quarantine'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('keeps a pre-mutation timeout unclaimed and does not report a terminal failure', async () => {
+    const fake = new ScriptedClient();
+    fake.record = record('approved');
+    vi.spyOn(fake, 'desiredState').mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return [];
+    });
+    const runtime = new HostRuntime();
+    const controller = remote(fake, runtime);
+    await expect(
+      controller.requestTransition(input, { executionTimeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: 'HOST_MODULE_OPERATION_TIMEOUT' });
+    expect(fake.claimCalls).toBe(0);
+    expect(fake.record.status).toBe('approved');
+    expect(runtime.inspect(DESCRIPTOR.id)).toBeUndefined();
+    await controller.dispose();
+  });
+
+  it('returns authoritative applied before consulting a removed local catalog', async () => {
+    const fake = new ScriptedClient();
+    fake.record = record('applied', { outcome: 'applied', generation: 4 });
+    const runtime = new HostRuntime();
+    const controller = new RemoteHostModuleController({
+      runtime,
+      catalog: new HostModuleCatalog([]),
+      client: fake as never,
+      approvalPort: { authorize: async () => ({ approved: true }) },
+    });
+    expect(await controller.requestTransition(input)).toMatchObject({
+      outcome: 'applied',
+      generation: 4,
+    });
+    expect(fake.claimCalls).toBe(0);
+    await controller.dispose();
+  });
+
+  it('fails an unknown deactivate instead of synthesizing applied from an empty runtime', async () => {
+    const fake = new ScriptedClient();
+    fake.record = record('approved', { action: 'deactivate' });
+    const runtime = new HostRuntime();
+    const controller = remote(fake, runtime);
+    const receipt = await controller.requestTransition({ ...input, action: 'deactivate' });
+    expect(receipt).toMatchObject({ outcome: 'failed', errorCode: 'HOST_MODULE_NOT_ACTIVE' });
+    expect(fake.record).toMatchObject({ status: 'failed', errorCode: 'HOST_MODULE_NOT_ACTIVE' });
+    await controller.dispose();
+  });
+
+  it('refuses reconcile activation when the authority catalog descriptor drifted', async () => {
+    const fake = new ScriptedClient();
+    fake.desired = [
+      {
+        hostId: 'local',
+        moduleId: DESCRIPTOR.id,
+        version: DESCRIPTOR.version,
+        state: 'active',
+        generation: 2,
+        transitionId: 'desired',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    vi.spyOn(fake, 'listCatalog').mockResolvedValue([
+      { ...DESCRIPTOR, digest: `sha256:${'c'.repeat(64)}` } as never,
+    ]);
+    const runtime = new HostRuntime();
+    const controller = remote(fake, runtime);
+    const result = await controller.reconcile();
+    expect(result.reconciliationRequired).toEqual([
+      { moduleId: DESCRIPTOR.id, errorCode: 'HOST_MODULE_CATALOG_MISMATCH' },
+    ]);
+    expect(runtime.inspect(DESCRIPTOR.id)).toBeUndefined();
+    await controller.dispose();
+  });
+
+  it('widens the claim lease to cover the admitted execution budget', async () => {
+    const fake = new ScriptedClient();
+    fake.record = record('approved');
+    const runtime = new HostRuntime();
+    const controller = remote(fake, runtime);
+    expect(
+      (await controller.requestTransition(input, { executionTimeoutMs: 120_000 })).outcome,
+    ).toBe('applied');
+    expect(fake.lastLeaseSeconds).toBe(150);
+    await controller.dispose();
   });
 });
